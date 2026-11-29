@@ -74,11 +74,8 @@ export function hostedOrigin(): string {
   return metaPublicOriginOverride() || HOSTED_ORIGIN;
 }
 
-export function publicOriginFromRequest(request: Request): string {
-  const override = metaPublicOriginOverride();
-  if (override) return override;
-  return HOSTED_ORIGIN;
-}
+// Keep the request-compatible API while using the configured, trusted origin.
+export const publicOriginFromRequest: (request: Request) => string = hostedOrigin;
 
 export function instagramRedirectUri(): string {
   return HOSTED_CALLBACK;

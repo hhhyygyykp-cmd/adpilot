@@ -65,16 +65,19 @@ struct MainTabs: View {
     var body: some View {
         TabView(selection: tab) {
             HomeView().tag(0).tabItem { Label(Copy.text("Home", "الرئيسية", language: model.language), systemImage: "house") }
-            CreateAdView().tag(1).tabItem { Label(Copy.text("Create", "إنشاء", language: model.language), systemImage: "plus.circle") }
-            AdsView().tag(2).tabItem { Label(Copy.text("My Ads", "إعلاناتي", language: model.language), systemImage: "photo.on.rectangle") }
+            ReelsView().tag(2).tabItem { Label(Copy.text("Reels", "ريلز", language: model.language), systemImage: "play.rectangle.on.rectangle") }
             BusinessTab().tag(3).tabItem { Label(Copy.text("Business", "العمل", language: model.language), systemImage: "building.2") }
             if model.customer?.isAdmin == true {
                 AgencyQueueView().tag(5).tabItem { Label(Copy.text("Queue", "القائمة", language: model.language), systemImage: "tray.full") }
             }
-            AccountView().tag(4).tabItem { Label(Copy.text("Account", "الحساب", language: model.language), systemImage: "person") }
+            AccountView().tag(4).tabItem { Label(Copy.text("Profile", "الملف", language: model.language), systemImage: "person") }
         }
         .toolbarBackground(AppColor.background, for: .tabBar)
         .toolbarBackground(.visible, for: .tabBar)
+        .sheet(isPresented: $model.showCampaignDetail) {
+            CampaignDetailView()
+                .interactiveDismissDisabled(model.busy)
+        }
     }
 
     private var tab: Binding<Int> {

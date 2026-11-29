@@ -276,10 +276,17 @@ export async function interpretCampaignPrompt(input: {
       llmFacts = null;
     }
   }
+  if (llmFacts?.productName && !structured.productName) {
+    const title = input.prompt.match(/^Ad title:\s*(.+)$/im)?.[1] ?? "";
+    const brief = input.prompt.match(/^Ad brief:\s*(.+)$/im)?.[1] ?? "";
+    const customerText = (title || brief) ? `${title} ${brief}` : input.prompt;
+    if (!customerText.toLocaleLowerCase().includes(llmFacts.productName.trim().toLocaleLowerCase())) {
+      llmFacts = { ...llmFacts, productName: null };
+    }
+  }
   const facts = completeFactsFromProfile(
-    mergeFacts(emptyFacts(), { ...llmFacts, ...structured }),
+    mergeFacts(mergeFacts(emptyFacts(), llmFacts ?? {}), structured),
     input.business,
-    input.prompt,
   );
   return { facts, interpreter: interpreterLabel(provider) };
 }
@@ -373,17 +380,15 @@ export function briefingFields(prompt: string): FieldSpec[] {
   return campaignFields(prompt).filter((field) => field.required);
 }
 
-export function completeFactsFromProfile(facts: CampaignFacts, business: Business, prompt: string): CampaignFacts {
+export function completeFactsFromProfile(facts: CampaignFacts, business: Business): CampaignFacts {
   const next = { ...facts };
-  if (!next.productName?.trim()) {
-    const service = business.productsServices
-      .split(/[,;\n]/)
-      .map((part) => part.trim())
-      .find((part) => part.length >= 3);
-    next.productName = service || prompt.trim().slice(0, 120) || business.name;
-  }
-  if (!next.objective?.trim()) {
-    next.objective = business.marketingGoals.trim() || `Promote ${next.productName}`;
+  if (next.productName?.trim()) {
+    const otherProducts = business.productsServices.split(/[,;\n]/).map((item) => item.trim()).filter((item) => item.length >= 3 && !next.productName!.toLowerCase().includes(item.toLowerCase()));
+    const refersToOtherProduct = (value: string) => otherProducts.some((item) => value.toLowerCase().includes(item.toLowerCase()));
+    if (!next.objective?.trim() || refersToOtherProduct(next.objective)) {
+      const goal = business.marketingGoals.trim();
+      next.objective = goal && !refersToOtherProduct(goal) ? goal : `Promote ${next.productName}`;
+    }
   }
   if (!next.audienceNote?.trim() && business.targetCustomers.trim()) {
     next.audienceNote = business.targetCustomers.trim();

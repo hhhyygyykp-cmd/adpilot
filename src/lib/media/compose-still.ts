@@ -11,6 +11,7 @@ export type AdLayout = {
   supportingCopy: string;
   offer: string | null;
   cta: string;
+  accentColor?: string;
 };
 
 export async function composeStillAd(input: AdLayout): Promise<Buffer> {
@@ -30,21 +31,22 @@ export async function composeStillAd(input: AdLayout): Promise<Buffer> {
 }
 
 function overlaySvg(input: AdLayout): string {
-  const headline = wrap(input.headline, 16, 2);
+  const headline = wrap(input.headline, 28, 4);
   const support = wrap(input.supportingCopy, 34, 2);
   const offer = input.offer ? escapeXml(input.offer) : "";
   const cta = escapeXml(input.cta);
   const name = escapeXml(input.businessName);
   const nameX = input.logo ? 220 : 64;
-  const headlineStart = offer ? 980 : 1040;
+  const accent = /^#[0-9a-f]{6}$/i.test(input.accentColor ?? "") ? input.accentColor : "#e6c27a";
+  const headlineStart = Math.min(offer ? 980 : 1040, 1170 - headline.length * 60 - support.length * 35);
   const headlineLines = headline
-    .map((line, index) => text(escapeXml(line), 64, headlineStart + index * 74, 64, "700", "#fffef8"))
+    .map((line, index) => text(escapeXml(line), 64, headlineStart + index * 60, 52, "700", "#fffef8"))
     .join("");
-  const supportStart = headlineStart + headline.length * 74 + 8;
+  const supportStart = headlineStart + headline.length * 60 + 8;
   const supportLines = support
     .map((line, index) => text(escapeXml(line), 64, supportStart + index * 40, 30, "500", "#f3ead7"))
     .join("");
-  const offerLine = offer ? text(offer, 64, headlineStart - 58, 28, "700", "#e6c27a") : "";
+  const offerLine = offer ? text(offer, 64, headlineStart - 45, 28, "700", accent!) : "";
   return `<?xml version="1.0" encoding="UTF-8"?>
 <svg width="${WIDTH}" height="${HEIGHT}" viewBox="0 0 ${WIDTH} ${HEIGHT}" xmlns="http://www.w3.org/2000/svg">
   <defs>
@@ -60,13 +62,13 @@ function overlaySvg(input: AdLayout): string {
   ${offerLine}
   ${headlineLines}
   ${supportLines}
-  <rect x="64" y="1216" width="952" height="92" rx="46" fill="#e6c27a"/>
-  <text x="540" y="1274" text-anchor="middle" font-family="Inter, DejaVu Sans, sans-serif" font-size="34" font-weight="700" fill="#1a140c">${cta}</text>
+  <rect x="64" y="1216" width="952" height="92" rx="46" fill="${accent}"/>
+  <text x="540" y="1274" text-anchor="middle" font-family="Inter, DejaVu Sans, sans-serif" font-size="34" font-weight="700" fill="#1a140c" ${input.cta.length > 36 ? 'textLength="880" lengthAdjust="spacingAndGlyphs"' : ""}>${cta}</text>
 </svg>`;
 }
 
 function text(value: string, x: number, y: number, size: number, weight: string, fill: string): string {
-  return `<text x="${x}" y="${y}" font-family="Inter, DejaVu Sans, sans-serif" font-size="${size}" font-weight="${weight}" fill="${fill}">${value}</text>`;
+  return `<text x="${x}" y="${y}" font-family="Inter, DejaVu Sans, sans-serif" font-size="${size}" font-weight="${weight}" fill="${fill}" ${value.length * size * 0.6 > 950 ? 'textLength="950" lengthAdjust="spacingAndGlyphs"' : ""}>${value}</text>`;
 }
 
 function wrap(value: string, width: number, maxLines: number): string[] {
@@ -85,7 +87,7 @@ function wrap(value: string, width: number, maxLines: number): string[] {
   if (current) lines.push(current);
   if (lines.length <= maxLines) return lines.length ? lines : [""];
   const kept = lines.slice(0, maxLines);
-  kept[maxLines - 1] = `${kept[maxLines - 1].replace(/…$/, "")}…`;
+  kept[maxLines - 1] = lines.slice(maxLines - 1).join(" ");
   return kept;
 }
 

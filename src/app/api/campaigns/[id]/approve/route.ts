@@ -25,6 +25,9 @@ export async function POST(request: Request, ctx: { params: Promise<{ id: string
   if (!owned || owned.campaign_id !== campaign.id) {
     return errorJson("That advertisement was not found.", 404);
   }
+  if (owned.provider === "local") {
+    return errorJson("A local preview cannot be sent for publication. Generate a finished ad first.", 409);
+  }
   const creative = campaign.creatives.find((item) => item.id === creativeId);
   if (!creative) return errorJson("That advertisement was not found.", 404);
   const result = await approveCreative({

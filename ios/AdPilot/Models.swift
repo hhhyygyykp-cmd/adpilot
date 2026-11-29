@@ -38,6 +38,10 @@ struct AssetCounts: Decodable {
     var productPhoto: Int?
 }
 
+struct AssetUploadPayload: Decodable {
+    let assetId: String
+}
+
 struct Business: Decodable, Identifiable {
     let id: String
     var name: String
@@ -46,6 +50,10 @@ struct Business: Decodable, Identifiable {
     var productsServices: String
     var targetCustomers: String
     var location: String
+    var website: String
+    var publicContact: String
+    var brandPersonality: String
+    var marketingGoals: String
     var isActive: Bool
     var onboardingComplete: Bool
     var onboardingState: OnboardingState
@@ -60,6 +68,10 @@ struct Business: Decodable, Identifiable {
         productsServices = c.str(.productsServices)
         targetCustomers = c.str(.targetCustomers)
         location = c.str(.location)
+        website = c.str(.website)
+        publicContact = c.str(.publicContact)
+        brandPersonality = c.str(.brandPersonality)
+        marketingGoals = c.str(.marketingGoals)
         isActive = (try? c.decode(Bool.self, forKey: .isActive)) ?? false
         onboardingComplete = (try? c.decode(Bool.self, forKey: .onboardingComplete)) ?? false
         onboardingState = (try? c.decode(OnboardingState.self, forKey: .onboardingState))
@@ -69,6 +81,7 @@ struct Business: Decodable, Identifiable {
 
     enum CodingKeys: String, CodingKey {
         case id, name, category, description, productsServices, targetCustomers, location
+        case website, publicContact, brandPersonality, marketingGoals
         case isActive, onboardingComplete, onboardingState, assetCounts
     }
 }
@@ -115,6 +128,7 @@ struct ConceptSet: Decodable {
 struct Creative: Decodable, Identifiable {
     let id: String
     var kind: String
+    var provider: String?
     var note: String
     var mimeType: String
     var originalName: String
@@ -172,6 +186,8 @@ struct Campaign: Decodable, Identifiable {
     var businessName: String?
     var status: String
     var originalPrompt: String
+    var creativeSource: String?
+    var productPhotoAssetId: String?
     var productName: String?
     var offer: String?
     var objective: String?
@@ -183,6 +199,7 @@ struct Campaign: Decodable, Identifiable {
     var generationNote: String
     var mediaQuote: MediaQuote?
     var awaiting: String?
+    var updatedAt: String?
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -191,6 +208,8 @@ struct Campaign: Decodable, Identifiable {
         businessName = try? c.decode(String.self, forKey: .businessName)
         status = c.str(.status)
         originalPrompt = c.str(.originalPrompt)
+        creativeSource = try? c.decode(String.self, forKey: .creativeSource)
+        productPhotoAssetId = try? c.decode(String.self, forKey: .productPhotoAssetId)
         productName = try? c.decode(String.self, forKey: .productName)
         offer = try? c.decode(String.self, forKey: .offer)
         objective = try? c.decode(String.self, forKey: .objective)
@@ -202,16 +221,27 @@ struct Campaign: Decodable, Identifiable {
         generationNote = c.str(.generationNote)
         mediaQuote = try? c.decode(MediaQuote.self, forKey: .mediaQuote)
         awaiting = try? c.decode(String.self, forKey: .awaiting)
+        updatedAt = try? c.decode(String.self, forKey: .updatedAt)
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, businessId, businessName, status, originalPrompt, productName, offer, objective
-        case conversation, conceptSet, creatives, publications, generationStatus, generationNote, mediaQuote, awaiting
+        case id, businessId, businessName, status, originalPrompt, creativeSource, productPhotoAssetId, productName, offer, objective
+        case conversation, conceptSet, creatives, publications, generationStatus, generationNote, mediaQuote, awaiting, updatedAt
     }
 
     var title: String {
         let named = productName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return named.isEmpty ? originalPrompt : named
+    }
+
+    var displayName: String {
+        let named = productName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if !named.isEmpty { return named }
+        let prompt = originalPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        if prompt.count > 42 { return String(prompt.prefix(42)) + "…" }
+        if !prompt.isEmpty { return prompt }
+        let business = businessName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return business.isEmpty ? "Ad" : business
     }
 }
 

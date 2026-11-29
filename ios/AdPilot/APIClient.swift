@@ -2,11 +2,18 @@ import Foundation
 
 enum APIError: LocalizedError {
     case message(String)
+    /// The live proxy answered with an HTML error page instead of JSON. Generation may still be running.
+    case gateway(String)
 
     var errorDescription: String? {
         switch self {
-        case .message(let text): return text
+        case .message(let text), .gateway(let text): return text
         }
+    }
+
+    var isGateway: Bool {
+        if case .gateway = self { return true }
+        return false
     }
 }
 
@@ -42,7 +49,9 @@ struct APIClient {
     ) async throws -> Data {
         var request = URLRequest(url: endpoint(path), timeoutInterval: timeout)
         request.httpMethod = method
+        request.cachePolicy = .reloadIgnoringLocalCacheData
         request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue("no-store", forHTTPHeaderField: "Cache-Control")
         if let token, !token.isEmpty {
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }
@@ -53,11 +62,42 @@ struct APIClient {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.httpBody = try JSONSerialization.data(withJSONObject: body)
         }
+        return try await perform(request)
+    }
+
+    func upload(path: String, kind: String, filename: String, mimeType: String, file: Data, timeout: TimeInterval = 60) async throws -> Data {
+        let boundary = "Boundary-\(UUID().uuidString)"
+        var body = Data()
+        func add(_ text: String) { body.append(Data(text.utf8)) }
+        add("--\(boundary)\r\nContent-Disposition: form-data; name=\"kind\"\r\n\r\n\(kind)\r\n")
+        add("--\(boundary)\r\nContent-Disposition: form-data; name=\"file\"; filename=\"\(filename)\"\r\nContent-Type: \(mimeType)\r\n\r\n")
+        body.append(file)
+        add("\r\n--\(boundary)--\r\n")
+        var request = URLRequest(url: endpoint(path), timeoutInterval: timeout)
+        request.httpMethod = "POST"
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+        if let token, !token.isEmpty {
+            request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        }
+        if let csrf, !csrf.isEmpty {
+            request.setValue(csrf, forHTTPHeaderField: "X-CSRF-Token")
+        }
+        request.httpBody = body
+        return try await perform(request)
+    }
+
+    private func perform(_ request: URLRequest) async throws -> Data {
         let data: Data
         let response: URLResponse
         do {
             (data, response) = try await URLSession.shared.data(for: request)
         } catch {
+            let timedOut = (error as? URLError)?.code == .timedOut
+            if timedOut {
+                throw APIError.gateway(appDataMessage)
+            }
             throw APIError.message(
                 "Cannot reach AdPilot at \(baseURL.absoluteString)."
             )
@@ -70,19 +110,29 @@ struct APIClient {
                 "This request did not reach AdPilot. Open ios/AdPilot.xcodeproj in Xcode and press Run."
             )
         }
-        if type.contains("text/html") {
-            throw APIError.message(
-                "AdPilot at \(baseURL.absoluteString) did not return app data."
-            )
+        if isJSON(data) {
+            if status == 401 {
+                throw APIError.message(errorMessage(data) ?? "Please sign in")
+            }
+            if status >= 400 {
+                throw APIError.message(errorMessage(data) ?? "Request failed (\(status))")
+            }
+            return data
+        }
+        if type.contains("text/html") || (500...599).contains(status) {
+            throw APIError.gateway(appDataMessage)
         }
         if status == 401 {
-            let message = errorMessage(data) ?? "Please sign in"
-            throw APIError.message(message)
+            throw APIError.message(errorMessage(data) ?? "Please sign in")
         }
         if status >= 400 {
             throw APIError.message(errorMessage(data) ?? "Request failed (\(status))")
         }
         return data
+    }
+
+    private var appDataMessage: String {
+        "AdPilot at \(baseURL.absoluteString) did not return app data."
     }
 
     private func endpoint(_ path: String) -> URL {
@@ -94,6 +144,12 @@ struct APIClient {
     private func looksLikeGate(_ data: Data) -> Bool {
         guard let text = String(data: data, encoding: .utf8) else { return false }
         return text.contains("sign_in_required") || text.contains("apps-gate/authorize")
+    }
+
+    private func isJSON(_ data: Data) -> Bool {
+        guard let text = String(data: data.prefix(64), encoding: .utf8) else { return false }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.hasPrefix("{") || trimmed.hasPrefix("[")
     }
 
     private func errorMessage(_ data: Data) -> String? {

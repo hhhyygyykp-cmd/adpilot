@@ -64,7 +64,7 @@ export async function falGenerateStill(prompt: string, customerId?: string): Pro
   }
 }
 
-export async function falGenerateVideo(prompt: string, customerId?: string): Promise<GeneratedMedia> {
+export async function falGenerateVideo(prompt: string, customerId?: string, campaignId?: string): Promise<GeneratedMedia> {
   configureFal();
   const text = prompt.slice(0, 1200);
   const input = {
@@ -81,6 +81,7 @@ export async function falGenerateVideo(prompt: string, customerId?: string): Pro
         prompt: text,
         settings: input,
         costUsd: videoCost(5),
+        campaignId,
       }))?.id
     : undefined;
   if (customerId && !jobId) throw new Error("Testing budget reached");

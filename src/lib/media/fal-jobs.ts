@@ -40,6 +40,7 @@ export async function reserveFalJob(input: {
   prompt: string;
   settings: Record<string, unknown>;
   costUsd: number;
+  campaignId?: string;
 }): Promise<FalJob | null> {
   const id = newId();
   const rows = await sql<Row>(
@@ -55,9 +56,9 @@ export async function reserveFalJob(input: {
          ), 0)::numeric as global_total
      )
      insert into fal_generations (
-       id, customer_id, kind, model_id, prompt, settings, status, cost_usd
+       id, customer_id, kind, model_id, prompt, settings, status, cost_usd, campaign_id
      )
-     select $2, $1, $3, $4, $5, $6::jsonb, 'queued', $7
+     select $2, $1, $3, $4, $5, $6::jsonb, 'queued', $7, $10
      from spent
      where spent.customer_total + $7::numeric <= $8::numeric
        and spent.global_total + $7::numeric <= $9::numeric
@@ -72,6 +73,7 @@ export async function reserveFalJob(input: {
       input.costUsd,
       testingBudgetUsd(),
       globalTestingBudgetUsd(),
+      input.campaignId ?? null,
     ],
   );
   return rows[0] ? mapJob(rows[0]) : null;

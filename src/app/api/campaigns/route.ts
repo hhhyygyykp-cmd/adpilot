@@ -3,6 +3,7 @@ import { audit } from "@/lib/audit";
 import { errorJson, json, readJson } from "@/lib/http";
 import { clientKey, rateLimit } from "@/lib/rate-limit";
 import { getActiveBusiness, getBusiness } from "@/lib/queries/businesses";
+import { isProductPhoto } from "@/lib/media/brand-assets";
 import { listCampaigns, startCampaign } from "@/lib/queries/campaigns";
 
 export const dynamic = "force-dynamic";
@@ -18,7 +19,7 @@ export async function POST(request: Request) {
   if ("error" in auth && auth.error) return auth.error;
   const limited = await rateLimit(clientKey(request, `campaigns:${auth.customer.id}`), 30, 60 * 60 * 1000);
   if (!limited.ok) return errorJson("Too many campaigns. Try again shortly.", 429);
-  const body = await readJson<{ prompt?: string; businessId?: string }>(request);
+  const body = await readJson<{ prompt?: string; businessId?: string; productPhotoAssetId?: string }>(request);
   const prompt = (body?.prompt ?? "").trim();
   if (prompt.length < 3) return errorJson("Tell us what you would like to advertise");
   const business = body?.businessId
@@ -27,11 +28,20 @@ export async function POST(request: Request) {
   if (!business || !business.name.trim()) {
     return errorJson("Add a business profile first", 409);
   }
+  if (body?.productPhotoAssetId !== undefined && typeof body.productPhotoAssetId !== "string") return errorJson("Invalid product photo", 400);
+  const productPhotoAssetId = body?.productPhotoAssetId?.trim() || null;
+  if (productPhotoAssetId) {
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(productPhotoAssetId)) return errorJson("Invalid product photo", 400);
+    if (!(await isProductPhoto(auth.customer.id, business.id, productPhotoAssetId))) return errorJson("Selected product photo not found", 404);
+  } else if (/Creative: use the customer's uploaded product photo/i.test(prompt)) {
+    return errorJson("Select and upload a product photo for this ad. Update the app if necessary.", 400);
+  }
   const campaign = await startCampaign({
     customerId: auth.customer.id,
     business,
     prompt,
     language: auth.customer.preferredLanguage,
+    productPhotoAssetId,
   });
   await audit({
     actorCustomerId: auth.customer.id,

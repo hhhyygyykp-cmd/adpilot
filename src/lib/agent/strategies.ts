@@ -1,3 +1,4 @@
+import { isNewProductIntent, advertisingThisBusiness } from "./context";
 import type { Business, Campaign, CampaignFacts, ConceptLane, HistoryItem } from "../types";
 
 export type AdStrategy = {
@@ -43,7 +44,7 @@ export function planStrategies(input: {
     title: "Show the work",
     hook: `See ${subject} before you decide.`,
     headline: clip(subject, 42),
-    supportingCopy: clip(input.business.description.trim() || input.business.productsServices.trim() || `${input.business.name} delivers ${subject}.`, 110),
+    supportingCopy: clip(advertisingThisBusiness({ prompt: input.prompt ?? "", productName: input.facts.productName, business: input.business }) ? input.business.description.trim() || `${input.business.name} offers ${subject}.` : `${input.business.name}: ${subject}.`, 110),
     visualConcept: `A truthful photograph of ${subject} as ${input.business.name} actually delivers it${where}. The work or product fills the frame and the background stays quiet.${avoid} No text, no letters, no numbers, no logo, no watermark.`,
     benefit: `${audience} can judge ${subject} from the thing itself.`,
     cta,
@@ -56,7 +57,7 @@ export function planStrategies(input: {
     hook: `${clip(audience, 48)} already know this moment.`,
     headline: clip(`For ${shortAudience(audience)}`, 42),
     supportingCopy: clip(`${audience} should recognize the moment they need ${subject}.`, 110),
-    visualConcept: `A photograph of one person from ${audience} at the moment they need ${subject}, in an ordinary place, before they reach ${input.business.name}. The need is visible. No crowd, no meeting, no poster.${avoid} No text, no letters, no numbers, no logo, no watermark.`,
+    visualConcept: `A photograph with ${subject} clearly visible and prominent, alongside one person from ${audience} at the moment they need it. No crowd, no meeting, no poster.${avoid} No text, no letters, no numbers, no logo, no watermark.`,
     benefit: `${audience} should feel the picture is about their situation, not a generic stock scene.`,
     cta,
     format: formatFor("lifestyle", input.facts.formatPreference),
@@ -70,7 +71,7 @@ export function planStrategies(input: {
     supportingCopy: offer
       ? clip(`Verified offer: ${offer}. Nothing else is added.`, 110)
       : clip(`No verified price is on file, so the ad does not invent one.`, 110),
-    visualConcept: `A photograph of the instant one customer commits to ${subject} at ${input.business.name}${where}. One person, one action, the service visible. No crowd and no meeting.${avoid} No text, no letters, no numbers, no logo, no watermark.`,
+    visualConcept: `A photograph with ${subject} clearly visible and prominent, showing one customer taking the next step at ${input.business.name}${where}. One person, one action. No crowd and no meeting.${avoid} No text, no letters, no numbers, no logo, no watermark.`,
     benefit: offer
       ? `${audience} see ${offer} and a single way to act.`
       : `${audience} know the next step without a made-up price.`,
@@ -98,8 +99,6 @@ export function planStrategies(input: {
 
 export function photographBrief(campaign: Pick<Campaign, "productName" | "offer" | "objective" | "audienceNote" | "formatPreference" | "originalPrompt" | "conceptSet">, business: Business): string {
   const selected = campaign.conceptSet?.concepts.find((item) => item.id === campaign.conceptSet?.selectedId);
-  const stored = selected?.creativeDirection?.trim() ?? "";
-  if (stored && !unsafeVisual(stored)) return stored;
   const plan = planStrategies({
     business,
     facts: {
@@ -117,24 +116,36 @@ export function photographBrief(campaign: Pick<Campaign, "productName" | "offer"
   return plan.strategies.find((item) => item.id === lane)?.visualConcept ?? plan.strategies[0].visualConcept;
 }
 
-export function selectedCopy(campaign: Pick<Campaign, "productName" | "offer" | "conceptSet">, business: Business): {
+export function selectedCopy(campaign: Pick<Campaign, "productName" | "offer" | "conceptSet"> & Partial<Pick<Campaign, "mustAppear" | "originalPrompt">>, business: Business): {
   headline: string;
   supportingCopy: string;
   offer: string | null;
   cta: string;
 } {
   const selected = campaign.conceptSet?.concepts.find((item) => item.id === campaign.conceptSet?.selectedId);
+  const requested = campaign.mustAppear?.trim() || "";
+  const text = requested && !/^(?:the |my |our |brand )?(?:logo|product|photo|image|شعار)$/i.test(requested) ? requested.replace(/^["“«']|["”»']$/g, "") : "";
+  const requestedCta = campaign.originalPrompt?.match(/^Call to action:\s*(.+)$/im)?.[1]?.trim();
+  const oldProducts = business.productsServices.split(/[,;\n]/).map((item) => item.trim()).filter((item) => item.length >= 3 && !campaign.productName?.toLowerCase().includes(item.toLowerCase()));
+  const mentionsOtherProduct = (value: string) => oldProducts.some((item) => value.toLowerCase().includes(item.toLowerCase()));
+  const headline = selected?.headline || selected?.hook || campaign.productName || business.name;
+  const supporting = selected?.supportingCopy || selected?.coreMessage || business.productsServices || business.name;
   return {
-    headline: clip(selected?.headline || selected?.hook || campaign.productName || business.name, 42),
-    supportingCopy: clip(selected?.supportingCopy || selected?.coreMessage || business.productsServices || business.name, 110),
+    headline: text || (mentionsOtherProduct(headline) ? campaign.productName || business.name : headline),
+    supportingCopy: clip(mentionsOtherProduct(supporting) ? `${business.name}: ${campaign.productName || business.name}` : supporting, 110),
     offer: verifiedOffer(campaign.offer),
-    cta: clip(selected?.cta || `Choose ${campaign.productName || business.name}`, 32),
+    cta: requestedCta || selected?.cta || `Choose ${campaign.productName || business.name}`,
   };
 }
 
 function subjectOf(facts: CampaignFacts, business: Business, prompt: string): string {
   const named = facts.productName?.trim() ?? "";
-  if (named && !/^(the\s+)?(offer|offering|product|item|ad|advertisement)s?$/i.test(named)) return named;
+  const generic = /^(the\s+)?(offer|offering|product|item|ad|advertisement)s?$/i.test(named);
+  if (named && !generic) return named;
+  if (isNewProductIntent(prompt)) {
+    const cleaned = prompt.replace(/^(please\s+)?(i\s+want\s+to\s+)?(promote|advertise|sell)\s+/i, "").trim();
+    return cleaned.slice(0, 80) || business.name;
+  }
   const listed = business.productsServices.split(/[,;\n]/).map((part) => part.trim()).find((part) => part.length >= 3);
   if (listed) return listed;
   const cleaned = prompt.replace(/^(please\s+)?(i\s+want\s+to\s+)?(promote|advertise|sell)\s+/i, "").trim();
@@ -195,10 +206,6 @@ function recommend(facts: CampaignFacts, hasOffer: boolean, hasEarlier: boolean)
   if (!hasOffer && wantsAction) return "offer";
   if (hasEarlier) return "lifestyle";
   return "appetite";
-}
-
-function unsafeVisual(text: string): boolean {
-  return /exact text|typeset|boardroom|people around|paint|price overlay|must read/i.test(text);
 }
 
 function clip(text: string, max: number): string {

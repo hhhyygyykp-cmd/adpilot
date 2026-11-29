@@ -251,6 +251,8 @@ export type Campaign = {
   businessName?: string;
   status: CampaignStatus;
   originalPrompt: string;
+  creativeSource: "generated" | "photo";
+  productPhotoAssetId: string | null;
   productName: string | null;
   offer: string | null;
   objective: string | null;

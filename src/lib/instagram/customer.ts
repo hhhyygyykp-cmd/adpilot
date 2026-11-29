@@ -887,6 +887,20 @@ function heuristicInsights(
   };
 }
 
+export async function savedInstagramCreativeNotes(customerId: string, businessId: string): Promise<string> {
+  const account = await loadAccount(customerId, businessId);
+  if (!account || account.status !== "connected") return "";
+  const analysis = await getLatestAnalysis(customerId, businessId);
+  const inferred = analysis.inferred;
+  if (!inferred) return "";
+  const notes = [
+    inferred.contentThemes.trim() ? `Theme: ${inferred.contentThemes.trim()}` : "",
+    inferred.visualIdentity.trim() ? `Visual style: ${inferred.visualIdentity.trim()}` : "",
+  ].filter(Boolean);
+  if (!notes.length) return "";
+  return `${notes.join(". ")}. Use these saved notes. Do not invent followers, likes, reach, views, or sales.`;
+}
+
 export async function getLatestAnalysis(
   customerId: string,
   businessId: string,

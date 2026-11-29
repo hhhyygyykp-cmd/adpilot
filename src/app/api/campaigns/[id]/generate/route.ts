@@ -19,13 +19,18 @@ export async function POST(request: Request, ctx: { params: Promise<{ id: string
   }
   const business = await getBusiness(auth.customer.id, campaign.businessId);
   if (!business) return errorJson("Business not found", 404);
-  const body = await readJson<{ authorizePaid?: boolean; video?: boolean }>(request);
+  const body = await readJson<{ authorizePaid?: boolean; video?: boolean; regenerateStill?: boolean }>(request);
   const authorizePaid = Boolean(body?.authorizePaid);
+  const regenerateStill = Boolean(body?.regenerateStill);
+  if (regenerateStill && (!authorizePaid || campaign.creativeSource !== "generated")) {
+    return errorJson("A new generated image requires explicit authorization for this campaign.", 400);
+  }
   const result = await generateCampaignMedia({
     campaign,
     business,
     authorizePaid,
     wantVideo: Boolean(body?.video) || campaign.mediaQuote.wantsVideo,
+    regenerateStill,
   });
   const updated = await getCampaign(auth.customer.id, id);
   await audit({

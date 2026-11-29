@@ -3,6 +3,7 @@ import "server-only";
 import { newId } from "../crypto";
 import { parseJson, sql } from "../db";
 import { selectedCopy } from "../agent/strategies";
+import { advertisingThisBusiness } from "../agent/context";
 import { loadBrandMedia, realProductRequired, type BrandMedia } from "../media/brand-assets";
 import { composeStillAd } from "../media/compose-still";
 import { composeVideoAd } from "../media/compose-video";
@@ -11,6 +12,7 @@ import { findCompletedFalVideos } from "../media/fal-recover";
 import { publicFalError } from "../media/fal-key";
 import { sniff } from "../media/sniff";
 import { localPreviewStill } from "../media/local-still";
+import { savedInstagramCreativeNotes } from "../instagram/customer";
 import { buildImagePrompt, buildVideoPrompt } from "../media/prompt";
 import type { GeneratedMedia } from "../media/provider";
 import {
@@ -20,7 +22,7 @@ import {
   falKeyConfigured,
   formatUsd,
 } from "../media/quote";
-import { saveGenerated } from "../storage";
+import { readUpload, saveGenerated } from "../storage";
 import { getBusiness } from "./businesses";
 import type { Business, Campaign, CampaignCreative, GenerationStatus } from "../types";
 
@@ -36,6 +38,26 @@ type Row = {
   note: string;
   created_at: string;
 };
+
+async function creativeDirection(campaign: Campaign, business: Business): Promise<string> {
+  const notes = advertisingThisBusiness({ prompt: campaign.originalPrompt, productName: campaign.productName, business })
+    ? await savedInstagramCreativeNotes(campaign.customerId, campaign.businessId) : "";
+  const product = campaign.productName?.trim();
+  const guard = product
+    ? `The product in this ad is ${product}. Do not replace it with a product from an older campaign.`
+    : "Use only the product named in this brief. Do not copy a product from an older campaign.";
+  return [notes, guard].filter(Boolean).join(" ");
+}
+
+async function directedImagePrompt(campaign: Campaign, business: Business): Promise<string> {
+  const brief = campaign.originalPrompt.match(/^Ad brief:\s*(.+)$/im)?.[1] ?? campaign.originalPrompt.split("\n")[0];
+  const request = `The main subject is ${campaign.productName || "the customer's requested product"}, clearly visible. Customer's creative brief: ${brief.slice(0, 400)}.`;
+  return [request, buildImagePrompt(campaign, business), await creativeDirection(campaign, business)].filter(Boolean).join(" ");
+}
+
+async function directedVideoPrompt(campaign: Campaign, business: Business): Promise<string> {
+  return [await directedImagePrompt(campaign, business), buildVideoPrompt(campaign, business)].filter(Boolean).join(" ");
+}
 
 function mapCreative(row: Row): CampaignCreative {
   return {
@@ -57,7 +79,7 @@ export async function importMissingFalVideo(campaign: Campaign): Promise<boolean
   if (!campaignWantsVideo(campaign)) return false;
   const business = await getBusiness(campaign.customerId, campaign.businessId);
   if (!business) return false;
-  const candidates = await findCompletedFalVideos(campaign.customerId, buildVideoPrompt(campaign, business));
+  const candidates = await findCompletedFalVideos(campaign.customerId, campaign.id);
   for (const candidate of candidates) {
     const taken = await sql<{ id: string }>(
       `select id from campaign_creatives where customer_id = $1 and note like $2 limit 1`,
@@ -67,15 +89,18 @@ export async function importMissingFalVideo(campaign: Campaign): Promise<boolean
     try {
       const buffer = await downloadFalFile(candidate.url);
       if (sniff(buffer) !== "video/mp4") continue;
+      const brand = await loadBrandMedia(campaign.customerId, campaign.businessId);
+      const edited = await composeVideoAd({ footage: buffer, logo: brand.logo, businessName: business.name, accentColor: business.brandColors.accent || business.brandColors.primary, ...selectedCopy(campaign, business) });
+      await saveSource(campaign, "video", buffer, "video/mp4");
       await storeCreative({
         campaign,
-        media: { buffer, mimeType: "video/mp4", provider: "fal", kind: "video" },
-        prompt: buildVideoPrompt(campaign, business),
+        media: { buffer: edited, mimeType: "video/mp4", provider: "fal", kind: "video" },
+        prompt: await directedVideoPrompt(campaign, business),
         filename: `${campaign.productName || "ad"}.mp4`,
         note: `Paid Kling 2.5 Turbo Pro video from fal, 5s. It had already finished and is now in AdPilot. ${candidate.requestId}`,
       });
       await sql(
-        `update campaigns set paid_video_count = paid_video_count + 1, updated_at = now()
+        `update campaigns set paid_video_count = greatest(paid_video_count, 1), updated_at = now()
          where id = $1 and customer_id = $2`,
         [campaign.id, campaign.customerId],
       );
@@ -90,6 +115,18 @@ export async function importMissingFalVideo(campaign: Campaign): Promise<boolean
     }
   }
   return false;
+}
+
+async function saveSource(campaign: Campaign, kind: "image" | "video", buffer: Buffer, mimeType: string) {
+  const stored = await saveGenerated({ customerId: campaign.customerId, buffer, mimeType });
+  await sql(`insert into campaign_media_sources (campaign_id, customer_id, kind, storage_key)
+    values ($1, $2, $3, $4) on conflict (campaign_id, kind) do update set storage_key = excluded.storage_key`,
+    [campaign.id, campaign.customerId, kind, stored.storageKey]);
+}
+
+async function readSource(campaign: Campaign, kind: "image" | "video"): Promise<Buffer | null> {
+  const rows = await sql<{ storage_key: string }>(`select storage_key from campaign_media_sources where campaign_id = $1 and customer_id = $2 and kind = $3`, [campaign.id, campaign.customerId, kind]);
+  return rows[0] ? readUpload(rows[0].storage_key) : null;
 }
 
 export async function listCreatives(customerId: string, campaignId: string): Promise<CampaignCreative[]> {
@@ -158,10 +195,11 @@ export async function generateCampaignMedia(input: {
   business: Business;
   authorizePaid: boolean;
   wantVideo: boolean;
+  regenerateStill?: boolean;
 }): Promise<{ status: GenerationStatus; note: string }> {
   const campaign = input.campaign;
-  const prompt = buildImagePrompt(campaign, input.business);
-  const videoPrompt = buildVideoPrompt(campaign, input.business);
+  const prompt = await directedImagePrompt(campaign, input.business);
+  const videoPrompt = await directedVideoPrompt(campaign, input.business);
   const wantsVideo = input.wantVideo || campaignWantsVideo(campaign);
   const keyReady = falKeyConfigured();
 
@@ -172,7 +210,10 @@ export async function generateCampaignMedia(input: {
   );
 
   try {
-    const brand = await loadBrandMedia(campaign.customerId, campaign.businessId);
+    if (campaign.creativeSource === "photo" && !campaign.productPhotoAssetId) {
+      throw new Error("This older ad does not have a selected product photo. Create a new ad and select the correct photo.");
+    }
+    const brand = await loadBrandMedia(campaign.customerId, campaign.businessId, campaign.productPhotoAssetId);
     if (realProductRequired(campaign.existingPhotosNote, campaign.mustAppear, Boolean(brand.product)) && !brand.product) {
       const note = "Upload the real product photo before a paid ad. AdPilot will not invent a different-looking product.";
       await finish(campaign, "failed", note);
@@ -182,7 +223,7 @@ export async function generateCampaignMedia(input: {
       return await generateReferenceAd({ campaign, business: input.business, wantsVideo, brand });
     }
     if (input.authorizePaid) {
-      return await generatePaid({ campaign, business: input.business, prompt, videoPrompt, wantsVideo, keyReady, brand });
+      return await generatePaid({ campaign, business: input.business, prompt, videoPrompt, wantsVideo, keyReady, brand, regenerateStill: Boolean(input.regenerateStill) });
     }
     if (keyReady) {
       const note =
@@ -190,9 +231,10 @@ export async function generateCampaignMedia(input: {
       await finish(campaign, "not_started", note);
       return { status: "not_started", note };
     }
+    const preview = await composeStillAd({ photo: localPreviewStill(), logo: brand.logo, businessName: input.business.name, accentColor: input.business.brandColors.accent || input.business.brandColors.primary, ...selectedCopy(campaign, input.business) });
     const image: GeneratedMedia = {
-      buffer: localPreviewStill(),
-      mimeType: "image/png",
+      buffer: preview,
+      mimeType: "image/jpeg",
       provider: "local",
       kind: "image",
     };
@@ -200,7 +242,7 @@ export async function generateCampaignMedia(input: {
       campaign,
       media: image,
       prompt,
-      filename: `${campaign.productName || "ad"}.png`,
+      filename: `${campaign.productName || "ad"}.jpg`,
       note: "Local preview still. The brief stayed on AdPilot and was not sent to an outside image service.",
     });
     const note = wantsVideo
@@ -266,6 +308,7 @@ async function generateReferenceAd(input: {
     photo,
     logo: input.brand.logo,
     businessName: input.business.name,
+    accentColor: input.business.brandColors.accent || input.business.brandColors.primary,
     ...copy,
   });
   await storeCreative({
@@ -276,11 +319,12 @@ async function generateReferenceAd(input: {
     note: "Finished ad from your product photograph. No substitute product was generated.",
   });
   const notes = ["Finished ad from your product photograph. No substitute product was generated."];
-  if (input.wantsVideo && !input.campaign.creatives.some((item) => item.kind === "video")) {
+  if (input.wantsVideo) {
     const video = await composeVideoAd({
       footage: photo,
       logo: input.brand.logo,
       businessName: input.business.name,
+      accentColor: input.business.brandColors.accent || input.business.brandColors.primary,
       ...copy,
     });
     await storeCreative({
@@ -305,6 +349,7 @@ async function generatePaid(input: {
   wantsVideo: boolean;
   keyReady: boolean;
   brand: BrandMedia;
+  regenerateStill: boolean;
 }): Promise<{ status: GenerationStatus; note: string }> {
   const { campaign, prompt, videoPrompt, wantsVideo, keyReady } = input;
   const quote = campaign.mediaQuote;
@@ -317,16 +362,30 @@ async function generatePaid(input: {
   const notes: string[] = [];
   const alreadyHasStill = (campaign.paidImageCount ?? 0) > 0;
 
-  if (!alreadyHasStill) {
+  if (alreadyHasStill && !input.regenerateStill) {
+    const source = await readSource(campaign, "image");
+    if (source) {
+      const finished = await composeStillAd({ photo: source, logo: input.brand.logo, businessName: input.business.name, accentColor: input.business.brandColors.accent || input.business.brandColors.primary, ...selectedCopy(campaign, input.business) });
+      await storeCreative({ campaign, media: { buffer: finished, mimeType: "image/jpeg", provider: "fal", kind: "image" }, prompt, filename: `${campaign.productName || "ad"}.jpg`, note: "Updated ad using the existing generated image. No new image was charged." });
+      notes.push("Updated the still using the existing image. No new image was charged.");
+    } else {
+      notes.push("The original image for this older ad was not retained, so it cannot be refreshed without a new generation.");
+    }
+  }
+
+  if (!alreadyHasStill || input.regenerateStill) {
     const claimedImage = await claimPaidSlot(campaign, "image", PAID_IMAGE_LIMIT);
     if (claimedImage) {
       try {
-        const still = await falGenerateStill(prompt, campaign.customerId);
+        const saved = input.regenerateStill ? null : await readSource(campaign, "image");
+        const still = saved ? { buffer: saved, mimeType: "image/jpeg" } : await falGenerateStill(prompt, campaign.customerId);
+        if (!saved) await saveSource(campaign, "image", still.buffer, still.mimeType);
         const copy = selectedCopy(campaign, input.business);
         const finished = await composeStillAd({
           photo: still.buffer,
           logo: input.brand.logo,
           businessName: input.business.name,
+          accentColor: input.business.brandColors.accent || input.business.brandColors.primary,
           ...copy,
         });
         await storeCreative({
@@ -341,13 +400,29 @@ async function generatePaid(input: {
         await releasePaidSlot(campaign, "image");
         throw error;
       }
-    } else if (!wantsVideo) {
+    } else if (input.regenerateStill || !wantsVideo) {
       const note = `Paid still limit reached (${PAID_IMAGE_LIMIT} per campaign). No extra fal image was requested.`;
       await finish(campaign, "failed", note);
       return { status: "failed", note };
     }
   }
 
+  if (input.regenerateStill) {
+    const note = `${notes.join(" ")} Existing videos were not changed.`.trim();
+    await finish(campaign, "ready", note);
+    return { status: "ready", note };
+  }
+
+  if (wantsVideo && campaign.creatives.some((item) => item.kind === "video")) {
+    const source = await readSource(campaign, "video");
+    if (source) {
+      const edited = await composeVideoAd({ footage: source, logo: input.brand.logo, businessName: input.business.name, accentColor: input.business.brandColors.accent || input.business.brandColors.primary, ...selectedCopy(campaign, input.business) });
+      await storeCreative({ campaign, media: { buffer: edited, mimeType: "video/mp4", provider: "fal", kind: "video" }, prompt: videoPrompt, filename: `${campaign.productName || "ad"}.mp4`, note: "Updated ad using the existing video. No new video was charged." });
+      notes.push("Updated the video using the existing clip. No new video was charged.");
+    } else {
+      notes.push("The original video for this older ad was not retained, so it cannot be refreshed without a new generation.");
+    }
+  }
   if (!wantsVideo || campaign.creatives.some((item) => item.kind === "video")) {
     const note = campaign.creatives.some((item) => item.kind === "video")
       ? `${notes.join(" ")} The video is already in AdPilot. No new fal video was requested.`.trim()
@@ -364,7 +439,7 @@ async function generatePaid(input: {
 
   let video: GeneratedMedia;
   try {
-    video = await falGenerateVideo(videoPrompt, campaign.customerId);
+    video = await falGenerateVideo(videoPrompt, campaign.customerId, campaign.id);
   } catch (error) {
     await releasePaidSlot(campaign, "video");
     const reason = publicFalError(error, "The video service did not return a file.");
@@ -380,11 +455,13 @@ async function generatePaid(input: {
   }
   let edited: Buffer;
   try {
+    await saveSource(campaign, "video", video.buffer, video.mimeType);
     const copy = selectedCopy(campaign, input.business);
     edited = await composeVideoAd({
       footage: video.buffer,
       logo: input.brand.logo,
       businessName: input.business.name,
+      accentColor: input.business.brandColors.accent || input.business.brandColors.primary,
       ...copy,
     });
   } catch (error) {

@@ -10,7 +10,7 @@ import type {
   MemoryEntry,
 } from "../types";
 import { emptyConceptSet } from "./concepts";
-import { brandForCopy, relevantHistory, reuseFromHistory, withoutForeignBrand } from "./context";
+import { brandForCopy, relevantHistory, withoutForeignBrand } from "./context";
 import { frameworkById } from "./knowledge";
 import {
   consultKnowledgeBase,
@@ -56,7 +56,7 @@ export async function runMarketingAgent(input: {
   });
   trace.push(knowledge);
   if (!knowledge.ok) {
-    return { plan: emptyPlan(input, trace, []), concepts: emptyConceptSet(), trace };
+    return { plan: emptyPlan(input, trace), concepts: emptyConceptSet(), trace };
   }
   const strategy = selectMarketingStrategy({
     facts: input.facts,
@@ -67,7 +67,7 @@ export async function runMarketingAgent(input: {
   trace.push(strategy);
   if (!strategy.ok) {
     return {
-      plan: emptyPlan(input, trace, memoryTool.ok ? memoryTool.data : []),
+      plan: emptyPlan(input, trace),
       concepts: emptyConceptSet(),
       trace,
     };
@@ -88,7 +88,7 @@ export async function runMarketingAgent(input: {
   };
   let hooks = copy.ok ? copy.data.hooks : [];
   let cta = copy.ok ? copy.data.cta : "";
-  let creativeDirection = copy.ok ? copy.data.creativeDirection : "";
+  const creativeDirection = copy.ok ? copy.data.creativeDirection : "";
   let orchestrator = interpreterLabel(provider) === "structured" ? "structured" : interpreterLabel(provider);
   if (provider.isConfigured() && "plan" in provider && typeof provider.plan === "function") {
     try {
@@ -178,7 +178,6 @@ export function emptyPlan(
     historyNote?: string;
   },
   trace: ToolResult[],
-  _memory: MemoryEntry[],
 ): MarketingPlan {
   return {
     objective: input.facts.objective,

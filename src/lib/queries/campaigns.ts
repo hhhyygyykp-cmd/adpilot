@@ -19,7 +19,6 @@ import {
 } from "../conversation/engine";
 import { maybeRefreshInsights, listPublicationsForCustomer } from "../instagram/publications";
 import { importMissingFalVideo, listCreatives } from "./creatives";
-import { hasProductPhoto } from "../media/brand-assets";
 import { redactFalMessage } from "../media/fal-key";
 import { buildMediaQuote, falKeyConfigured } from "../media/quote";
 import { emptyFacts } from "../conversation/extract";
@@ -48,6 +47,8 @@ type CampaignRow = {
   business_id: string;
   status: CampaignStatus;
   original_prompt: string;
+  creative_source: "generated" | "photo";
+  product_photo_asset_id: string | null;
   product_name: string | null;
   offer: string | null;
   objective: string | null;
@@ -105,6 +106,8 @@ function mapCampaign(row: CampaignRow): Campaign {
     businessName: row.business_name || briefName || undefined,
     status: row.status,
     originalPrompt: row.original_prompt,
+    creativeSource: row.creative_source,
+    productPhotoAssetId: row.product_photo_asset_id,
     ...facts,
     conversation,
     interpretedBrief: brief,
@@ -124,6 +127,7 @@ function mapCampaign(row: CampaignRow): Campaign {
         paidVideoCount,
       },
       keyConfigured: falKeyConfigured(),
+      hasReferencePhoto: row.creative_source === "photo" && Boolean(row.product_photo_asset_id),
     }),
     interpreter: row.interpreter,
     awaiting,
@@ -311,13 +315,6 @@ export async function getCampaign(customerId: string, id: string) {
   );
   if (!rows[0]) return null;
   const campaign = mapCampaign(rows[0]);
-  if (await hasProductPhoto(customerId, campaign.businessId)) {
-    campaign.mediaQuote = buildMediaQuote({
-      campaign,
-      keyConfigured: falKeyConfigured(),
-      hasReferencePhoto: true,
-    });
-  }
   campaign.creatives = await listCreatives(customerId, id);
   if (await importMissingFalVideo(campaign)) return getCampaign(customerId, id);
   const publications = await listPublicationsForCustomer(customerId, [id]);
@@ -330,6 +327,7 @@ export async function startCampaign(input: {
   business: Business;
   prompt: string;
   language: Language;
+  productPhotoAssetId?: string | null;
 }): Promise<Campaign> {
   const history = await listCampaignHistory(input.customerId, input.business.id);
   const interpreted = await interpretCampaignPrompt({
@@ -356,7 +354,6 @@ export async function startCampaign(input: {
   let brief: InterpretedBrief | Record<string, never> = {};
   let plan: MarketingPlan | Record<string, never> = emptyPlan(
     { facts, history: related, reusedFromHistory: reused, historyNote },
-    [],
     [],
   );
   let concepts: ConceptSet | Record<string, never> = emptyConceptSet();
@@ -388,8 +385,8 @@ export async function startCampaign(input: {
     `insert into campaigns (
        id, customer_id, business_id, status, original_prompt,
        product_name, offer, objective, format_preference,
-       existing_photos_note, must_appear, audience_note, conversation, interpreted_brief, marketing_plan, interpreter, concept_set
-     ) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::jsonb,$14::jsonb,$15::jsonb,$16,$17::jsonb)`,
+       existing_photos_note, must_appear, audience_note, conversation, interpreted_brief, marketing_plan, interpreter, concept_set, creative_source, product_photo_asset_id
+     ) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13::jsonb,$14::jsonb,$15::jsonb,$16,$17::jsonb,$18,$19)`,
     [
       id,
       input.customerId,
@@ -408,6 +405,8 @@ export async function startCampaign(input: {
       JSON.stringify(plan),
       nextInterpreter,
       JSON.stringify(concepts),
+      input.productPhotoAssetId ? "photo" : "generated",
+      input.productPhotoAssetId ?? null,
     ],
   );
   return loadCampaign(input.customerId, id);
@@ -533,7 +532,7 @@ export async function continueCampaign(input: {
     nextFacts = applyFieldAnswer(facts, field, userText);
   }
 
-  const remaining = nextMissing(fields, nextFacts as unknown as Record<string, unknown>);
+  const remaining = nextMissing(briefingFields(input.campaign.originalPrompt), nextFacts as unknown as Record<string, unknown>);
   if (remaining) {
     conversation.push(ask(remaining, input.language));
     return persist({

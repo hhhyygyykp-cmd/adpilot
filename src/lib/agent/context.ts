@@ -123,8 +123,7 @@ export function reuseFromHistory(
   history: HistoryItem[],
   prompt: string,
 ): { facts: CampaignFacts; reused: string[]; historyNote: string } {
-  const relevant = relevantHistory(history, prompt, facts.productName);
-  if (isNewProductIntent(prompt) && relevant.length === 0) {
+  if (isNewProductIntent(prompt)) {
     return {
       facts,
       reused: [],
@@ -132,6 +131,7 @@ export function reuseFromHistory(
         "New product. Did not copy the previous product, offer, objective, or concept.",
     };
   }
+  const relevant = relevantHistory(history, prompt, facts.productName);
   const last = relevant.find((item) => item.status === "confirmed") ?? relevant[0];
   if (!last) {
     return {
@@ -152,7 +152,7 @@ export function reuseFromHistory(
   }
   const reused: string[] = [];
   const next = { ...facts };
-  if (!next.productName && last.productName) {
+  if (!next.productName && last.productName && refersToPrior(prompt)) {
     next.productName = last.productName;
     reused.push(`product (${last.productName})`);
   }

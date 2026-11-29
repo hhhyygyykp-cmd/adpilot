@@ -9,6 +9,8 @@ final class AppModel: ObservableObject {
     @Published var businesses: [Business] = []
     @Published var campaigns: [Campaign] = []
     @Published var campaign: Campaign?
+    @Published var showCampaignDetail = false
+    var presentCampaignAfterNewAd = false
     @Published var tab = 0
     @Published var busy = false
     @Published var errorMessage: String?
@@ -90,6 +92,20 @@ final class AppModel: ObservableObject {
         }
     }
 
+    func updateBusinessProfile(_ id: String, fields: [String: String]) async -> Business? {
+        guard !fields.isEmpty else { return businesses.first { $0.id == id } }
+        var body: [String: Any] = [:]
+        for (key, value) in fields { body[key] = value }
+        do {
+            let payload: BusinessPayload = try await api.send("PATCH", "/api/businesses/\(id)", body: body)
+            await refreshLists()
+            return payload.business
+        } catch {
+            errorMessage = error.localizedDescription
+            return nil
+        }
+    }
+
     func sendBusiness(_ id: String, text: String? = nil, skip: Bool = false, skipRemaining: Bool = false) async -> Business? {
         var body: [String: Any] = [:]
         if let text { body["text"] = text }
@@ -114,34 +130,84 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func startCampaign(prompt: String, businessId: String) async {
+    func uploadProductPhoto(businessId: String, data: Data, filename: String) async throws -> String {
+        let lower = filename.lowercased()
+        let mime = lower.hasSuffix(".png") ? "image/png" : "image/jpeg"
+        let response = try await api.upload(
+            path: "/api/businesses/\(businessId)/assets",
+            kind: "product_photo",
+            filename: filename,
+            mimeType: mime,
+            file: data
+        )
+        return try JSONDecoder().decode(AssetUploadPayload.self, from: response).assetId
+    }
+
+    func uploadLogo(businessId: String, data: Data) async throws {
+        _ = try await api.upload(path: "/api/businesses/\(businessId)/assets", kind: "logo", filename: "logo.png", mimeType: "image/png", file: data)
+        await refreshLists()
+    }
+
+    @discardableResult
+    func startCampaign(prompt: String, businessId: String, productPhotoAssetId: String? = nil) async -> Bool {
+        errorMessage = nil
         do {
             busy = true
             defer { busy = false }
-            let payload: CampaignPayload = try await api.send("POST", "/api/campaigns", body: [
+            var body: [String: Any] = [
                 "prompt": prompt,
                 "businessId": businessId,
-            ])
+            ]
+            if let productPhotoAssetId { body["productPhotoAssetId"] = productPhotoAssetId }
+            let payload: CampaignPayload = try await api.send("POST", "/api/campaigns", body: body)
             campaign = payload.campaign
-            tab = 1
+            tab = 0
             await refreshLists()
+            return true
         } catch {
             errorMessage = error.localizedDescription
+            return false
         }
     }
 
     func openCampaign(_ id: String) async {
-        tab = 1
+        errorMessage = nil
         do {
             let payload: CampaignPayload = try await api.send("GET", "/api/campaigns/\(id)")
+            campaign = payload.campaign
+            showCampaignDetail = true
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func refreshCampaign(_ id: String) async {
+        do {
+            let payload: CampaignPayload = try await api.send("GET", "/api/campaigns/\(id)")
+            guard campaign?.id == id else { return }
             campaign = payload.campaign
         } catch {
             errorMessage = error.localizedDescription
         }
     }
 
+    func finishedCampaigns() async -> [Campaign] {
+        await refreshLists()
+        var ready: [Campaign] = []
+        for item in campaigns {
+            guard let payload: CampaignPayload = try? await api.send("GET", "/api/campaigns/\(item.id)") else { continue }
+            let campaign = payload.campaign
+            let hasMedia = campaign.creatives.contains { $0.kind == "image" || $0.kind == "video" }
+            if hasMedia { ready.append(campaign) }
+        }
+        return ready
+    }
+
     func sendCampaign(text: String? = nil, skip: Bool = false, skipRemaining: Bool = false) async {
         guard let id = campaign?.id else { return }
+        errorMessage = nil
+        busy = true
+        defer { busy = false }
         var body: [String: Any] = [:]
         if let text { body["text"] = text }
         if skip { body["skip"] = true }
@@ -157,6 +223,9 @@ final class AppModel: ObservableObject {
 
     func chooseConcept(id conceptId: String?, recommended: Bool) async {
         guard let id = campaign?.id else { return }
+        errorMessage = nil
+        busy = true
+        defer { busy = false }
         var body: [String: Any] = [:]
         if let conceptId { body["conceptId"] = conceptId }
         if recommended { body["useRecommended"] = true }
@@ -170,6 +239,9 @@ final class AppModel: ObservableObject {
 
     func confirmCampaign() async {
         guard let id = campaign?.id else { return }
+        errorMessage = nil
+        busy = true
+        defer { busy = false }
         do {
             let payload: CampaignPayload = try await api.send("POST", "/api/campaigns/\(id)/confirm")
             campaign = payload.campaign
@@ -181,6 +253,7 @@ final class AppModel: ObservableObject {
 
     func approveCreative(id creativeId: String, caption: String, requestedAt: String?) async {
         guard let id = campaign?.id else { return }
+        errorMessage = nil
         do {
             busy = true
             defer { busy = false }
@@ -196,6 +269,9 @@ final class AppModel: ObservableObject {
 
     func withdrawPublication(_ publicationId: String) async {
         guard let id = campaign?.id else { return }
+        errorMessage = nil
+        busy = true
+        defer { busy = false }
         do {
             let payload: CampaignPayload = try await api.send("POST", "/api/campaigns/\(id)/publication", body: [
                 "action": "withdraw",
@@ -208,22 +284,102 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func generate(authorizePaid: Bool) async {
+    func generate(authorizePaid: Bool, regenerateStill: Bool = false) async {
         guard let id = campaign?.id else { return }
+        errorMessage = nil
+        let previous = campaign
+        busy = true
+        defer { busy = false }
+        if await resumeInFlightGeneration(id, previous: previous) { return }
         do {
-            busy = true
-            defer { busy = false }
             let payload: GeneratePayload = try await api.send(
                 "POST",
                 "/api/campaigns/\(id)/generate",
-                body: ["authorizePaid": authorizePaid, "video": campaign?.mediaQuote?.wantsVideo ?? false],
+                body: ["authorizePaid": authorizePaid, "video": campaign?.mediaQuote?.wantsVideo ?? false, "regenerateStill": regenerateStill],
                 timeout: 600
             )
             campaign = payload.campaign
             await refreshLists()
         } catch {
-            errorMessage = error.localizedDescription
+            guard let apiError = error as? APIError, apiError.isGateway else {
+                errorMessage = error.localizedDescription
+                return
+            }
+            // The live proxy returns an HTML page at about 30 seconds. The ad can still finish after that.
+            await applyGenerationWatch(id, previous: previous, fallbackError: apiError.localizedDescription)
         }
+    }
+
+    private func resumeInFlightGeneration(_ id: String, previous: Campaign?) async -> Bool {
+        guard let payload: CampaignPayload = try? await api.send("GET", "/api/campaigns/\(id)"),
+              generationIsInFlight(payload.campaign) else { return false }
+        campaign = payload.campaign
+        await applyGenerationWatch(id, previous: previous, fallbackError: "This ad is still generating. It will show here when AdPilot finishes it.")
+        return true
+    }
+
+    private func applyGenerationWatch(_ id: String, previous: Campaign?, fallbackError: String) async {
+        let beforeCount = previous?.creatives.count ?? 0
+        guard let latest = await waitForGeneration(id, previous: previous) else {
+            errorMessage = fallbackError
+            return
+        }
+        campaign = latest
+        await refreshLists()
+        if latest.generationStatus == "generating" && latest.creatives.count <= beforeCount {
+            errorMessage = "This ad is still generating. It will show here when AdPilot finishes it."
+        } else if latest.generationStatus == "failed" && latest.creatives.count <= beforeCount && latest.generationNote.isEmpty {
+            errorMessage = "AdPilot could not finish this ad."
+        } else {
+            errorMessage = nil
+        }
+    }
+
+    private func waitForGeneration(_ id: String, previous: Campaign?) async -> Campaign? {
+        let beforeCount = previous?.creatives.count ?? 0
+        var sawGenerating = false
+        var latestSeen: Campaign?
+        for attempt in 0..<75 {
+            try? await Task.sleep(nanoseconds: attempt == 0 ? 2_000_000_000 : 4_000_000_000)
+            guard let payload: CampaignPayload = try? await api.send("GET", "/api/campaigns/\(id)") else { continue }
+            let latest = payload.campaign
+            latestSeen = latest
+            if latest.creatives.count > beforeCount {
+                campaign = latest
+            }
+            if latest.generationStatus == "generating" {
+                sawGenerating = true
+                continue
+            }
+            if latest.generationStatus == "ready" || latest.generationStatus == "failed" || latest.creatives.count > beforeCount {
+                campaign = latest
+                return latest
+            }
+            if !sawGenerating && attempt >= 2 {
+                return nil
+            }
+        }
+        guard let latestSeen else { return nil }
+        if sawGenerating || latestSeen.creatives.count > beforeCount {
+            campaign = latestSeen
+            return latestSeen
+        }
+        return nil
+    }
+
+    private func generationIsInFlight(_ campaign: Campaign) -> Bool {
+        guard campaign.generationStatus == "generating" else { return false }
+        guard let raw = campaign.updatedAt, let date = Self.serverDate(raw) else { return true }
+        return Date().timeIntervalSince(date) < 12 * 60
+    }
+
+    private static func serverDate(_ value: String) -> Date? {
+        let fractional = ISO8601DateFormatter()
+        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let date = fractional.date(from: value) { return date }
+        let plain = ISO8601DateFormatter()
+        plain.formatOptions = [.withInternetDateTime]
+        return plain.date(from: value)
     }
 
     func saveProfile(name: String) async {
@@ -379,6 +535,10 @@ final class AppModel: ObservableObject {
             errorMessage = error
         }
         Task { await loadAgencyQueue() }
+    }
+
+    func customerInstagramProfile(_ businessId: String) async -> CustomerInstagramPayload? {
+        try? await api.send("GET", "/api/businesses/\(businessId)/instagram")
     }
 
     func loadCustomerInstagram(_ businessId: String) async {

@@ -25,30 +25,34 @@ export async function composeVideoAd(input: Omit<AdLayout, "photo"> & { footage:
       ? "[0:v]scale=1080:1350:force_original_aspect_ratio=increase,crop=1080:1350,fps=30,trim=duration=5,setpts=PTS-STARTPTS[move]"
       : "[0:v]scale=1080:1350:force_original_aspect_ratio=increase,crop=1080:1350,zoompan=z='min(zoom+0.0012,1.08)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=150:s=1080x1350:fps=30,trim=duration=5,setpts=PTS-STARTPTS[move]";
     const logoChain = input.logo
-      ? `;[1:v]scale=140:-1[lg];[move][lg]overlay=48:48[placed]`
+      ? `[1:v]scale=140:-1[lg];[move][lg]overlay=48:48[placed]`
       : "";
     const placed = input.logo ? "placed" : "move";
-    const headline = sanitizeDrawtext(input.headline);
-    const support = sanitizeDrawtext(input.supportingCopy);
-    const offer = input.offer ? sanitizeDrawtext(input.offer) : "";
-    const cta = sanitizeDrawtext(input.cta);
-    const name = sanitizeDrawtext(input.businessName);
+    const files = { headline: input.headline, support: input.supportingCopy, offer: input.offer || "", cta: input.cta, name: input.businessName };
+    await Promise.all(Object.entries(files).map(([key, value]) => writeFile(path.join(dir, `${key}.txt`), value.replace(/[\u0000-\u001f\u007f]/g, " "))));
+    const headline = escapeFontPath(path.join(dir, "headline.txt"));
+    const support = escapeFontPath(path.join(dir, "support.txt"));
+    const offer = input.offer ? escapeFontPath(path.join(dir, "offer.txt")) : "";
+    const cta = escapeFontPath(path.join(dir, "cta.txt"));
+    const name = escapeFontPath(path.join(dir, "name.txt"));
     const font = escapeFontPath(FONT);
+    const accent = /^#[0-9a-f]{6}$/i.test(input.accentColor ?? "") ? `0x${input.accentColor!.slice(1)}` : "0xe6c27a";
+    const size = (value: string, preferred: number) => Math.max(12, Math.min(preferred, Math.floor(900 / Math.max(1, [...value].length * 0.65))));
     const filter = [
       middle,
       logoChain,
       `color=c=0x120e0b:s=1080x1350:d=1.4,format=yuv420p[intro]`,
-      `[intro]${draw(font, name, 42, "(w-text_w)/2", "h*0.38", "white")}[i1]`,
-      `[i1]${draw(font, headline, 64, "(w-text_w)/2", "h*0.48", "white")}[i2]`,
+      `[intro]${draw(font, name, size(input.businessName, 42), "(w-text_w)/2", "h*0.38", "white")}[i1]`,
+      `[i1]${draw(font, headline, size(input.headline, 64), "(w-text_w)/2", "h*0.48", "white")}[i2]`,
       `[${placed}]drawbox=y=ih-460:w=iw:h=460:color=black@0.55:t=fill[panel]`,
-      offer ? `[panel]${draw(font, offer, 32, "64", "h-390", "0xe6c27a")}[p1]` : "",
-      `[${offer ? "p1" : "panel"}]${draw(font, headline, 52, "64", "h-300", "white")}[p2]`,
-      `[p2]${draw(font, support, 28, "64", "h-220", "0xf3ead7")}[p3]`,
-      `[p3]drawbox=x=64:y=ih-160:w=iw-128:h=96:color=0xe6c27a:t=fill[p4]`,
-      `[p4]${draw(font, cta, 34, "(w-text_w)/2", "h-98", "0x1a140c")}[mid]`,
+      offer ? `[panel]${draw(font, offer, size(input.offer || "", 32), "64", "h-390", accent)}[p1]` : "",
+      `[${offer ? "p1" : "panel"}]${draw(font, headline, size(input.headline, 52), "64", "h-300", "white")}[p2]`,
+      `[p2]${draw(font, support, size(input.supportingCopy, 28), "64", "h-220", "0xf3ead7")}[p3]`,
+      `[p3]drawbox=x=64:y=ih-160:w=iw-128:h=96:color=${accent}:t=fill[p4]`,
+      `[p4]${draw(font, cta, size(input.cta, 34), "(w-text_w)/2", "h-98", "0x1a140c")}[mid]`,
       `color=c=0x120e0b:s=1080x1350:d=1.8,format=yuv420p[end0]`,
-      `[end0]${draw(font, name, 36, "(w-text_w)/2", "h*0.38", "0xe6c27a")}[e1]`,
-      `[e1]${draw(font, cta, 58, "(w-text_w)/2", "h*0.50", "white")}[end]`,
+      `[end0]${draw(font, name, size(input.businessName, 36), "(w-text_w)/2", "h*0.38", accent)}[e1]`,
+      `[e1]${draw(font, cta, size(input.cta, 58), "(w-text_w)/2", "h*0.50", "white")}[end]`,
       `[i2][mid][end]concat=n=3:v=1:a=0[v]`,
     ]
       .filter(Boolean)
@@ -76,7 +80,7 @@ export async function composeVideoAd(input: Omit<AdLayout, "photo"> & { footage:
 }
 
 function draw(font: string, text: string, size: number, x: string, y: string, color: string): string {
-  return `drawtext=fontfile='${font}':text='${text}':fontsize=${size}:fontcolor=${color}:x=${x}:y=${y}`;
+  return `drawtext=fontfile='${font}':textfile='${text}':expansion=none:fontsize=${size}:fontcolor=${color}:x=${x}:y=${y}`;
 }
 
 function escapeFontPath(value: string): string {

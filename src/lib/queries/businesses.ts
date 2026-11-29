@@ -325,45 +325,31 @@ async function replyAsBusinessAgent(input: {
 }): Promise<Business> {
   const messages = [...input.messages, message("customer", input.text)];
   let next = { ...input.business };
-  if (/\b(ad|ads|advert|campaign|orders?|customers?|promote|marketing|video)\b|إعلان|طلبات|زبائن/i.test(input.text)) {
-    const marketing = await runMarketingChat({
-      customerId: next.customerId,
-      business: next,
+  const edit = parseBusinessEdit(input.text);
+  let noted = "";
+  if (edit) {
+    next = applyBusinessAnswer(next, edit.key, edit.value);
+    noted = businessEditReply({ key: edit.key, value: edit.value, language: input.language });
+  } else {
+    const agent = await askBusinessAgent({
       text: input.text,
+      business: next,
       language: input.language,
     });
-    messages.push(message("agent", marketing.reply));
-    next.onboardingComplete = true;
-    next.onboardingState = { messages, awaiting: null };
-    return persistBusiness(next, true);
+    if (agent) {
+      for (const [key, value] of Object.entries(agent.updates)) {
+        next = applyBusinessAnswer(next, key, value);
+      }
+      noted = agent.reply;
+    }
   }
-  const agent = await askBusinessAgent({
-    text: input.text,
+  const marketing = await runMarketingChat({
+    customerId: next.customerId,
     business: next,
+    text: input.text,
     language: input.language,
   });
-  let reply = "";
-  if (agent) {
-    for (const [key, value] of Object.entries(agent.updates)) {
-      next = applyBusinessAnswer(next, key, value);
-    }
-    reply = agent.reply;
-  } else {
-    const edit = parseBusinessEdit(input.text);
-    if (edit) {
-      next = applyBusinessAnswer(next, edit.key, edit.value);
-      reply = businessEditReply({ key: edit.key, value: edit.value, language: input.language });
-    } else if (input.fallbackField && input.fallbackField !== "name") {
-      next = applyBusinessAnswer(next, input.fallbackField, input.text);
-      reply = businessEditReply({
-        key: input.fallbackField,
-        value: input.text,
-        language: input.language,
-      });
-    } else {
-      reply = businessEditReply({ key: null, value: "", language: input.language });
-    }
-  }
+  const reply = [noted, marketing.reply].filter(Boolean).join("\n");
   messages.push(message("agent", reply));
   next.onboardingComplete = true;
   next.onboardingState = { messages, awaiting: null };

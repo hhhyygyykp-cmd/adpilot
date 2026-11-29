@@ -85,6 +85,7 @@ export default function BusinessDetailPage() {
           />
         </div>
       ) : (
+        <>
         <div className="panel mt-8 rounded-3xl p-6">
           <button
             type="button"
@@ -175,6 +176,7 @@ export default function BusinessDetailPage() {
             }}
           />
         </div>
+        </>
       )}
 
       <Suspense fallback={null}>
