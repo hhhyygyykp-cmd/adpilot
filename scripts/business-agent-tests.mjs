@@ -27,5 +27,23 @@ test('uses saved context when asked and acknowledges edits', () => {
 });
 test('understands Arabic facts and responds in Arabic', () => {
   assert.deepEqual(extractBusinessDetails('اسم المشروع هو نور. نبيع القهوة.'), {name:'نور', productsServices:'القهوة'});
-  assert.match(fallbackBusinessReply({text:'مرحبا',profile:{name:'نور',productsServices:'',targetCustomers:'',location:'',marketingGoals:''},updates:{},language:'ar'}), /عملك/);
+  assert.match(fallbackBusinessReply({text:'مرحبا',profile:{name:'نور',productsServices:'',targetCustomers:'',location:'',marketingGoals:''},updates:{},language:'ar'}), /المنتجات/);
+});
+
+test('handles the exact short clothing-and-location reply from onboarding', () => {
+  const profile = {name:'Clothes', productsServices:'', location:'', targetCustomers:'', marketingGoals:''};
+  const previousAgentText = "I'll remember Clothes. Tell me about the business in your own words, or say what to change. For example: products are hoodies, or location to Dubai Marina.";
+  const updates = extractBusinessDetails('Hoodies and jackets, its on RAK', {profile, previousAgentText});
+  assert.deepEqual(updates, {productsServices:'Hoodies and jackets', location:'RAK'});
+  const reply = fallbackBusinessReply({text:'How do you seem my business',profile:{...profile,...updates},updates:{},language:'en'});
+  assert.match(reply,/Hoodies and jackets/);
+  assert.match(reply,/RAK/);
+  assert.match(reply,/products/);
+});
+
+test('does not overwrite existing products with an ambiguous short message', () => {
+  const profile = {name:'Clothes',productsServices:'Hoodies and jackets',location:'RAK',targetCustomers:'',marketingGoals:''};
+  const updates = extractBusinessDetails('Jeans',{profile,previousAgentText:'What products do you sell?'});
+  assert.deepEqual(updates,{});
+  assert.match(fallbackBusinessReply({text:'Jeans',profile,updates,language:'en'}),/add.*Jeans/i);
 });

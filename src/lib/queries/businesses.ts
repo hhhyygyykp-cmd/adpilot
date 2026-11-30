@@ -256,9 +256,9 @@ async function askBusinessAgent(input: {
   history: ChatMessage[];
 }): Promise<{ reply: string; updates: Record<string, string> } | null> {
   const key = process.env.OPENAI_API_KEY?.trim();
-  if (!key) return null;
+  if (!key) { console.warn("business_agent_provider_not_configured"); return null; }
   const limited = await rateLimit(`openai:${input.business.customerId || "shared"}`, 40, 60 * 60 * 1000);
-  if (!limited.ok) return null;
+  if (!limited.ok) { console.warn("business_agent_provider_rate_limited"); return null; }
   const profile = {
     name: input.business.name,
     category: input.business.category,
@@ -296,7 +296,10 @@ async function askBusinessAgent(input: {
       ],
     }),
   });
-  if (!response.ok) return null;
+  if (!response.ok) {
+    console.error("business_agent_provider_error", { status: response.status });
+    return null;
+  }
   const body = (await response.json()) as {
     choices?: Array<{ message?: { content?: string } }>;
   };
@@ -315,9 +318,11 @@ async function askBusinessAgent(input: {
     if (!reply) return null;
     return { reply, updates };
   } catch {
+    console.error("business_agent_provider_invalid_response");
     return null;
   }
-  } catch {
+  } catch (error) {
+    console.error("business_agent_provider_unavailable", { reason: error instanceof Error && error.name === "TimeoutError" ? "timeout" : "request_failed" });
     return null;
   }
 }
@@ -331,7 +336,21 @@ async function replyAsBusinessAgent(input: {
 }): Promise<Business> {
   const messages = [...input.messages, message("customer", input.text)];
   let next = { ...input.business };
-  const extracted = extractBusinessDetails(input.text);
+  // Recover explicit details from older turns that were missed by the former
+  // generic fallback, without replacing anything already saved.
+  let previous = "";
+  for (const item of input.messages.slice(-20)) {
+    if (item.role === "agent") { previous = item.text; continue; }
+    if (item.role !== "customer" || item.field === "name" || item.skipped) continue;
+    const recovered = extractBusinessDetails(item.text, { profile: next, previousAgentText: previous });
+    for (const [key, value] of Object.entries(recovered)) {
+      if (EDITABLE_FIELDS.includes(key as typeof EDITABLE_FIELDS[number]) && !String(next[key as typeof EDITABLE_FIELDS[number]] ?? "").trim()) {
+        next = applyBusinessAnswer(next, key, value);
+      }
+    }
+  }
+  const previousAgentText = input.messages.findLast((item) => item.role === "agent")?.text ?? "";
+  const extracted = extractBusinessDetails(input.text, { profile: next, previousAgentText });
   const agent = await askBusinessAgent({
       text: input.text,
       business: next,
