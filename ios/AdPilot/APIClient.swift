@@ -26,6 +26,7 @@ struct APIClient {
     var baseURL = APIEnvironment.baseURL
     var token: String?
     var csrf: String?
+    var session = URLSession.shared
 
     func send<T: Decodable>(
         _ method: String,
@@ -92,7 +93,7 @@ struct APIClient {
         let data: Data
         let response: URLResponse
         do {
-            (data, response) = try await URLSession.shared.data(for: request)
+            (data, response) = try await session.data(for: request)
         } catch {
             let timedOut = (error as? URLError)?.code == .timedOut
             if timedOut {

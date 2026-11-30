@@ -134,12 +134,7 @@ struct HomeView: View {
             .scrollDismissesKeyboard(.interactively)
             .background(page)
             .toolbar(.hidden, for: .navigationBar)
-            .fullScreenCover(isPresented: $showNewAd, onDismiss: {
-                if model.presentCampaignAfterNewAd {
-                    model.presentCampaignAfterNewAd = false
-                    model.showCampaignDetail = true
-                }
-            }) { NewAdFlow() }
+            .fullScreenCover(isPresented: $showNewAd) { NewAdFlow() }
             .sheet(isPresented: $showPublishing) { publishingSheet }
             .sheet(isPresented: $showAllAds, onDismiss: {
                 if let id = selectedAdID {
@@ -356,11 +351,17 @@ struct HomeView: View {
         if item.generationStatus == "generating" {
             return Copy.text("Generation is in progress.", "التوليد قيد التنفيذ.", language: model.language)
         }
+        if item.generationStatus == "failed" {
+            return Copy.text("Generation failed. Open the ad to see the error and retry.", "تعذّر الإنشاء. افتح الإعلان لرؤية الخطأ والمحاولة مجدداً.", language: model.language)
+        }
+        if item.generationStatus == "ready" {
+            return Copy.text("Your ad is ready. Open it to view the result.", "إعلانك جاهز. افتحه لرؤية النتيجة.", language: model.language)
+        }
         switch item.status {
         case "drafting":
             return Copy.text("Draft. The brief is still open.", "مسودة. الملخص ما زال مفتوحاً.", language: model.language)
         case "brief_ready":
-            return Copy.text("Draft. The brief is ready to confirm.", "مسودة. الملخص جاهز للتأكيد.", language: model.language)
+            return Copy.text("Ready to generate. Open to choose your ad and confirm the price.", "جاهز للإنشاء. افتح الإعلان لاختيار الفكرة وتأكيد السعر.", language: model.language)
         case "confirmed":
             return Copy.text("Confirmed. Media runs only after you authorize it.", "مؤكد. الوسائط تعمل فقط بعد تفويضك.", language: model.language)
         default:
@@ -385,7 +386,9 @@ struct HomeView: View {
         }
         if item.status == "drafting" || item.status == "brief_ready" {
             return HomeStatusPill(
-                title: Copy.text("Draft", "مسودة", language: model.language),
+                title: item.status == "brief_ready"
+                    ? Copy.text("Generate ad", "إنشاء الإعلان", language: model.language)
+                    : Copy.text("Complete brief", "أكمل الملخص", language: model.language),
                 foreground: Color(red: 0.25, green: 0.25, blue: 0.28),
                 background: Color(red: 0.91, green: 0.91, blue: 0.93)
             )
@@ -840,9 +843,6 @@ struct BusinessChat: View {
     let businessId: String
     @State private var business: Business?
     @State private var draft = ""
-    @State private var profileOpen = false
-    @State private var latestAsk = ""
-    @State private var savedEdit: ProfileEdit?
 
     var body: some View {
         ScrollView {
@@ -862,85 +862,27 @@ struct BusinessChat: View {
                         }
                     }
                     customerInstagramSection
-                    if business.onboardingComplete {
-                        Button {
-                            withAnimation(.easeInOut(duration: 0.2)) { profileOpen.toggle() }
-                        } label: {
-                            HStack {
-                                Text(Copy.text("Business overview", "نظرة عامة", language: model.language))
-                                    .font(AppFont.section)
-                                    .foregroundStyle(AppColor.foreground)
-                                Spacer()
-                                Image(systemName: profileOpen ? "chevron.up" : "chevron.down")
-                                    .foregroundStyle(AppColor.primary)
-                            }
-                        }
-                        .buttonStyle(.plain)
-                        if profileOpen {
-                            ForEach(business.onboardingState.messages) { message in
-                                ChatBubble(text: message.text, isUser: message.role == "customer")
-                            }
-                        }
-                        MarketingAgentCard(
-                            business: business,
-                            history: model.campaigns.filter { $0.businessId == business.id },
-                            instagram: model.customerAnalysis?.inferred,
-                            ask: latestAsk,
-                            savedEdit: savedEdit
-                        ) { idea in
-                            Task {
-                                model.errorMessage = nil
-                                if await model.startCampaign(prompt: idea.prompt, businessId: business.id) {
-                                    model.showCampaignDetail = true
-                                }
-                                AppHaptic.notify(success: model.errorMessage == nil)
-                            }
-                        }
-                        ChatComposer(
-                            text: $draft,
-                            placeholder: Copy.text("Tell your agent what to change or promote", "قل لوكيلك ماذا تغيّر أو تروّج", language: model.language),
-                            sendTitle: Copy.text("Send", "إرسال", language: model.language),
-                            onSend: {
-                                Keyboard.dismiss()
-                                let text = draft
-                                draft = ""
-                                Task {
-                                    model.errorMessage = nil
-                                    await send(text: text)
-                                    profileOpen = true
-                                    AppHaptic.notify(success: model.errorMessage == nil)
-                                }
-                            }
-                        )
-                    } else {
+                    Text(Copy.text("Your business assistant", "مساعد أعمالك", language: model.language))
+                        .font(AppFont.section)
+                        .foregroundStyle(AppColor.foreground)
                     ForEach(business.onboardingState.messages) { message in
                         ChatBubble(text: message.text, isUser: message.role == "customer")
                     }
-                        ChatComposer(
-                            text: $draft,
-                            placeholder: Copy.text("Your answer", "إجابتك", language: model.language),
-                            sendTitle: Copy.text("Send", "إرسال", language: model.language),
-                            skipRemainingTitle: Copy.text("Skip remaining", "تخطَّ الباقي", language: model.language),
-                            showsSkipRemaining: !business.name.isEmpty,
-                            onSend: {
-                                Keyboard.dismiss()
-                                let text = draft
-                                draft = ""
-                                Task {
-                                    model.errorMessage = nil
-                                    await send(text: text)
-                                    AppHaptic.notify(success: model.errorMessage == nil)
-                                }
-                            },
-                            onSkipRemaining: {
-                                Task {
-                                    model.errorMessage = nil
-                                    await send(skipRemaining: true)
-                                    AppHaptic.notify(success: model.errorMessage == nil)
-                                }
+                    ChatComposer(
+                        text: $draft,
+                        placeholder: Copy.text("Describe your business or ask for advice", "صف عملك أو اطلب نصيحة", language: model.language),
+                        sendTitle: Copy.text("Send", "إرسال", language: model.language),
+                        onSend: {
+                            Keyboard.dismiss()
+                            let text = draft
+                            draft = ""
+                            Task {
+                                model.errorMessage = nil
+                                await send(text: text)
+                                AppHaptic.notify(success: model.errorMessage == nil)
                             }
-                        )
-                    }
+                        }
+                    )
                 } else {
                     AppSkeleton(rows: 4)
                 }
@@ -954,9 +896,6 @@ struct BusinessChat: View {
             if phase == .active {
                 Task { await reload() }
             }
-        }
-        .onChange(of: business?.onboardingComplete) { _, complete in
-            if complete == true { profileOpen = false }
         }
     }
 
@@ -1030,18 +969,6 @@ struct BusinessChat: View {
     }
 
     private func send(text: String? = nil, skipRemaining: Bool = false) async {
-        let spoken = text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        if !spoken.isEmpty {
-            latestAsk = spoken
-            if let edit = ProfileEdit.parse(spoken, language: model.language) {
-                savedEdit = edit
-                if let updated = await model.updateBusinessProfile(businessId, fields: [edit.key: edit.value]) {
-                    business = updated
-                }
-            } else {
-                savedEdit = nil
-            }
-        }
         business = await model.sendBusiness(businessId, text: text, skipRemaining: skipRemaining) ?? business
     }
 }
@@ -1274,6 +1201,7 @@ struct NewAdFlow: View {
     @State private var photoAssetID: String?
     @State private var sending = false
     @State private var localError = ""
+    @State private var showingCampaign = false
 
     private let page = Color(red: 0.96, green: 0.96, blue: 0.97)
     private let ink = Color(red: 0.09, green: 0.09, blue: 0.11)
@@ -1281,6 +1209,17 @@ struct NewAdFlow: View {
     private let purple = Color(red: 0.45, green: 0.32, blue: 0.96)
 
     var body: some View {
+        Group {
+            if showingCampaign {
+                CampaignDetailView()
+            } else {
+                requestForm
+            }
+        }
+        .interactiveDismissDisabled(sending || model.busy)
+    }
+
+    private var requestForm: some View {
         NavigationStack {
             VStack(spacing: 0) {
                 stepHeader
@@ -1297,6 +1236,7 @@ struct NewAdFlow: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(Copy.text("Close", "إغلاق", language: model.language)) { dismiss() }
+                        .disabled(sending)
                 }
             }
         }
@@ -1346,28 +1286,29 @@ struct NewAdFlow: View {
     }
 
     private var setup: some View {
-        VStack(alignment: .leading, spacing: AppSpacing.md) {
-            Text(Copy.text("Choose your creative.", "اختر المادة الإبداعية.", language: model.language))
+        let language = model.language
+        return VStack(alignment: .leading, spacing: AppSpacing.md) {
+            Text(Copy.text("Choose your creative.", "اختر المادة الإبداعية.", language: language))
                 .font(.system(size: 28, weight: .bold))
                 .foregroundStyle(ink)
             Text(Copy.text(
                 "Use your own photo or let us create the ad.",
                 "استخدم صورتك أو دعنا ننشئ الإعلان.",
-                language: model.language
+                language: language
             ))
             .font(AppFont.secondary)
             .foregroundStyle(muted)
             choiceCard(
                 selected: source == .photo,
-                title: Copy.text("Use my photo", "استخدم صورتي", language: model.language),
-                subtitle: Copy.text("Upload a photo from your device.", "ارفع صورة من جهازك.", language: model.language),
+                title: Copy.text("Use my photo", "استخدم صورتي", language: language),
+                subtitle: Copy.text("Upload a photo from your device.", "ارفع صورة من جهازك.", language: language),
                 systemImage: "photo"
             ) { source = .photo }
             if source == .photo {
                 PhotosPicker(selection: $photoItem, matching: .images) {
                     Text(photoData == nil
-                         ? Copy.text("Choose photo", "اختر صورة", language: model.language)
-                         : Copy.text("Photo selected", "تم اختيار الصورة", language: model.language))
+                         ? Copy.text("Choose photo", "اختر صورة", language: language)
+                         : Copy.text("Photo selected", "تم اختيار الصورة", language: language))
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(purple)
                         .frame(maxWidth: .infinity, minHeight: 44)
@@ -1375,33 +1316,33 @@ struct NewAdFlow: View {
             }
             choiceCard(
                 selected: source == .generated,
-                title: Copy.text("Create it for me", "أنشئه لي", language: model.language),
-                subtitle: Copy.text("We’ll generate the creative for your ad.", "سنولّد المادة الإبداعية لإعلانك.", language: model.language),
+                title: Copy.text("Create it for me", "أنشئه لي", language: language),
+                subtitle: Copy.text("We’ll generate the creative for your ad.", "سنولّد المادة الإبداعية لإعلانك.", language: language),
                 systemImage: "sparkles"
             ) { source = .generated }
             if source == .generated {
                 HStack(spacing: 8) {
-                    formatChip(.image, Copy.text("Image", "صورة", language: model.language))
-                    formatChip(.video, Copy.text("Video", "فيديو", language: model.language))
-                    formatChip(.both, Copy.text("Both", "كلاهما", language: model.language))
+                    formatChip(.image, Copy.text("Image", "صورة", language: language))
+                    formatChip(.video, Copy.text("Video", "فيديو", language: language))
+                    formatChip(.both, Copy.text("Both", "كلاهما", language: language))
                 }
             }
             PhotosPicker(selection: $logoItem, matching: .images) {
                 Text(logoData == nil
-                     ? Copy.text("Choose a brand logo (optional)", "اختر شعار العلامة (اختياري)", language: model.language)
-                     : Copy.text("Brand logo selected", "تم اختيار الشعار", language: model.language))
+                     ? Copy.text("Choose a brand logo (optional)", "اختر شعار العلامة (اختياري)", language: language)
+                     : Copy.text("Brand logo selected", "تم اختيار الشعار", language: language))
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(purple)
                     .frame(maxWidth: .infinity, minHeight: 44)
             }
             VStack(alignment: .leading, spacing: 6) {
-                Text(Copy.text("Instagram insights", "رؤى إنستغرام", language: model.language))
+                Text(Copy.text("Instagram insights", "رؤى إنستغرام", language: language))
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(ink)
                 Text(Copy.text(
                     "If you’ve analyzed a profile, we can use those insights to tailor the content we create.",
                     "إذا حلّلت ملفاً، نستخدم تلك الملاحظات لتكييف المحتوى الذي ننشئه.",
-                    language: model.language
+                    language: language
                 ))
                 .font(AppFont.caption)
                 .foregroundStyle(muted)
@@ -1451,8 +1392,8 @@ struct NewAdFlow: View {
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(ink)
                 Text(Copy.text(
-                    "We’ll use your brief to create your ad. Sending this request does not publish it.",
-                    "سنستخدم ملخصك لإنشاء الإعلان. إرسال هذا الطلب لا ينشره.",
+                    "Next, review the recommended ad and its price, then tap Generate ad. Your finished image or video will appear on that screen.",
+                    "راجع الفكرة المقترحة وسعرها في الخطوة التالية، ثم اضغط إنشاء الإعلان. ستظهر الصورة أو الفيديو الجاهز في الشاشة نفسها.",
                     language: model.language
                 ))
                 .font(AppFont.caption)
@@ -1482,7 +1423,7 @@ struct NewAdFlow: View {
                 .foregroundStyle(muted)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            Button(footerTitle) { advance() }
+            Button(sending ? Copy.text("Preparing your ad…", "جارٍ تجهيز إعلانك…", language: model.language) : footerTitle) { advance() }
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(.white)
                 .frame(maxWidth: .infinity, minHeight: 52)
@@ -1497,7 +1438,7 @@ struct NewAdFlow: View {
         switch step {
         case 1: return Copy.text("Continue", "متابعة", language: model.language)
         case 2: return Copy.text("Review request", "راجع الطلب", language: model.language)
-        default: return Copy.text("Send ad request", "أرسل طلب الإعلان", language: model.language)
+        default: return Copy.text("Continue to generation", "متابعة لإنشاء الإعلان", language: model.language)
         }
     }
 
@@ -1542,7 +1483,7 @@ struct NewAdFlow: View {
     }
 
     private func send() async {
-        guard let businessId = model.activeBusiness?.id else { return }
+        guard !sending, let businessId = model.activeBusiness?.id else { return }
         sending = true
         localError = ""
         defer { sending = false }
@@ -1560,8 +1501,9 @@ struct NewAdFlow: View {
         }
         let prompt = requestPrompt
         if await model.startCampaign(prompt: prompt, businessId: businessId, productPhotoAssetId: source == .photo ? photoAssetID : nil) {
-            model.presentCampaignAfterNewAd = true
-            dismiss()
+            // Keep the next action inside this cover. Dismissing here and trying
+            // to present a sheet on the parent can leave only a saved draft.
+            showingCampaign = true
         }
         else { localError = model.errorMessage ?? "" }
     }

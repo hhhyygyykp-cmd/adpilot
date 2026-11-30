@@ -10,7 +10,6 @@ final class AppModel: ObservableObject {
     @Published var campaigns: [Campaign] = []
     @Published var campaign: Campaign?
     @Published var showCampaignDetail = false
-    var presentCampaignAfterNewAd = false
     @Published var tab = 0
     @Published var busy = false
     @Published var errorMessage: String?
@@ -284,19 +283,19 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func generate(authorizePaid: Bool, regenerateStill: Bool = false) async {
-        guard let id = campaign?.id else { return }
+    func generate(authorizePaid: Bool, regenerateStill: Bool = false, maximumCost: Double? = nil) async {
+        guard !busy, let id = campaign?.id else { return }
         errorMessage = nil
         let previous = campaign
+        let approvedCost = maximumCost ?? (regenerateStill ? previous?.mediaQuote?.still?.usd : previous?.mediaQuote?.totalUsd) ?? 0
         busy = true
         defer { busy = false }
         if await resumeInFlightGeneration(id, previous: previous) { return }
         do {
-            let payload: GeneratePayload = try await api.send(
-                "POST",
-                "/api/campaigns/\(id)/generate",
-                body: ["authorizePaid": authorizePaid, "video": campaign?.mediaQuote?.wantsVideo ?? false, "regenerateStill": regenerateStill],
-                timeout: 600
+            guard let current = campaign, current.id == id else { return }
+            let payload = try await CampaignGenerationFlow(api: api).run(
+                campaign: current, authorizePaid: authorizePaid, maximumCost: approvedCost,
+                regenerateStill: regenerateStill, onUpdate: { self.campaign = $0 }
             )
             campaign = payload.campaign
             await refreshLists()
@@ -311,9 +310,9 @@ final class AppModel: ObservableObject {
     }
 
     private func resumeInFlightGeneration(_ id: String, previous: Campaign?) async -> Bool {
-        guard let payload: CampaignPayload = try? await api.send("GET", "/api/campaigns/\(id)"),
-              generationIsInFlight(payload.campaign) else { return false }
+        guard let payload: CampaignPayload = try? await api.send("GET", "/api/campaigns/\(id)") else { return false }
         campaign = payload.campaign
+        guard generationIsInFlight(payload.campaign) else { return false }
         await applyGenerationWatch(id, previous: previous, fallbackError: "This ad is still generating. It will show here when AdPilot finishes it.")
         return true
     }

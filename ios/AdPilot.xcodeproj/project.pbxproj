@@ -6,6 +6,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		B10000000000000000000019 /* CampaignGenerationFlow.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000019 /* CampaignGenerationFlow.swift */; };
 		B10000000000000000000018 /* CampaignDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000018 /* CampaignDetailView.swift */; };
 		B10000000000000000000001 /* AdPilotApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000001 /* AdPilotApp.swift */; };
 		B10000000000000000000002 /* Design.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000002 /* Design.swift */; };
@@ -31,6 +32,7 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		F10000000000000000000019 /* CampaignGenerationFlow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CampaignGenerationFlow.swift; sourceTree = "<group>"; };
 		F10000000000000000000018 /* CampaignDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CampaignDetailView.swift; sourceTree = "<group>"; };
 		F10000000000000000000001 /* AdPilotApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdPilotApp.swift; sourceTree = "<group>"; };
 		F10000000000000000000002 /* Design.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Design.swift; sourceTree = "<group>"; };
@@ -100,6 +102,7 @@
 				F10000000000000000000005 /* AppModel.swift */,
 				F10000000000000000000006 /* Views.swift */,
 				F10000000000000000000018 /* CampaignDetailView.swift */,
+				F10000000000000000000019 /* CampaignGenerationFlow.swift */,
 				F10000000000000000000007 /* Assets.xcassets */,
 				F10000000000000000000008 /* Info.plist */,
 			);
@@ -190,6 +193,7 @@
 				B10000000000000000000005 /* AppModel.swift in Sources */,
 				B10000000000000000000006 /* Views.swift in Sources */,
 				B10000000000000000000018 /* CampaignDetailView.swift in Sources */,
+				B10000000000000000000019 /* CampaignGenerationFlow.swift in Sources */,
 				B1000000000000000000000A /* AppColors.swift in Sources */,
 				B1000000000000000000000B /* AppSpacing.swift in Sources */,
 				B1000000000000000000000C /* AppTypography.swift in Sources */,

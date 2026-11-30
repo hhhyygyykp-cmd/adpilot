@@ -10,6 +10,7 @@ struct CampaignDetailView: View {
     @State private var pendingWithdrawal: Publication?
     @State private var confirmSpend = false
     @State private var regenerateStill = false
+    @State private var approvedCost = 0.0
     @State private var editingBrief = false
     @State private var revisedProduct = ""
     @State private var revisedBrief = ""
@@ -29,6 +30,7 @@ struct CampaignDetailView: View {
                         } else if campaign.status == "drafting" {
                             questions(campaign)
                         } else if campaign.status == "brief_ready" {
+                            generation(campaign)
                             concepts(campaign)
                         } else if campaign.status == "confirmed" {
                             generation(campaign)
@@ -60,7 +62,7 @@ struct CampaignDetailView: View {
                     Button(copy("Close", "إغلاق")) { dismiss() }.disabled(model.busy)
                 }
                 ToolbarItem(placement: .primaryAction) {
-                    Button { if let id = model.campaign?.id { Task { await model.openCampaign(id) } } } label: {
+                    Button { if let id = model.campaign?.id { Task { await model.refreshCampaign(id) } } } label: {
                         Image(systemName: "arrow.clockwise")
                     }
                     .disabled(model.busy)
@@ -68,10 +70,10 @@ struct CampaignDetailView: View {
                 }
             }
             .alert(copy("Confirm generation", "تأكيد الإنشاء"), isPresented: $confirmSpend) {
-                Button(copy("Generate", "إنشاء")) { Task { await model.generate(authorizePaid: true, regenerateStill: regenerateStill) } }
+                Button(copy("Generate", "إنشاء")) { Task { await model.generate(authorizePaid: true, regenerateStill: regenerateStill, maximumCost: approvedCost) } }
                 Button(copy("Cancel", "إلغاء"), role: .cancel) { }
             } message: {
-                Text(copy("Authorize the estimated generation cost of ", "وافق على تكلفة الإنشاء المقدرة بـ ") + amount(regenerateStill ? (model.campaign?.mediaQuote?.still?.usd ?? 0) : (model.campaign?.mediaQuote?.totalUsd ?? 0)) + ".")
+                Text(copy("Authorize the estimated generation cost of ", "وافق على تكلفة الإنشاء المقدرة بـ ") + amount(approvedCost) + ".")
             }
             .alert(copy("Send for agency review?", "إرسال لمراجعة الوكالة؟"), isPresented: Binding(
                 get: { pendingApproval != nil }, set: { if !$0 { pendingApproval = nil } }
@@ -175,7 +177,7 @@ struct CampaignDetailView: View {
     private func concepts(_ campaign: Campaign) -> some View {
         VStack(alignment: .leading, spacing: AppSpacing.md) {
             Text(copy("Choose a direction", "اختر اتجاهاً")).font(AppFont.section)
-            Text(copy("Choose a concept, then confirm your brief.", "اختر فكرة ثم أكد ملخص الإعلان."))
+            Text(copy("We recommend the selected direction. You can choose another before generating.", "نوصي بالفكرة المحددة. يمكنك اختيار فكرة أخرى قبل الإنشاء."))
                 .foregroundStyle(AppColor.mutedForeground)
             if let set = campaign.conceptSet, !set.concepts.isEmpty {
                 ForEach(set.concepts) { concept in
@@ -186,7 +188,7 @@ struct CampaignDetailView: View {
                             HStack {
                                 Text(concept.title).font(AppFont.section)
                                 Spacer()
-                                if set.selectedId == concept.id { Image(systemName: "checkmark.circle.fill") }
+                                if (set.selectedId ?? set.recommendedId) == concept.id { Image(systemName: "checkmark.circle.fill") }
                                 else if set.recommendedId == concept.id { Text(copy("Recommended", "مقترح")).font(AppFont.caption) }
                             }
                             Text(concept.hook).font(AppFont.secondary)
@@ -196,13 +198,10 @@ struct CampaignDetailView: View {
                         .padding(AppSpacing.md)
                         .background(AppColor.card)
                         .clipShape(RoundedRectangle(cornerRadius: AppRadius.card))
-                        .overlay(RoundedRectangle(cornerRadius: AppRadius.card).stroke(set.selectedId == concept.id ? AppColor.primary : AppColor.border, lineWidth: 1))
+                        .overlay(RoundedRectangle(cornerRadius: AppRadius.card).stroke((set.selectedId ?? set.recommendedId) == concept.id ? AppColor.primary : AppColor.border, lineWidth: 1))
                     }
                     .buttonStyle(.plain)
                     .disabled(model.busy)
-                }
-                AppButton(copy("Confirm brief", "تأكيد الملخص"), isLoading: model.busy, isEnabled: set.selectedId != nil) {
-                    Task { await model.confirmCampaign() }
                 }
             } else {
                 Text(copy("No concepts are available yet. Refresh this ad or try again later.", "لا توجد أفكار متاحة بعد. حدّث الإعلان أو حاول لاحقاً."))
@@ -217,6 +216,10 @@ struct CampaignDetailView: View {
                 Text(copy("The original photo for this ad is not selected. Create a new ad and choose the correct photo.", "لم تُحدد الصورة الأصلية لهذا الإعلان. أنشئ إعلاناً جديداً واختر الصورة الصحيحة."))
                     .font(AppFont.secondary)
             } else if let quote = campaign.mediaQuote {
+                if let set = campaign.conceptSet,
+                   let selected = set.concepts.first(where: { $0.id == (set.selectedId ?? set.recommendedId) }) {
+                    Text(selected.headline.isEmpty ? selected.title : selected.headline).font(AppFont.secondary)
+                }
                 Text(copy("Estimated cost: ", "التكلفة المقدرة: ") + amount(quote.totalUsd)).font(AppFont.secondary)
                 if let still = quote.still { Text(still.label + " · " + amount(still.usd)).font(AppFont.caption) }
                 if let video = quote.video { Text(video.label + " · " + amount(video.usd)).font(AppFont.caption) }
@@ -224,13 +227,14 @@ struct CampaignDetailView: View {
                     Text(copy("The generation service is not configured. You can create a local preview.", "خدمة الإنشاء غير مهيأة. يمكنك إنشاء معاينة محلية."))
                         .font(AppFont.caption).foregroundStyle(AppColor.mutedForeground)
                 }
-                AppButton(campaign.creatives.isEmpty ? copy("Generate ad", "إنشاء الإعلان") : copy("Refresh ad media", "تحديث وسائط الإعلان"), isLoading: model.busy, isEnabled: campaign.generationStatus != "generating") {
-                    if quote.totalUsd > 0 && quote.keyConfigured { regenerateStill = false; confirmSpend = true }
+                AppButton(campaign.creatives.isEmpty ? copy("Generate ad", "إنشاء الإعلان") : copy("Refresh ad media", "تحديث وسائط الإعلان"), isLoading: model.busy, isEnabled: campaign.generationStatus != "generating" && !(campaign.conceptSet?.concepts.isEmpty ?? true)) {
+                    if quote.totalUsd > 0 && quote.keyConfigured { regenerateStill = false; approvedCost = quote.totalUsd; confirmSpend = true }
                     else { Task { await model.generate(authorizePaid: quote.keyConfigured) } }
                 }
                 if campaign.creativeSource == "generated" && campaign.creatives.contains(where: { $0.kind == "image" && $0.provider == "fal" }) {
                     AppButton(copy("Create a different image", "إنشاء صورة مختلفة"), role: .outline, isEnabled: !model.busy && quote.keyConfigured && (quote.still?.remaining ?? 0) > 0) {
                         regenerateStill = true
+                        approvedCost = quote.still?.usd ?? 0
                         confirmSpend = true
                     }
                     Text(copy("Creates a new image from this brief. Existing videos are not changed.", "ينشئ صورة جديدة من الملخص. لن تتغير مقاطع الفيديو الحالية."))
@@ -308,7 +312,7 @@ struct AllAdsView: View {
     private func status(_ campaign: Campaign) -> String {
         switch campaign.status {
         case "drafting": return Copy.text("Complete brief", "أكمل الملخص", language: model.language)
-        case "brief_ready": return Copy.text("Choose a direction", "اختر اتجاهاً", language: model.language)
+        case "brief_ready": return Copy.text("Ready to generate", "جاهز للإنشاء", language: model.language)
         case "confirmed":
             return campaign.generationStatus == "ready" ? Copy.text("Ready to review", "جاهز للمراجعة", language: model.language) : Copy.text("Ready to generate", "جاهز للإنشاء", language: model.language)
         default: return campaign.status
