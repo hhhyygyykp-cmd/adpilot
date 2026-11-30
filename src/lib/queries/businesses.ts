@@ -12,7 +12,7 @@ import type {
   Language,
 } from "../types";
 import { runMarketingChat } from "../agent/chat-agent";
-import { extractBusinessDetails, fallbackBusinessReply, isHelpRequest, isMarketingRequest, providerIssue, recoverMissedFacts } from "../conversation/business-agent";
+import { extractBusinessDetails, fallbackBusinessReply, isHelpRequest, isMarketingRequest, planBusinessTurn, providerIssue, providerNotice, recoverMissedFacts } from "../conversation/business-agent";
 import { isAffirmation, senseBusiness, senseLine, type BusinessSense } from "../conversation/business-sense";
 import {
   BUSINESS_FIELDS,
@@ -254,11 +254,17 @@ async function askBusinessAgent(input: {
   business: Business;
   language: Language;
   history: ChatMessage[];
-}): Promise<{ reply: string; updates: Record<string, string> } | null> {
+}): Promise<{ ok: true; reply: string; updates: Record<string, string> } | { ok: false; issue: { code: string; status?: number } }> {
   const key = process.env.OPENAI_API_KEY?.trim();
-  if (!key) { console.warn("business_agent_provider_not_configured"); return null; }
+  if (!key) {
+    console.warn("business_agent_provider_not_configured");
+    return { ok: false, issue: { code: "not_configured" } };
+  }
   const limited = await rateLimit(`openai:${input.business.customerId || "shared"}`, 40, 60 * 60 * 1000);
-  if (!limited.ok) { console.warn("business_agent_provider_rate_limited"); return null; }
+  if (!limited.ok) {
+    console.warn("business_agent_provider_rate_limited");
+    return { ok: false, issue: { code: "rate_limited" } };
+  }
   const profile = {
     name: input.business.name,
     category: input.business.category,
@@ -297,14 +303,15 @@ async function askBusinessAgent(input: {
     }),
   });
   if (!response.ok) {
-    console.error("business_agent_provider_error", providerIssue({ status: response.status }));
-    return null;
+    const issue = providerIssue({ status: response.status });
+    console.error("business_agent_provider_error", issue);
+    return { ok: false, issue };
   }
   const body = (await response.json()) as {
     choices?: Array<{ message?: { content?: string } }>;
   };
   const content = body.choices?.[0]?.message?.content;
-  if (!content) return null;
+  if (!content) return { ok: false, issue: { code: "invalid_response" } };
   try {
     const parsed = JSON.parse(content) as { reply?: unknown; updates?: unknown };
     const updates: Record<string, string> = {};
@@ -315,15 +322,16 @@ async function askBusinessAgent(input: {
       }
     }
     const reply = typeof parsed.reply === "string" ? parsed.reply.trim().slice(0, 500) : "";
-    if (!reply) return null;
-    return { reply, updates };
+    if (!reply) return { ok: false, issue: { code: "invalid_response" } };
+    return { ok: true, reply, updates };
   } catch {
     console.error("business_agent_provider_invalid_response");
-    return null;
+    return { ok: false, issue: { code: "invalid_response" } };
   }
   } catch (error) {
-    console.error("business_agent_provider_unavailable", providerIssue({ error }));
-    return null;
+    const issue = providerIssue({ error });
+    console.error("business_agent_provider_unavailable", issue);
+    return { ok: false, issue };
   }
 }
 
@@ -350,23 +358,37 @@ async function replyAsBusinessAgent(input: {
     if (!String(next[key as keyof Business] ?? "").trim()) next = applyBusinessAnswer(next, key, value);
   }
   const previousAgentText = input.messages.findLast((item) => item.role === "agent")?.text ?? "";
-  const extracted = extractBusinessDetails(input.text, { profile: next, previousAgentText });
-  const agent = await askBusinessAgent({
+  const plan = planBusinessTurn({
+    text: input.text,
+    profile: {
+      name: next.name,
+      productsServices: next.productsServices,
+      targetCustomers: next.targetCustomers,
+      location: next.location,
+      marketingGoals: next.marketingGoals,
+    },
+    previousAgentText,
+    language: input.language,
+  });
+  const agent = plan.decisive
+    ? null
+    : await askBusinessAgent({
       text: input.text,
       business: next,
       language: input.language,
       history: input.messages,
     });
-  const updates = { ...agent?.updates, ...extracted };
+  const updates = { ...(agent && agent.ok ? agent.updates : {}), ...plan.updates };
   for (const [key, value] of Object.entries(updates)) {
     next = applyBusinessAnswer(next, key, value);
   }
-  const grounded = fallbackBusinessReply({ text: input.text, profile: next, updates, language: input.language });
-  let reply = agent?.reply || grounded;
+  const grounded = plan.reply || fallbackBusinessReply({ text: input.text, profile: next, updates, language: input.language });
+  let reply = plan.decisive ? grounded : (agent && agent.ok ? agent.reply : grounded);
+  if (!plan.decisive && agent && !agent.ok) reply = `${providerNotice(input.language)} ${grounded}`;
   if (isHelpRequest(input.text) && next.productsServices && !reply.toLocaleLowerCase().includes(next.productsServices.toLocaleLowerCase())) {
     reply = grounded;
   }
-  if (!agent && isMarketingRequest(input.text) && next.name && !isHelpRequest(input.text)) {
+  if ((!agent || !agent.ok) && !plan.decisive && isMarketingRequest(input.text) && next.name && !isHelpRequest(input.text)) {
     try {
       const marketing = await runMarketingChat({ customerId: next.customerId, business: next, text: input.text, language: input.language });
       reply = [Object.keys(updates).length ? reply : "", marketing.reply].filter(Boolean).join("\n\n");

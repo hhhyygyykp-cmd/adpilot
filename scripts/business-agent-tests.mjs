@@ -9,7 +9,7 @@ const edit = require('../src/lib/conversation/business-edit.ts');
 const mod = { exports: {} };
 const code = ts.transpileModule(readFileSync('src/lib/conversation/business-agent.ts', 'utf8'), {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
 vm.runInThisContext('(function(module,exports,require) {' + code + '\n})')(mod, mod.exports, name => name === './business-edit' ? edit : require(name));
-const { extractBusinessDetails, fallbackBusinessReply, isMarketingRequest, isHelpRequest, providerIssue, recoverMissedFacts } = mod.exports;
+const { extractBusinessDetails, fallbackBusinessReply, isMarketingRequest, isHelpRequest, planBusinessTurn, providerIssue, providerNotice, recoverMissedFacts } = mod.exports;
 
 test('extracts multiple explicit facts from a natural description', () => {
   assert.deepEqual(extractBusinessDetails('Our business is called Moon Coffee. We sell espresso and pastries. We are based in Dubai. We serve students.'), {name:'Moon Coffee', productsServices:'espresso and pastries', location:'Dubai', targetCustomers:'students'});
@@ -71,6 +71,35 @@ test('saves snacks after the business prompt and answers help without a fake goa
     ],
   });
   assert.deepEqual(recovered, {productsServices:'Snacks and chocolate'});
+});
+
+test('screenshot conversation saves chocolate, adds snacks, and confirms without storing yes', () => {
+  const intro = "Tell me about your business in your own words: what is it called and what do you offer? I can also help with marketing ideas.";
+  const named = {name:'M&M', productsServices:'', targetCustomers:'', location:'', marketingGoals:''};
+  const chocolate = planBusinessTurn({text:'Chocolate', profile: named, previousAgentText: intro, language:'en'});
+  assert.deepEqual(chocolate.updates, {productsServices:'Chocolate'});
+  const withChocolate = {...named, productsServices:'Chocolate'};
+  const also = planBusinessTurn({text:'Also snacks', profile: withChocolate, previousAgentText:'Updated the products and services to Chocolate.', language:'en'});
+  assert.equal(also.updates.productsServices, 'Chocolate, snacks');
+  assert.match(also.reply, /snacks/i);
+  assert.doesNotMatch(also.reply, /Also snacks/);
+  const ask = fallbackBusinessReply({text:'Snacks', profile: withChocolate, updates:{}, language:'en'});
+  assert.match(ask, /Should I add “Snacks”/);
+  const yes = planBusinessTurn({text:'Yes', profile: withChocolate, previousAgentText: ask, language:'en'});
+  assert.equal(yes.updates.productsServices, 'Chocolate, Snacks');
+  assert.notEqual(yes.updates.productsServices, 'Yes');
+  assert.doesNotMatch(yes.reply, /add “Yes”/i);
+  const arabicProfile = {name:'إم آند إم', productsServices:'', targetCustomers:'', location:'', marketingGoals:''};
+  const arabicPrompt = 'سأحفظ إم آند إم. حدّثني عن العمل بكلامك، أو قل ماذا أغيّر.';
+  assert.deepEqual(extractBusinessDetails('شوكولاتة', {profile: arabicProfile, previousAgentText: arabicPrompt}), {productsServices:'شوكولاتة'});
+  const arabicAdd = planBusinessTurn({text:'كمان مكسرات', profile:{...arabicProfile, productsServices:'شوكولاتة'}, previousAgentText: arabicPrompt, language:'ar'});
+  assert.equal(arabicAdd.updates.productsServices, 'شوكولاتة, مكسرات');
+  const arabicAsk = 'هل تقصد إضافة «مكسرات» إلى منتجاتك أم تغييرها؟';
+  const arabicYes = planBusinessTurn({text:'نعم', profile:{...arabicProfile, productsServices:'شوكولاتة'}, previousAgentText: arabicAsk, language:'ar'});
+  assert.equal(arabicYes.updates.productsServices, 'شوكولاتة, مكسرات');
+  const notice = providerNotice('en');
+  assert.match(notice, /unavailable/i);
+  assert.equal(notice.includes('sk-'), false);
 });
 
 test('provider failures are codes only', () => {

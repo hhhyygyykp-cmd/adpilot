@@ -9,6 +9,20 @@ export function isHelpRequest(text: string): boolean {
     || /^(?:ساعدني|مساعدة|احتاج مساعدة|أحتاج مساعدة)$/.test(text.trim());
 }
 
+export function isYes(text: string): boolean {
+  return /^(?:yes|yeah|yep|ok|okay|sure|نعم|أيوه|ايوه|إي|ايه|موافق)[.!]?$/i.test(text.trim());
+}
+
+export function isNo(text: string): boolean {
+  return /^(?:no|nope|لا|لأ)[.!]?$/i.test(text.trim());
+}
+
+export function providerNotice(language: "en" | "ar"): string {
+  return language === "ar"
+    ? "المساعد الذكي غير متاح الآن، لذلك أعتمد فقط على ما كتبته."
+    : "The smart assistant is unavailable right now, so I’m using only what you told me.";
+}
+
 /** A provider problem, with no customer text and no credentials. */
 export function providerIssue(input: { status?: number; error?: unknown }): { code: string; status?: number } {
   if (typeof input.status === "number") return { code: "provider_error", status: input.status };
@@ -46,19 +60,91 @@ export function extractBusinessDetails(text: string, context?: { profile: Busine
       if (found) { updates[key] = found.slice(0, 500); break; }
     }
   }
-  // A short answer after "tell me about your business" can be the product list.
-  // Never replace products that are already saved, and never treat a plea for help as a product.
+  // A short answer after the business prompt can be the product, including one word such as Chocolate.
+  // Never replace products that are already saved, and never store yes, no, or a request for help.
   if (!Object.keys(updates).length && context && !context.profile.productsServices) {
     const phrase = text.trim();
-    const askedForProducts = /(?:what (?:do you (?:sell|offer)|products)|what products|ماذا تبيع)/i.test(context.previousAgentText);
-    const invitedDetails = /tell me about (?:your |the )?business|in your own words|what do you offer|products or services|ماذا تقدم|حدّثني عن العمل|بكلامك/i.test(context.previousAgentText);
-    const words = phrase.split(/\s+/).filter(Boolean);
-    const listed = words.length >= 2 || /[,&]|\band\b/i.test(phrase);
-    if ((askedForProducts || (invitedDetails && listed)) && /^[\p{L}\p{N}\s,&'-]{2,80}$/u.test(phrase)) {
-      updates.productsServices = phrase;
-    }
+    const asked = /(?:what (?:do you (?:sell|offer)|products)|what products|what do you offer|tell me about (?:your |the )?business|in your own words|products or services|ماذا تقدم|ماذا تبيع|حدّثني عن العمل|بكلامك)/i.test(context.previousAgentText);
+    if (asked && isProductPhrase(phrase)) updates.productsServices = phrase;
   }
   return updates;
+}
+
+function isProductPhrase(phrase: string): boolean {
+  if (!phrase || isHelpRequest(phrase) || isYes(phrase) || isNo(phrase)) return false;
+  if (/^(?:hi|hello|hey|thanks|thank you|مرحبا|مرحباً|السلام|شكرا|شكراً)$/i.test(phrase)) return false;
+  return /^[\p{L}\p{N}\s,&'-]{2,80}$/u.test(phrase);
+}
+
+export function pendingProductAddition(previousAgentText: string): string | null {
+  const match = previousAgentText.match(/Should I add “([^”]+)” to your products/i)
+    || previousAgentText.match(/Should I add "([^"]+)" to your products/i)
+    || previousAgentText.match(/إضافة «([^»]+)» إلى منتجاتك/);
+  const raw = match?.[1]?.trim() ?? "";
+  const item = raw.replace(/^(?:also|and also|plus|and|أيضاً|ايضا|كمان|أضف|اضف)\s+/i, "").trim();
+  if (!item || !isProductPhrase(item)) return null;
+  return item;
+}
+
+export function mergeProducts(existing: string, addition: string): string {
+  const item = addition.trim();
+  if (!item) return existing;
+  const parts = existing.split(/\s*,\s*|\s+and\s+/i).map((part) => part.trim()).filter(Boolean);
+  if (parts.some((part) => part.toLocaleLowerCase() === item.toLocaleLowerCase())) return existing;
+  return existing.trim() ? `${existing.trim()}, ${item}` : item;
+}
+
+export type BusinessTurn = {
+  updates: Record<string, string>;
+  reply?: string;
+  decisive: boolean;
+};
+
+/** Deterministic reading of one customer line, including yes/no against the previous question. */
+export function planBusinessTurn(input: {
+  text: string;
+  profile: BusinessAgentProfile;
+  previousAgentText: string;
+  language: "en" | "ar";
+}): BusinessTurn {
+  const text = input.text.trim();
+  const pending = pendingProductAddition(input.previousAgentText);
+  if (pending && isYes(text)) {
+    const productsServices = mergeProducts(input.profile.productsServices, pending);
+    return {
+      decisive: true,
+      updates: { productsServices },
+      reply: input.language === "ar"
+        ? `أضفت ${pending}. المنتجات الآن: ${productsServices}.`
+        : `Added ${pending}. You now sell ${productsServices}.`,
+    };
+  }
+  if (pending && isNo(text)) {
+    const kept = input.profile.productsServices || (input.language === "ar" ? "ما هو محفوظ" : "what is already saved");
+    return {
+      decisive: true,
+      updates: {},
+      reply: input.language === "ar" ? `حسناً، سأبقي ${kept}.` : `Okay, I’ll keep ${kept}.`,
+    };
+  }
+  if (isYes(text) || isNo(text)) return { decisive: true, updates: {}, reply: input.language === "ar" ? "لا يوجد تغيير بانتظار التأكيد." : "There isn’t a change waiting for confirmation." };
+  const addition = text.match(/^(?:also|and also|plus|add|and)\s+(.+)$/i)?.[1]
+    || text.match(/^(?:أيضاً|ايضاً|ايضا|كمان|أضف|اضف)\s+(.+)$/)?.[1];
+  if (addition && isProductPhrase(addition.trim())) {
+    const productsServices = mergeProducts(input.profile.productsServices, addition.trim());
+    return {
+      decisive: true,
+      updates: { productsServices },
+      reply: input.language === "ar"
+        ? `أضفت ${addition.trim()}. المنتجات الآن: ${productsServices}.`
+        : `Added ${addition.trim()}. You now sell ${productsServices}.`,
+    };
+  }
+  const updates = extractBusinessDetails(text, { profile: input.profile, previousAgentText: input.previousAgentText });
+  if (updates.productsServices && input.profile.productsServices && !/\bproducts?\b|\bالمنتجات\b/i.test(text)) {
+    delete updates.productsServices;
+  }
+  return { decisive: false, updates };
 }
 
 export function recoverMissedFacts(input: {
@@ -74,7 +160,7 @@ export function recoverMissedFacts(input: {
       continue;
     }
     if (item.role !== "customer" || item.field === "name" || item.skipped) continue;
-    const recovered = extractBusinessDetails(item.text, { profile, previousAgentText: previous });
+    const recovered = planBusinessTurn({ text: item.text, profile, previousAgentText: previous, language: "en" }).updates;
     for (const [key, value] of Object.entries(recovered)) {
       const current = profile[key as keyof BusinessAgentProfile] ?? "";
       if (!String(current).trim() && !updates[key]) {
