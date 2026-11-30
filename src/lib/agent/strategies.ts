@@ -71,7 +71,7 @@ export function planStrategies(input: {
     supportingCopy: offer
       ? clip(`Verified offer: ${offer}. Nothing else is added.`, 110)
       : clip(`No verified price is on file, so the ad does not invent one.`, 110),
-    visualConcept: `A photograph with ${subject} clearly visible and prominent, showing one customer taking the next step at ${input.business.name}${where}. One person, one action. No crowd and no meeting.${avoid} No text, no letters, no numbers, no logo, no watermark.`,
+    visualConcept: `Premium product advertising photograph. Make ${subject} the clear hero, large and fully visible, with a clean, uncluttered setting and professional lighting. Do not show people unless the customer requests them.${avoid} No text, letters, numbers, screens with writing, logo, or watermark.`,
     benefit: offer
       ? `${audience} see ${offer} and a single way to act.`
       : `${audience} know the next step without a made-up price.`,
@@ -129,10 +129,11 @@ export function selectedCopy(campaign: Pick<Campaign, "productName" | "offer" | 
   const oldProducts = business.productsServices.split(/[,;\n]/).map((item) => item.trim()).filter((item) => item.length >= 3 && !campaign.productName?.toLowerCase().includes(item.toLowerCase()));
   const mentionsOtherProduct = (value: string) => oldProducts.some((item) => value.toLowerCase().includes(item.toLowerCase()));
   const headline = selected?.headline || selected?.hook || campaign.productName || business.name;
-  const supporting = selected?.supportingCopy || selected?.coreMessage || business.productsServices || business.name;
+  const supporting = selected?.supportingCopy || "";
+  const internalCopy = /\b(?:verified offer|nothing else is added|no verified price|does not invent|no earlier campaign|do not invent)\b/i;
   return {
     headline: text || (mentionsOtherProduct(headline) ? campaign.productName || business.name : headline),
-    supportingCopy: clip(mentionsOtherProduct(supporting) ? `${business.name}: ${campaign.productName || business.name}` : supporting, 110),
+    supportingCopy: mentionsOtherProduct(supporting) || internalCopy.test(supporting) ? "" : clip(supporting, 80),
     offer: verifiedOffer(campaign.offer),
     cta: requestedCta || selected?.cta || `Choose ${campaign.productName || business.name}`,
   };
@@ -177,7 +178,7 @@ function relevantEarlier(history: HistoryItem[], subject: string): HistoryItem |
 function actionLine(objective: string, subject: string, business: string, offer: string | null): string {
   const text = objective.toLowerCase();
   if (/order|sales|طلب|مبيعات/.test(text)) return offer ? `Order now` : `Order ${clip(subject, 18)}`;
-  if (/book|appoint|حجز/.test(text)) return `Book ${clip(subject, 22)}`;
+  if (/\bbook(?:ing)?\b|appoint|حجز/.test(text)) return `Book ${clip(subject, 22)}`;
   if (/inquir|lead|استفسار/.test(text)) return `Ask about ${clip(subject, 18)}`;
   if (/visit|footfall|زيار/.test(text)) return `Visit ${clip(business, 18)}`;
   if (/aware|وعي/.test(text)) return `See ${clip(subject, 24)}`;
@@ -186,7 +187,7 @@ function actionLine(objective: string, subject: string, business: string, offer:
 
 function decisionHeadline(objective: string, subject: string): string {
   const text = objective.toLowerCase();
-  if (/book|appoint|حجز/.test(text)) return `Book ${subject}`;
+  if (/\bbook(?:ing)?\b|appoint|حجز/.test(text)) return `Book ${subject}`;
   if (/order|sales|طلب|مبيعات/.test(text)) return `Order ${subject}`;
   if (/visit|زيار/.test(text)) return `Come for ${subject}`;
   if (/inquir|lead|استفسار/.test(text)) return `Ask about ${subject}`;
@@ -201,7 +202,7 @@ function formatFor(lane: ConceptLane, preference: CampaignFacts["formatPreferenc
 
 function recommend(facts: CampaignFacts, hasOffer: boolean, hasEarlier: boolean): ConceptLane {
   const objective = facts.objective ?? "";
-  const wantsAction = /order|sales|book|appoint|inquir|lead|visit|طلب|مبيعات|حجز|استفسار|زيار/i.test(objective);
+  const wantsAction = /order|sales|\bbook(?:ing)?\b|appoint|inquir|lead|visit|طلب|مبيعات|حجز|استفسار|زيار/i.test(objective);
   if (hasOffer && wantsAction) return "offer";
   if (!hasOffer && wantsAction) return "offer";
   if (hasEarlier) return "lifestyle";

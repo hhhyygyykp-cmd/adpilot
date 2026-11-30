@@ -1,4 +1,6 @@
+import path from "node:path";
 import sharp from "sharp";
+import type { OverlayOptions } from "sharp";
 
 const WIDTH = 1080;
 const HEIGHT = 1350;
@@ -14,88 +16,51 @@ export type AdLayout = {
   accentColor?: string;
 };
 
+/** Composite real text using bundled fonts; image models are not reliable typesetters. */
 export async function composeStillAd(input: AdLayout): Promise<Buffer> {
-  const photo = await sharp(input.photo)
-    .rotate()
-    .resize(WIDTH, HEIGHT, { fit: "cover", position: "attention" })
-    .toBuffer();
-  const layers: { input: Buffer; top: number; left: number }[] = [{ input: Buffer.from(overlaySvg(input)), top: 0, left: 0 }];
+  const photo = await sharp(input.photo).rotate().resize(WIDTH, HEIGHT, { fit: "cover", position: "attention" }).toBuffer();
+  const accent = /^#[0-9a-f]{6}$/i.test(input.accentColor ?? "") ? input.accentColor! : "#e6c27a";
+  const panel = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1350"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#05070b" stop-opacity="0.18"/><stop offset="0.45" stop-color="#05070b" stop-opacity="0"/><stop offset="0.68" stop-color="#05070b" stop-opacity="0.78"/><stop offset="1" stop-color="#05070b" stop-opacity="0.97"/></linearGradient></defs><rect width="1080" height="1350" fill="url(#g)"/><rect x="64" y="1216" width="952" height="92" rx="46" fill="${accent}"/></svg>`);
+  const layers: OverlayOptions[] = [{ input: panel, top: 0, left: 0 }];
   if (input.logo) {
-    const logo = await sharp(input.logo)
-      .resize(148, 148, { fit: "contain", background: { r: 0, g: 0, b: 0, alpha: 0 } })
-      .png()
-      .toBuffer();
+    const logo = await sharp(input.logo).resize(148, 148, { fit: "contain", background: { r: 0, g: 0, b: 0, alpha: 0 } }).png().toBuffer();
     layers.push({ input: logo, top: 48, left: 48 });
   }
-  return sharp(photo).composite(layers).jpeg({ quality: 90 }).toBuffer();
-}
-
-function overlaySvg(input: AdLayout): string {
-  const headline = wrap(input.headline, 28, 4);
-  const support = wrap(input.supportingCopy, 34, 2);
-  const offer = input.offer ? escapeXml(input.offer) : "";
-  const cta = escapeXml(input.cta);
-  const name = escapeXml(input.businessName);
-  const nameX = input.logo ? 220 : 64;
-  const accent = /^#[0-9a-f]{6}$/i.test(input.accentColor ?? "") ? input.accentColor : "#e6c27a";
-  const headlineStart = Math.min(offer ? 980 : 1040, 1170 - headline.length * 60 - support.length * 35);
-  const headlineLines = headline
-    .map((line, index) => text(escapeXml(line), 64, headlineStart + index * 60, 52, "700", "#fffef8"))
-    .join("");
-  const supportStart = headlineStart + headline.length * 60 + 8;
-  const supportLines = support
-    .map((line, index) => text(escapeXml(line), 64, supportStart + index * 40, 30, "500", "#f3ead7"))
-    .join("");
-  const offerLine = offer ? text(offer, 64, headlineStart - 45, 28, "700", accent!) : "";
-  return `<?xml version="1.0" encoding="UTF-8"?>
-<svg width="${WIDTH}" height="${HEIGHT}" viewBox="0 0 ${WIDTH} ${HEIGHT}" xmlns="http://www.w3.org/2000/svg">
-  <defs>
-    <linearGradient id="shade" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#000" stop-opacity="0.28"/>
-      <stop offset="0.42" stop-color="#000" stop-opacity="0"/>
-      <stop offset="0.62" stop-color="#000" stop-opacity="0.35"/>
-      <stop offset="1" stop-color="#000" stop-opacity="0.86"/>
-    </linearGradient>
-  </defs>
-  <rect width="${WIDTH}" height="${HEIGHT}" fill="url(#shade)"/>
-  <text x="${nameX}" y="96" font-family="Inter, DejaVu Sans, sans-serif" font-size="28" font-weight="700" fill="#fffef8">${name}</text>
-  ${offerLine}
-  ${headlineLines}
-  ${supportLines}
-  <rect x="64" y="1216" width="952" height="92" rx="46" fill="${accent}"/>
-  <text x="540" y="1274" text-anchor="middle" font-family="Inter, DejaVu Sans, sans-serif" font-size="34" font-weight="700" fill="#1a140c" ${input.cta.length > 36 ? 'textLength="880" lengthAdjust="spacingAndGlyphs"' : ""}>${cta}</text>
-</svg>`;
-}
-
-function text(value: string, x: number, y: number, size: number, weight: string, fill: string): string {
-  return `<text x="${x}" y="${y}" font-family="Inter, DejaVu Sans, sans-serif" font-size="${size}" font-weight="${weight}" fill="${fill}" ${value.length * size * 0.6 > 950 ? 'textLength="950" lengthAdjust="spacingAndGlyphs"' : ""}>${value}</text>`;
-}
-
-function wrap(value: string, width: number, maxLines: number): string[] {
-  const words = value.replace(/\s+/g, " ").trim().split(" ").filter(Boolean);
-  const lines: string[] = [];
-  let current = "";
-  for (const word of words) {
-    const next = current ? `${current} ${word}` : word;
-    if (next.length > width && current) {
-      lines.push(current);
-      current = word;
-    } else {
-      current = next;
-    }
+  const name = await renderText(input.businessName, input.logo ? 790 : 940, 75, 32, "#ffffff", true);
+  if (name) layers.push({ input: name.buffer, top: 64, left: input.logo ? 220 : 64 });
+  // The offer and headline occupy separate, bounded areas and never overlap the CTA.
+  const offer = await renderText(input.offer ?? "", 952, 110, 74, "#ffffff", true);
+  const headline = await renderText(input.headline, 952, input.offer ? 145 : 205, 72, "#ffffff", true);
+  const support = await renderText(input.supportingCopy, 952, 74, 32, "#f3f3f3", false);
+  let y = input.offer ? 825 : 855;
+  for (const layer of [offer, headline, support]) {
+    if (!layer) continue;
+    layers.push({ input: layer.buffer, top: y, left: 64 });
+    y += layer.height + 20;
   }
-  if (current) lines.push(current);
-  if (lines.length <= maxLines) return lines.length ? lines : [""];
-  const kept = lines.slice(0, maxLines);
-  kept[maxLines - 1] = lines.slice(maxLines - 1).join(" ");
-  return kept;
+  const cta = await renderText(input.cta, 850, 65, 38, "#111111", true);
+  if (cta) layers.push({ input: cta.buffer, top: 1216 + Math.floor((92 - cta.height) / 2), left: Math.floor((WIDTH - cta.width) / 2) });
+  return sharp(photo).composite(layers).jpeg({ quality: 92 }).toBuffer();
+}
+
+async function renderText(value: string, width: number, height: number, size: number, color: string, bold: boolean) {
+  const clean = value.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim();
+  if (!clean) return null;
+  if ([...clean].length > 250) throw new Error("Ad text is too long to display clearly. Shorten it and try again.");
+  const arabic = /[\u0600-\u06ff\u0750-\u077f\u08a0-\u08ff]/u.test(clean);
+  const family = arabic ? "Noto Sans Arabic" : "Noto Sans";
+  const fontfile = path.join(process.cwd(), "assets", "fonts", arabic ? "NotoSansArabic.ttf" : "NotoSans.ttf");
+  const markup = `<span foreground="${color}">${escapeXml(clean)}</span>`;
+  // Wrap at a known size, then only shrink when necessary; short copy must not be enlarged.
+  const rendered = await sharp({ text: { text: markup, font: `${family} ${bold ? "Bold" : "Regular"} ${size}`, fontfile, width, dpi: 72, rgba: true, wrap: "word-char" } }).png().toBuffer({ resolveWithObject: true });
+  if (rendered.info.height > height * 2) throw new Error("Ad text is too long to display clearly. Shorten it and try again.");
+  const { data, info } = rendered.info.height > height
+    ? await sharp(rendered.data).resize({ height, withoutEnlargement: true }).png().toBuffer({ resolveWithObject: true })
+    : rendered;
+  if (!info.width || !info.height) throw new Error("Ad text could not be rendered. Check the ad fonts and try again.");
+  return { buffer: data, width: info.width, height: info.height };
 }
 
 function escapeXml(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&apos;");
+  return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
 }

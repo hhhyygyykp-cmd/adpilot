@@ -46,6 +46,29 @@ test('still composer places the supplied logo on the ad', async () => {
   assert.ok(accent[1] > 220 && accent[0] < 40);
 });
 
+test('offer ads use product-focused direction and customer-facing copy', () => {
+  const clothing = { ...business, name: 'Hi', category: 'clothes', productsServices: 'hoodies', description: '', location: '' };
+  const facts = { productName: 'MacBook', offer: '30% off', objective: 'Promote MacBook', formatPreference: 'image', audienceNote: null };
+  const plan = planStrategies({ business: clothing, facts, prompt: 'Ad brief: 30% off MacBook' });
+  assert.doesNotMatch(plan.strategies[2].visualConcept, /one customer taking the next step/i);
+  assert.match(plan.strategies[2].visualConcept, /clear hero/i);
+  assert.doesNotMatch(plan.strategies[2].headline, /Book MacBook/);
+  const copy = selectedCopy({ ...facts, conceptSet: { selectedId: 'offer', concepts: [plan.strategies[2]] } }, clothing);
+  assert.equal(copy.offer, '30% off');
+  assert.equal(copy.supportingCopy, '');
+  assert.doesNotMatch(copy.cta, /^Book /);
+});
+
+test('Arabic text is rendered with the bundled font without clipping the canvas', async () => {
+  const photo = await sharp({ create: { width: 1080, height: 1350, channels: 3, background: '#334455' } }).png().toBuffer();
+  const image = await composeStillAd({ photo, businessName: 'متجر', headline: 'عرض ماك بوك', supportingCopy: '', offer: 'خصم 30%', cta: 'تسوق الآن' });
+  const metadata = await sharp(image).metadata();
+  assert.equal(metadata.width, 1080);
+  assert.equal(metadata.height, 1350);
+  const { channels } = await sharp(image).extract({ left: 64, top: 825, width: 700, height: 100 }).stats();
+  assert.ok(channels[0].max > 220, 'offer text should be visibly rendered');
+});
+
 test('an iPhone request keeps its title and requested format despite other media references', () => {
   const prompt = 'Ad title: Summer Coffee\nAd brief: Promote cold brew\nRequested format: image\nCreative: Do not buy a replacement image or video.';
   const facts = extractFromUtterance(prompt, business);

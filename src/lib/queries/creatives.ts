@@ -51,7 +51,7 @@ async function creativeDirection(campaign: Campaign, business: Business): Promis
 
 async function directedImagePrompt(campaign: Campaign, business: Business): Promise<string> {
   const brief = campaign.originalPrompt.match(/^Ad brief:\s*(.+)$/im)?.[1] ?? campaign.originalPrompt.split("\n")[0];
-  const request = `The main subject is ${campaign.productName || "the customer's requested product"}, clearly visible. Customer's creative brief: ${brief.slice(0, 400)}.`;
+  const request = `Create a polished advertising photograph with ${campaign.productName || "the customer's requested product"} as the clear, prominent hero. Show the actual product clearly, not a crowd or unrelated activity. Customer's creative brief: ${brief.slice(0, 400)}. Follow any explicitly requested scene or people. Do not render typography or writing; AdPilot adds exact text separately.`;
   return [request, buildImagePrompt(campaign, business), await creativeDirection(campaign, business)].filter(Boolean).join(" ");
 }
 
