@@ -9,7 +9,7 @@ const edit = require('../src/lib/conversation/business-edit.ts');
 const mod = { exports: {} };
 const code = ts.transpileModule(readFileSync('src/lib/conversation/business-agent.ts', 'utf8'), {compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
 vm.runInThisContext('(function(module,exports,require) {' + code + '\n})')(mod, mod.exports, name => name === './business-edit' ? edit : require(name));
-const { extractBusinessDetails, fallbackBusinessReply, isMarketingRequest } = mod.exports;
+const { extractBusinessDetails, fallbackBusinessReply, isMarketingRequest, isHelpRequest, providerIssue, recoverMissedFacts } = mod.exports;
 
 test('extracts multiple explicit facts from a natural description', () => {
   assert.deepEqual(extractBusinessDetails('Our business is called Moon Coffee. We sell espresso and pastries. We are based in Dubai. We serve students.'), {name:'Moon Coffee', productsServices:'espresso and pastries', location:'Dubai', targetCustomers:'students'});
@@ -46,4 +46,39 @@ test('does not overwrite existing products with an ambiguous short message', () 
   const updates = extractBusinessDetails('Jeans',{profile,previousAgentText:'What products do you sell?'});
   assert.deepEqual(updates,{});
   assert.match(fallbackBusinessReply({text:'Jeans',profile,updates,language:'en'}),/add.*Jeans/i);
+});
+
+test('saves snacks after the business prompt and answers help without a fake goal', () => {
+  const remembered = "I'll remember M&M. Tell me about the business in your own words, or say what to change.";
+  const profile = {name:'M&M', productsServices:'', targetCustomers:'', location:'', marketingGoals:''};
+  const products = extractBusinessDetails('Snacks and chocolate', {profile, previousAgentText: remembered});
+  assert.deepEqual(products, {productsServices:'Snacks and chocolate'});
+  const saved = {...profile, ...products};
+  assert.deepEqual(extractBusinessDetails('Help me', {profile: saved, previousAgentText: remembered}), {});
+  assert.deepEqual(extractBusinessDetails('I need help'), {});
+  assert.equal(isHelpRequest('Help me'), true);
+  const reply = fallbackBusinessReply({text:'Help me', profile: saved, updates:{}, language:'en'});
+  assert.match(reply, /M&M/);
+  assert.match(reply, /Snacks and chocolate/);
+  assert.match(reply, /ad/i);
+  assert.doesNotMatch(reply, /I need help/);
+  const recovered = recoverMissedFacts({
+    profile,
+    messages: [
+      {role:'agent', text: remembered},
+      {role:'customer', text:'Snacks and chocolate'},
+      {role:'agent', text:'What products or services do you offer?'},
+    ],
+  });
+  assert.deepEqual(recovered, {productsServices:'Snacks and chocolate'});
+});
+
+test('provider failures are codes only', () => {
+  const secret = 'sk-live-secret';
+  const customer = 'Snacks and chocolate';
+  const issue = providerIssue({ error: Object.assign(new Error(`${secret} ${customer}`), { name: 'TimeoutError' }) });
+  assert.deepEqual(issue, { code: 'timeout' });
+  assert.equal(JSON.stringify(issue).includes(secret), false);
+  assert.equal(JSON.stringify(issue).includes(customer), false);
+  assert.deepEqual(providerIssue({ status: 401 }), { code: 'provider_error', status: 401 });
 });

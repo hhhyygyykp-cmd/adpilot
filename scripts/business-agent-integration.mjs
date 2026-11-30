@@ -19,4 +19,18 @@ result=(await api(path,'POST',{text:'Change the location to Abu Dhabi'})).busine
 assert.equal(result.location,'Abu Dhabi'); assert.match(result.onboardingState.messages.at(-1).text,/Abu Dhabi/);
 const campaigns=(await api('/api/campaigns')).campaigns;
 assert.equal(campaigns.filter(x=>x.businessId===b.id).length,0);
+const shop=(await api('/api/businesses','POST',{})).business;
+let talk=(await api(`/api/businesses/${shop.id}/conversation`,'POST',{text:'M&M'})).business;
+assert.equal(talk.name,'M&M');
+talk=(await api(`/api/businesses/${shop.id}/conversation`,'POST',{text:'Snacks and chocolate'})).business;
+assert.equal(talk.productsServices,'Snacks and chocolate');
+talk=(await api(`/api/businesses/${shop.id}/conversation`,'POST',{text:'Help me'})).business;
+assert.equal(talk.marketingGoals,'');
+assert.equal(talk.productsServices,'Snacks and chocolate');
+const help=talk.onboardingState.messages.at(-1).text;
+assert.match(help,/M&M/);
+assert.match(help,/Snacks and chocolate/);
+assert.doesNotMatch(help,/I need help/);
+const ads=(await api('/api/campaigns')).campaigns;
+assert.equal(ads.filter(x=>x.businessId===shop.id).length,0);
 console.log('PASS: natural onboarding, saved context, correction, and no unsolicited campaign');

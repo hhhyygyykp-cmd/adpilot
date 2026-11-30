@@ -12,7 +12,7 @@ import type {
   Language,
 } from "../types";
 import { runMarketingChat } from "../agent/chat-agent";
-import { extractBusinessDetails, fallbackBusinessReply, isMarketingRequest } from "../conversation/business-agent";
+import { extractBusinessDetails, fallbackBusinessReply, isHelpRequest, isMarketingRequest, providerIssue, recoverMissedFacts } from "../conversation/business-agent";
 import { isAffirmation, senseBusiness, senseLine, type BusinessSense } from "../conversation/business-sense";
 import {
   BUSINESS_FIELDS,
@@ -297,7 +297,7 @@ async function askBusinessAgent(input: {
     }),
   });
   if (!response.ok) {
-    console.error("business_agent_provider_error", { status: response.status });
+    console.error("business_agent_provider_error", providerIssue({ status: response.status }));
     return null;
   }
   const body = (await response.json()) as {
@@ -322,7 +322,7 @@ async function askBusinessAgent(input: {
     return null;
   }
   } catch (error) {
-    console.error("business_agent_provider_unavailable", { reason: error instanceof Error && error.name === "TimeoutError" ? "timeout" : "request_failed" });
+    console.error("business_agent_provider_unavailable", providerIssue({ error }));
     return null;
   }
 }
@@ -336,18 +336,18 @@ async function replyAsBusinessAgent(input: {
 }): Promise<Business> {
   const messages = [...input.messages, message("customer", input.text)];
   let next = { ...input.business };
-  // Recover explicit details from older turns that were missed by the former
-  // generic fallback, without replacing anything already saved.
-  let previous = "";
-  for (const item of input.messages.slice(-20)) {
-    if (item.role === "agent") { previous = item.text; continue; }
-    if (item.role !== "customer" || item.field === "name" || item.skipped) continue;
-    const recovered = extractBusinessDetails(item.text, { profile: next, previousAgentText: previous });
-    for (const [key, value] of Object.entries(recovered)) {
-      if (EDITABLE_FIELDS.includes(key as typeof EDITABLE_FIELDS[number]) && !String(next[key as typeof EDITABLE_FIELDS[number]] ?? "").trim()) {
-        next = applyBusinessAnswer(next, key, value);
-      }
-    }
+  const recovered = recoverMissedFacts({
+    profile: {
+      name: next.name,
+      productsServices: next.productsServices,
+      targetCustomers: next.targetCustomers,
+      location: next.location,
+      marketingGoals: next.marketingGoals,
+    },
+    messages: input.messages,
+  });
+  for (const [key, value] of Object.entries(recovered)) {
+    if (!String(next[key as keyof Business] ?? "").trim()) next = applyBusinessAnswer(next, key, value);
   }
   const previousAgentText = input.messages.findLast((item) => item.role === "agent")?.text ?? "";
   const extracted = extractBusinessDetails(input.text, { profile: next, previousAgentText });
@@ -361,8 +361,12 @@ async function replyAsBusinessAgent(input: {
   for (const [key, value] of Object.entries(updates)) {
     next = applyBusinessAnswer(next, key, value);
   }
-  let reply = agent?.reply || fallbackBusinessReply({ text: input.text, profile: next, updates, language: input.language });
-  if (!agent && isMarketingRequest(input.text) && next.name) {
+  const grounded = fallbackBusinessReply({ text: input.text, profile: next, updates, language: input.language });
+  let reply = agent?.reply || grounded;
+  if (isHelpRequest(input.text) && next.productsServices && !reply.toLocaleLowerCase().includes(next.productsServices.toLocaleLowerCase())) {
+    reply = grounded;
+  }
+  if (!agent && isMarketingRequest(input.text) && next.name && !isHelpRequest(input.text)) {
     try {
       const marketing = await runMarketingChat({ customerId: next.customerId, business: next, text: input.text, language: input.language });
       reply = [Object.keys(updates).length ? reply : "", marketing.reply].filter(Boolean).join("\n\n");

@@ -4,10 +4,22 @@ export type BusinessAgentProfile = {
   name: string; productsServices: string; targetCustomers: string; location: string; marketingGoals: string;
 };
 
+export function isHelpRequest(text: string): boolean {
+  return /^(?:please\s+)?(?:help(?:\s+me)?|i\s+need\s+help|can\s+you\s+help(?:\s+me)?)[.!]?$/i.test(text.trim())
+    || /^(?:ساعدني|مساعدة|احتاج مساعدة|أحتاج مساعدة)$/.test(text.trim());
+}
+
+/** A provider problem, with no customer text and no credentials. */
+export function providerIssue(input: { status?: number; error?: unknown }): { code: string; status?: number } {
+  if (typeof input.status === "number") return { code: "provider_error", status: input.status };
+  if (input.error instanceof Error && input.error.name === "TimeoutError") return { code: "timeout" };
+  return { code: "request_failed" };
+}
+
 /** Conservative fallback: only save values literally supplied by the customer. */
 export function extractBusinessDetails(text: string, context?: { profile: BusinessAgentProfile; previousAgentText: string }): Record<string, string> {
   const updates: Record<string, string> = {};
-  if (/\?/.test(text)) return updates;
+  if (/\?/.test(text) || isHelpRequest(text)) return updates;
   const compound = text.match(/^(.+?),\s*(?:it(?:'s|s| is)|we(?:'re| are)|located|based)\s+(?:in|on|at)\s+([^,.!?]+)[.!]?$/i);
   if (compound && context && !context.profile.productsServices && /(?:tell me about|what (?:do you|are your)|products|offer|business in your own words)/i.test(context.previousAgentText)) {
     updates.productsServices = compound[1].trim();
@@ -24,7 +36,7 @@ export function extractBusinessDetails(text: string, context?: { profile: Busine
       ["name", /^(?:my|our) business (?:is (?:called|named)|name is)\s+(.+)$/i],
       ["productsServices", /^(?:we|i)\s+(?:sell|offer|provide|make)\s+(.+)$/i],
       ["targetCustomers", /^(?:we|i)\s+(?:serve|target)\s+(.+)$/i],
-      ["marketingGoals", /^(?:we|i)\s+(?:want|need)\s+(.+)$/i],
+      ["marketingGoals", /^(?:we|i)\s+(?:want|need)\s+(?!help\b)(.+)$/i],
       ["productsServices", /^(?:نبيع|نقدم|نصنع)\s+(.+)$/],
       ["location", /^(?:نحن\s+)?(?:في|مقرنا في)\s+(.+)$/],
       ["name", /^(?:اسم (?:العمل|المشروع)|اسمنا)\s+(?:هو\s+)?(.+)$/],
@@ -34,11 +46,43 @@ export function extractBusinessDetails(text: string, context?: { profile: Busine
       if (found) { updates[key] = found.slice(0, 500); break; }
     }
   }
-  // A short answer to an explicit product question may be a product list, but
-  // do not silently replace an existing product list with an ambiguous reply.
-  if (!Object.keys(updates).length && context && !context.profile.productsServices &&
-      /(?:what (?:do you (?:sell|offer)|products)|what products|ماذا تبيع)/i.test(context.previousAgentText) &&
-      /^[\p{L}\p{N}\s,&-]{2,80}$/u.test(text.trim())) updates.productsServices = text.trim();
+  // A short answer after "tell me about your business" can be the product list.
+  // Never replace products that are already saved, and never treat a plea for help as a product.
+  if (!Object.keys(updates).length && context && !context.profile.productsServices) {
+    const phrase = text.trim();
+    const askedForProducts = /(?:what (?:do you (?:sell|offer)|products)|what products|ماذا تبيع)/i.test(context.previousAgentText);
+    const invitedDetails = /tell me about (?:your |the )?business|in your own words|what do you offer|products or services|ماذا تقدم|حدّثني عن العمل|بكلامك/i.test(context.previousAgentText);
+    const words = phrase.split(/\s+/).filter(Boolean);
+    const listed = words.length >= 2 || /[,&]|\band\b/i.test(phrase);
+    if ((askedForProducts || (invitedDetails && listed)) && /^[\p{L}\p{N}\s,&'-]{2,80}$/u.test(phrase)) {
+      updates.productsServices = phrase;
+    }
+  }
+  return updates;
+}
+
+export function recoverMissedFacts(input: {
+  profile: BusinessAgentProfile;
+  messages: Array<{ role: string; text: string; field?: string | null; skipped?: boolean }>;
+}): Record<string, string> {
+  const updates: Record<string, string> = {};
+  const profile: BusinessAgentProfile = { ...input.profile };
+  let previous = "";
+  for (const item of input.messages.slice(-20)) {
+    if (item.role === "agent") {
+      previous = item.text;
+      continue;
+    }
+    if (item.role !== "customer" || item.field === "name" || item.skipped) continue;
+    const recovered = extractBusinessDetails(item.text, { profile, previousAgentText: previous });
+    for (const [key, value] of Object.entries(recovered)) {
+      const current = profile[key as keyof BusinessAgentProfile] ?? "";
+      if (!String(current).trim() && !updates[key]) {
+        updates[key] = value;
+        profile[key as keyof BusinessAgentProfile] = value;
+      }
+    }
+  }
   return updates;
 }
 
@@ -56,6 +100,24 @@ export function fallbackBusinessReply(input: { text: string; profile: BusinessAg
   if (/\b(?:what|which) (?:do you know|have you saved|is my business|details)\b|\bhow do you (?:see|seem|view) my business\b|ماذا تعرف|ما الذي حفظت/i.test(input.text)) {
     const known = [input.profile.name, input.profile.productsServices, input.profile.location, input.profile.targetCustomers, input.profile.marketingGoals].filter(Boolean).join(" · ");
     return input.language === "ar" ? `المحفوظ حالياً: ${known || "لا توجد تفاصيل بعد"}. يمكننا البدء بعرض المنتجات بوضوح ومعرفة العملاء المستهدفين.` : `From what you've shared: ${known || "I don't have enough details yet"}. A useful starting point is to show your products clearly and identify who you want to reach. I can't judge sales or performance without that information.`;
+  }
+  if (isHelpRequest(input.text)) {
+    const name = input.profile.name.trim();
+    const products = input.profile.productsServices.trim();
+    if (input.language === "ar") {
+      if (name && products) {
+        return `أقدر أساعد ${name}. تبيع ${products}. إعلان مناسب يعرض هذه المنتجات بوضوح ويوضح طريقة الطلب. إذا عندك عرض حقيقي، اكتبه كما هو ولن أخترع سعراً.`;
+      }
+      return name
+        ? `أقدر أساعد ${name}. ما الذي تبيعه حتى أقترح إعلاناً واحداً يعرضه؟`
+        : "أقدر أساعدك. ما اسم العمل، وما الذي تبيعه؟";
+    }
+    if (name && products) {
+      return `I can help ${name}. You sell ${products}. A useful next ad shows those products clearly and tells people how to order. If you have a real offer, tell me the exact words and I will not invent a price.`;
+    }
+    return name
+      ? `I can help ${name}. What do you sell? Then I can suggest one ad that shows it.`
+      : "I can help. What is the business called, and what do you sell?";
   }
   if (/\?$|كيف|لماذا|what|how|why/i.test(input.text)) {
     return input.language === "ar" ? "يمكنني مساعدتك في صياغة فكرة إعلان أو تحديث ملف عملك. أخبرني ما الذي تريد تحقيقه وسأقترح خطوة مناسبة." : "I can help shape an ad or update your business profile. Tell me what you want to achieve and I’ll suggest a practical next step.";
