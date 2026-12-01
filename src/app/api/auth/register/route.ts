@@ -1,6 +1,7 @@
 import { findValidInvite, redeemInvite } from "@/lib/admin";
 import { audit } from "@/lib/audit";
-import { createCustomer, createSession, findCustomerByEmail, validEmail, validPassword } from "@/lib/auth";
+import { accountTypeOrNull, createCustomer, createSession, findCustomerByEmail, validEmail, validPassword } from "@/lib/auth";
+import type { AccountType } from "@/lib/types";
 import { sha256 } from "@/lib/crypto";
 import { errorJson, isBrowserRequest, json, readJson, sameOrigin, setLangCookie } from "@/lib/http";
 import { isLanguage } from "@/lib/i18n";
@@ -21,6 +22,7 @@ export async function POST(request: Request) {
     password?: string;
     name?: string;
     language?: string;
+    accountType?: string | null;
     inviteToken?: string;
   }>(request);
   if (!body) return errorJson("Invalid request");
@@ -28,6 +30,12 @@ export async function POST(request: Request) {
   const password = body.password ?? "";
   const name = (body.name ?? "").trim();
   const language = isLanguage(body.language) ? body.language : "en";
+  let accountType: AccountType = "company";
+  if (body.accountType !== undefined && body.accountType !== null && body.accountType !== "") {
+    const parsed = accountTypeOrNull(body.accountType);
+    if (!parsed) return errorJson("Account type must be individual or company");
+    accountType = parsed;
+  }
   if (!validEmail(email)) return errorJson("Enter a valid email");
   if (!validPassword(password)) return errorJson("Password must be at least 8 characters");
   if (name.length < 2 || name.length > 80) return errorJson("Enter your name");
@@ -40,7 +48,7 @@ export async function POST(request: Request) {
     inviteId = invite.id;
   }
 
-  const customer = await createCustomer({ email, password, name, language });
+  const customer = await createCustomer({ email, password, name, language, accountType });
   if (inviteId) await redeemInvite(inviteId);
   const session = await createSession(request, customer.id);
   await setLangCookie(request, language);

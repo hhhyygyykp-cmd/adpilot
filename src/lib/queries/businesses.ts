@@ -72,7 +72,7 @@ function mapBusiness(row: BusinessRow): Business {
 
 export async function listBusinesses(customerId: string): Promise<Business[]> {
   const rows = await sql<BusinessRow>(
-    `select * from businesses where customer_id = $1 order by is_active desc, updated_at desc`,
+    `select * from businesses where customer_id = $1 and personal_workspace = false order by is_active desc, updated_at desc`,
     [customerId],
   );
   const businesses = rows.map(mapBusiness);
@@ -118,12 +118,12 @@ export async function getBusiness(customerId: string, id: string) {
 
 export async function getActiveBusiness(customerId: string) {
   const rows = await sql<BusinessRow>(
-    `select * from businesses where customer_id = $1 and is_active = true limit 1`,
+    `select * from businesses where customer_id = $1 and is_active = true and personal_workspace = false limit 1`,
     [customerId],
   );
   if (rows[0]) return withAssetCounts(mapBusiness(rows[0]));
   const any = await sql<BusinessRow>(
-    `select * from businesses where customer_id = $1 order by updated_at desc limit 1`,
+    `select * from businesses where customer_id = $1 and personal_workspace = false order by updated_at desc limit 1`,
     [customerId],
   );
   return any[0] ? withAssetCounts(mapBusiness(any[0])) : null;
@@ -134,7 +134,7 @@ export async function startBusiness(
   language: Language,
 ): Promise<Business> {
   const existing = await sql<{ n: string }>(
-    `select count(*)::text as n from businesses where customer_id = $1`,
+    `select count(*)::text as n from businesses where customer_id = $1 and personal_workspace = false`,
     [customerId],
   );
   const first = Number(existing[0]?.n ?? 0) === 0;
@@ -161,6 +161,43 @@ export async function startBusiness(
     );
   }
   return mapBusiness(rows[0]);
+}
+
+export async function findPersonalWorkspace(customerId: string) {
+  const rows = await sql<BusinessRow>(
+    `select * from businesses where customer_id = $1 and personal_workspace = true limit 1`,
+    [customerId],
+  );
+  return rows[0] ? withAssetCounts(mapBusiness(rows[0])) : null;
+}
+
+export async function ensurePersonalWorkspace(customer: {
+  id: string;
+  name: string;
+  preferredLanguage: Language;
+}) {
+  const id = newId();
+  const name = customer.name.trim().slice(0, 120) || "Personal";
+  const rows = await sql<BusinessRow>(
+    `insert into businesses (
+       id, customer_id, name, preferred_language, is_active, onboarding_complete, onboarding_state, personal_workspace
+     ) values ($1, $2, $3, $4, false, true, $5::jsonb, true)
+     on conflict (customer_id) where personal_workspace
+     do update set
+       name = excluded.name,
+       is_active = false,
+       onboarding_complete = true,
+       updated_at = now()
+     returning *`,
+    [
+      id,
+      customer.id,
+      name,
+      customer.preferredLanguage,
+      JSON.stringify({ messages: [], awaiting: null }),
+    ],
+  );
+  return withAssetCounts(mapBusiness(rows[0]));
 }
 
 function valuesFromBusiness(business: Business): Record<string, unknown> {

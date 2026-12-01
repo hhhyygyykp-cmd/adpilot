@@ -1,10 +1,13 @@
 export type Language = "en" | "ar";
 
+export type AccountType = "individual" | "company";
+
 export type Customer = {
   id: string;
   email: string;
   name: string;
   preferredLanguage: Language;
+  accountType: AccountType;
   isAdmin: boolean;
   createdAt: string;
 };

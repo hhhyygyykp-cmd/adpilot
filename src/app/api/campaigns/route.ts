@@ -2,7 +2,7 @@ import { requireCustomer } from "@/lib/auth";
 import { audit } from "@/lib/audit";
 import { errorJson, json, readJson } from "@/lib/http";
 import { clientKey, rateLimit } from "@/lib/rate-limit";
-import { getActiveBusiness, getBusiness } from "@/lib/queries/businesses";
+import { ensurePersonalWorkspace, findPersonalWorkspace, getActiveBusiness, getBusiness } from "@/lib/queries/businesses";
 import { isProductPhoto } from "@/lib/media/brand-assets";
 import { listCampaigns, startCampaign } from "@/lib/queries/campaigns";
 
@@ -22,11 +22,28 @@ export async function POST(request: Request) {
   const body = await readJson<{ prompt?: string; businessId?: string; productPhotoAssetId?: string }>(request);
   const prompt = (body?.prompt ?? "").trim();
   if (prompt.length < 3) return errorJson("Tell us what you would like to advertise");
-  const business = body?.businessId
-    ? await getBusiness(auth.customer.id, body.businessId)
-    : await getActiveBusiness(auth.customer.id);
-  if (!business || !business.name.trim()) {
-    return errorJson("Add a business profile first", 409);
+  if (body?.businessId !== undefined && body.businessId !== null && typeof body.businessId !== "string") {
+    return errorJson("Invalid business", 400);
+  }
+  const requestedBusinessId = typeof body?.businessId === "string" ? body.businessId.trim() : "";
+  let business;
+  if (auth.customer.accountType === "individual") {
+    if (requestedBusinessId) {
+      const workspace = await findPersonalWorkspace(auth.customer.id);
+      if (!workspace || workspace.id !== requestedBusinessId) {
+        return errorJson("This account uses its personal workspace", 409);
+      }
+      business = workspace;
+    } else {
+      business = await ensurePersonalWorkspace(auth.customer);
+    }
+  } else {
+    business = requestedBusinessId
+      ? await getBusiness(auth.customer.id, requestedBusinessId)
+      : await getActiveBusiness(auth.customer.id);
+    if (!business || !business.name.trim()) {
+      return errorJson("Add a business profile first", 409);
+    }
   }
   if (body?.productPhotoAssetId !== undefined && typeof body.productPhotoAssetId !== "string") return errorJson("Invalid product photo", 400);
   const productPhotoAssetId = body?.productPhotoAssetId?.trim() || null;

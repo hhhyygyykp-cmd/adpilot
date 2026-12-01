@@ -13,7 +13,7 @@ import {
   SESSION_COOKIE,
   sameOrigin,
 } from "./http";
-import type { Customer, Language } from "./types";
+import type { AccountType, Customer, Language } from "./types";
 
 const SESSION_MS = 14 * 24 * 60 * 60 * 1000;
 
@@ -22,6 +22,7 @@ type CustomerRow = {
   email: string;
   name: string;
   preferred_language: Language;
+  account_type: AccountType;
   created_at: string;
 };
 
@@ -38,9 +39,14 @@ export async function mapCustomer(row: CustomerRow): Promise<Customer> {
     email: row.email,
     name: row.name,
     preferredLanguage: row.preferred_language,
+    accountType: row.account_type === "individual" ? "individual" : "company",
     isAdmin: await isAdminEmail(row.email),
     createdAt: new Date(row.created_at).toISOString(),
   };
+}
+
+export function accountTypeOrNull(value: unknown): AccountType | null {
+  return value === "individual" || value === "company" ? value : null;
 }
 
 export async function createCustomer(input: {
@@ -48,21 +54,31 @@ export async function createCustomer(input: {
   password: string;
   name: string;
   language: Language;
+  accountType: AccountType;
 }) {
   const id = newId();
   const passwordHash = await hashPassword(input.password);
   const rows = await sql<CustomerRow>(
-    `insert into customers (id, email, password_hash, name, preferred_language)
-     values ($1, $2, $3, $4, $5)
-     returning id, email, name, preferred_language, created_at`,
-    [id, input.email.toLowerCase(), passwordHash, input.name, input.language],
+    `insert into customers (id, email, password_hash, name, preferred_language, account_type)
+     values ($1, $2, $3, $4, $5, $6)
+     returning id, email, name, preferred_language, account_type, created_at`,
+    [id, input.email.toLowerCase(), passwordHash, input.name, input.language, input.accountType],
   );
   return mapCustomer(rows[0]);
 }
 
+export async function getCustomer(id: string) {
+  const rows = await sql<CustomerRow>(
+    `select id, email, name, preferred_language, account_type, created_at
+     from customers where id = $1 limit 1`,
+    [id],
+  );
+  return rows[0] ? mapCustomer(rows[0]) : null;
+}
+
 export async function findCustomerByEmail(email: string) {
   const rows = await sql<CustomerRow & { password_hash: string }>(
-    `select id, email, name, preferred_language, created_at, password_hash
+    `select id, email, name, preferred_language, account_type, created_at, password_hash
      from customers where lower(email) = lower($1) limit 1`,
     [email],
   );
@@ -114,7 +130,7 @@ async function readSessionByToken(token: string): Promise<{
 } | null> {
   const rows = await sql<SessionRow & CustomerRow>(
     `select s.id, s.customer_id, s.csrf_token, s.expires_at,
-            c.email, c.name, c.preferred_language, c.created_at
+            c.email, c.name, c.preferred_language, c.account_type, c.created_at
      from sessions s
      join customers c on c.id = s.customer_id
      where s.token_hash = $1
@@ -139,6 +155,7 @@ async function readSessionByToken(token: string): Promise<{
       email: row.email,
       name: row.name,
       preferred_language: row.preferred_language,
+      account_type: row.account_type,
       created_at: row.created_at,
     }),
   };
