@@ -1,8 +1,7 @@
-import { requireCustomer, validPassword } from "@/lib/auth";
+import { accountTypeOrNull, getCustomer, requireCustomer, updatePassword, validPassword } from "@/lib/auth";
 import { sql } from "@/lib/db";
 import { errorJson, json, readJson, setLangCookie } from "@/lib/http";
 import { isLanguage } from "@/lib/i18n";
-import { updatePassword } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
@@ -12,10 +11,19 @@ export async function PATCH(request: Request) {
   const body = await readJson<{
     name?: string;
     language?: string;
+    accountType?: string | null;
     currentPassword?: string;
     newPassword?: string;
   }>(request);
   if (!body) return errorJson("Invalid request");
+
+  const accountType = body.accountType === undefined ? null : accountTypeOrNull(body.accountType);
+  if (body.accountType !== undefined && !accountType) {
+    return errorJson("Account type must be individual or company");
+  }
+  const name = body.name?.trim();
+  const language = isLanguage(body.language) ? body.language : null;
+  if (name && (name.length < 2 || name.length > 80)) return errorJson("Enter your name");
 
   if (body.newPassword) {
     if (!validPassword(body.newPassword)) return errorJson("New password must be at least 8 characters");
@@ -27,23 +35,16 @@ export async function PATCH(request: Request) {
     if (!ok) return errorJson("Current password is incorrect", 403);
   }
 
-  const name = body.name?.trim();
-  const language = isLanguage(body.language) ? body.language : null;
-  if (name && (name.length < 2 || name.length > 80)) return errorJson("Enter your name");
   await sql(
     `update customers set
        name = coalesce($2, name),
        preferred_language = coalesce($3, preferred_language),
+       account_type = coalesce($4, account_type),
        updated_at = now()
      where id = $1`,
-    [auth.customer.id, name || null, language],
+    [auth.customer.id, name || null, language, accountType],
   );
   if (language) await setLangCookie(request, language);
-  return json({
-    customer: {
-      ...auth.customer,
-      name: name || auth.customer.name,
-      preferredLanguage: language || auth.customer.preferredLanguage,
-    },
-  });
+  const customer = await getCustomer(auth.customer.id);
+  return json({ customer });
 }
