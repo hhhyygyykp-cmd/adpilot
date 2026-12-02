@@ -101,7 +101,7 @@ export const en = {
     approved: "Approved for the agency Instagram account",
     withdraw: "Withdraw approval",
     approveHint:
-      "This sends the finished ad to AdPilot’s agency queue. It is not posted until an administrator authorizes and publishes it to the agency Instagram account. You never connect Instagram yourself.",
+      "This sends the finished ad to AdPilot’s agency queue. It is not posted until you approve it and an administrator authorizes and publishes it to the agency Instagram account.",
     noPost: "This advertisement has not been published to Instagram.",
   },
   business: {
@@ -137,7 +137,7 @@ export const en = {
     instagram: {
       title: "Connect Your Instagram",
       description:
-        "Connect your Instagram account so AdPilot can understand your business, analyze your content, and create advertisements tailored to your brand.",
+        "Sign in with Instagram so AdPilot can read this account and its posts, then analyze them. This is not Facebook login, and it is for analysis only.",
       connect: "Connect Instagram",
       analyze: "Analyze my business",
       insights: "What AdPilot learned",
@@ -145,7 +145,8 @@ export const en = {
       confirm: "Edit and confirm",
       disconnect: "Disconnect Instagram",
       deleteImported: "Delete imported Instagram data",
-      neverPublish: "AdPilot never posts from your Instagram. Only the agency account publishes ads.",
+      neverPublish:
+        "AdPilot never posts from your Instagram. Only an administrator connects the publishing account from the Queue tab.",
       learned: "Here's what AdPilot learned about your business.",
       retrieved: "Retrieved from Instagram",
       inferred: "Inferred by AdPilot — review before saving",
@@ -203,7 +204,7 @@ export const en = {
     denied: "This workspace is only for AdPilot administrators.",
     instagramTitle: "Agency Instagram",
     instagramIntro:
-      "Mohammad Younes owns the one professional Instagram account. Every approved customer ad publishes only through that account. Customers are never asked to connect Instagram.",
+      "Mohammad Younes owns the one professional Instagram account @adpilot.ae. Every approved customer ad publishes only through that account, after the customer approves it and an administrator authorizes it. Customers connect their own Instagram only so AdPilot can read and analyze it. They never publish through it.",
     notConfigured:
       "Add these four Cursor secrets, then connect Instagram: META_APP_ID, META_APP_SECRET, META_CONFIGURATION_ID, META_PUBLIC_ORIGIN. Redirect URI: https://adpilot.apps.grok.bot/api/admin/instagram/callback. Connect stays disabled and does not pretend to be connected.",
     addSecrets:
@@ -235,7 +236,7 @@ export const en = {
       "In Cursor secrets, add META_APP_ID, META_APP_SECRET, META_CONFIGURATION_ID, and META_PUBLIC_ORIGIN set to https://adpilot.apps.grok.bot. Do not paste the values into chat.",
     setup3: "Add this Valid OAuth Redirect URI in the Meta app.",
     setup4:
-      "In the Unified Login configuration, include Instagram permissions for a professional account. Do not use the older Instagram Login product for this connection.",
+      "The agency publishing connection uses that Facebook Login for Business configuration. Do not reuse its configuration id for customers. Customers sign in with Instagram Login, which is separate and cannot publish.",
     setup5:
       "Connect the agency Instagram professional account @adpilot.ae. If Meta returns a different username, Agency Settings will show that real username.",
     setup6:

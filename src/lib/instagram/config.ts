@@ -38,11 +38,8 @@ export function metaConfigurationId(): string {
   return (process.env.META_CONFIGURATION_ID ?? "").trim();
 }
 
-export function metaCustomerConfigurationId(): string {
-  return (process.env.META_CUSTOMER_CONFIGURATION_ID ?? "").trim();
-}
-
-export function customerUnifiedLoginConfigured(): boolean {
+/** Customer analysis uses Instagram Login with the same app id and secret. No configuration id. */
+export function customerInstagramLoginConfigured(): boolean {
   return missingCustomerMetaSecrets().length === 0;
 }
 
@@ -50,7 +47,6 @@ export function missingCustomerMetaSecrets(): string[] {
   const missing: string[] = [];
   if (!metaAppId()) missing.push("META_APP_ID");
   if (!metaAppSecret()) missing.push("META_APP_SECRET");
-  if (!metaCustomerConfigurationId()) missing.push("META_CUSTOMER_CONFIGURATION_ID");
   return missing;
 }
 

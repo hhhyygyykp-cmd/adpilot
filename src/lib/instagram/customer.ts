@@ -9,16 +9,18 @@ import type { Business } from "../types";
 import {
   metaAppId,
   metaAppSecret,
-  customerUnifiedLoginConfigured,
+  customerInstagramLoginConfigured,
   missingCustomerMetaSecrets,
-  metaCustomerConfigurationId,
 } from "./config";
 import {
-  CUSTOMER_INSTAGRAM_PERMISSIONS,
   HOSTED_CUSTOMER_CALLBACK,
+  analyzeConnectedAccount,
+  assertCustomerInstagramLoginUrl,
   buildCustomerAuthorizationUrl,
   customerInstagramRedirectUri,
   customerPermissionsSafe,
+  parseInstagramLoginMedia,
+  permissionsToStore,
 } from "./customer-oauth";
 import {
   customerGraphPublicError,
@@ -27,7 +29,6 @@ import {
   fetchCustomerGraphProfile,
   refreshCustomerToken,
 } from "./customer-graph";
-import { listAvailableInstagramAccounts } from "./meta";
 
 export type CustomerInstagramStatus =
   | "disconnected"
@@ -51,7 +52,7 @@ export type CustomerInstagramPublic = {
   connectedAt: string | null;
   lastSyncedAt: string | null;
   canPublish: false;
-  login: "unified";
+  login: "instagram";
   accessNote: string;
   appReviewNote: string;
 };
@@ -131,7 +132,7 @@ function permissionsOf(row: AccountRow | null): string[] {
 }
 
 function mapPublic(row: AccountRow | null): CustomerInstagramPublic {
-  if (!customerUnifiedLoginConfigured()) {
+  if (!customerInstagramLoginConfigured()) {
     return {
       status: "not_configured",
       username: null,
@@ -146,7 +147,7 @@ function mapPublic(row: AccountRow | null): CustomerInstagramPublic {
       connectedAt: null,
       lastSyncedAt: null,
       canPublish: false,
-      login: "unified",
+      login: "instagram",
       accessNote: ACCESS_NOTE,
       appReviewNote: APP_REVIEW_NOTE,
     };
@@ -160,19 +161,19 @@ function mapPublic(row: AccountRow | null): CustomerInstagramPublic {
     followersCount: row?.followers_count ?? null,
     mediaCount: row?.media_count ?? null,
     accountType: row?.account_type ?? null,
-    permissions: permissionsOf(row),
+    permissions: permissionsOf(row).filter((item) => customerPermissionsSafe([item])),
     lastError: row?.last_error ?? "",
     connectedAt: row?.connected_at ? new Date(row.connected_at).toISOString() : null,
     lastSyncedAt: row?.last_synced_at ? new Date(row.last_synced_at).toISOString() : null,
     canPublish: false,
-    login: "unified",
+    login: "instagram",
     accessNote: ACCESS_NOTE,
     appReviewNote: APP_REVIEW_NOTE,
   };
 }
 
 function missingCustomerConfigMessage(): string {
-  return `Create a second Facebook Login for Business configuration for customer read-only access (instagram_basic and instagram_manage_insights, no publishing). Valid OAuth Redirect URI: ${HOSTED_CUSTOMER_CALLBACK}. Then add its Configuration ID as the Cursor secret META_CUSTOMER_CONFIGURATION_ID. Do not reuse the agency publishing configuration. Missing: ${missingCustomerMetaSecrets().join(", ")}.`;
+  return `Customer Instagram uses Instagram Login on the same Meta app. It does not use Facebook Login or a configuration id. Add this OAuth redirect URI under Instagram > API setup with Instagram login > Business login settings: ${HOSTED_CUSTOMER_CALLBACK}. Do not reuse META_CONFIGURATION_ID. Missing: ${missingCustomerMetaSecrets().join(", ")}.`;
 }
 
 async function loadAccount(customerId: string, businessId: string): Promise<AccountRow | null> {
@@ -227,7 +228,7 @@ export async function startCustomerInstagramOAuth(input: {
 }): Promise<{ url: string } | { error: string; status: number }> {
   const business = await getBusiness(input.customerId, input.businessId);
   if (!business) return { error: "Business not found", status: 404 };
-  if (!customerUnifiedLoginConfigured()) {
+  if (!customerInstagramLoginConfigured()) {
     return {
       error: missingCustomerConfigMessage(),
       status: 409,
@@ -241,12 +242,13 @@ export async function startCustomerInstagramOAuth(input: {
     [newId(), state, input.customerId, input.businessId, new Date(Date.now() + 10 * 60 * 1000).toISOString()],
   );
   return {
-    url: buildCustomerAuthorizationUrl({
-      clientId: metaAppId(),
-      configId: metaCustomerConfigurationId(),
-      redirectUri: customerInstagramRedirectUri(),
-      state,
-    }),
+    url: assertCustomerInstagramLoginUrl(
+      buildCustomerAuthorizationUrl({
+        clientId: metaAppId(),
+        redirectUri: customerInstagramRedirectUri(),
+        state,
+      }),
+    ),
   };
 }
 
@@ -320,13 +322,12 @@ export async function completeCustomerInstagramOAuth(input: {
       code,
       redirectUri: customerInstagramRedirectUri(),
     });
-    const readPermissions = exchanged.permissions.filter((item) => customerPermissionsSafe([item]));
     const saved = await storeCustomerConnection({
       customerId: input.customerId,
       businessId: input.businessId,
       token: exchanged.accessToken,
       expiresIn: exchanged.expiresIn,
-      permissions: readPermissions.length ? readPermissions : [...CUSTOMER_INSTAGRAM_PERMISSIONS],
+      permissions: permissionsToStore(exchanged.permissions),
       fallbackUserId: exchanged.userId,
     });
     return { ok: true, username: saved.username };
@@ -398,7 +399,7 @@ async function storeCustomerConnection(input: {
       profile.followsCount,
       profile.mediaCount,
       profile.accountType,
-      JSON.stringify(input.permissions.filter((item) => customerPermissionsSafe([item]))),
+      JSON.stringify(permissionsToStore(input.permissions)),
       ciphertext,
       expiresAt,
     ],
@@ -427,16 +428,11 @@ type Profile = {
 };
 
 async function fetchCustomerProfile(token: string, knownIgUserId?: string | null): Promise<Profile> {
-  let igUserId = (knownIgUserId ?? "").trim();
-  if (!igUserId) {
-    const accounts = await listAvailableInstagramAccounts(token);
-    const selected = accounts[0];
-    if (!selected?.id) {
-      throw new Error("Instagram did not return a professional account. Connect a Business or Creator account.");
-    }
-    igUserId = selected.id;
+  const profile = await fetchCustomerGraphProfile(token, knownIgUserId);
+  if (!profile.username) {
+    throw new Error("Instagram did not return a username. Connect a professional account.");
   }
-  return fetchCustomerGraphProfile(token, igUserId);
+  return profile;
 }
 
 function numberOrNull(value: unknown): number | null {
@@ -539,13 +535,21 @@ async function syncMedia(input: { customerId: string; businessId: string; token:
   };
   let pages = 0;
   while (path && pages < 2 && collected.length < 40) {
-    const page = (await customerInstagramGet(
-      path,
-      input.token,
-      query,
-    )) as { data?: GraphMediaItem[]; paging?: { next?: string } };
-    collected.push(...(page.data ?? []));
-    path = page.paging?.next;
+    const page = parseInstagramLoginMedia(await customerInstagramGet(path, input.token, query));
+    collected.push(
+      ...page.items.map((item) => ({
+        id: item.id,
+        caption: item.caption,
+        media_type: item.mediaType,
+        media_product_type: item.mediaProductType,
+        permalink: item.permalink ?? undefined,
+        timestamp: item.timestamp ?? undefined,
+        like_count: item.likeCount ?? undefined,
+        comments_count: item.commentsCount ?? undefined,
+        thumbnail_url: item.thumbnailUrl ?? undefined,
+      })),
+    );
+    path = page.next ?? undefined;
     query = {};
     pages += 1;
   }
@@ -854,35 +858,29 @@ function heuristicInsights(
   media: MediaRow[],
   preliminary: boolean,
 ): InferredInsights {
-  const captions = media.map((item) => item.caption).filter(Boolean);
-  const formats = postingSummary(media).formats as Record<string, number>;
-  const formatLine = Object.entries(formats)
-    .map(([key, count]) => `${key}: ${count}`)
-    .join(", ");
+  const fromAccount = analyzeConnectedAccount({
+    username: profile.username,
+    name: profile.name || business.name,
+    biography: profile.biography || business.description,
+    posts: media.map((item) => ({
+      caption: item.caption,
+      mediaType: item.media_product_type || item.media_type,
+    })),
+  });
   return {
-    overview: [
-      profile.name || business.name || profile.username,
-      profile.biography || business.description,
-    ]
-      .filter(Boolean)
-      .join(". "),
-    productsServices:
-      business.productsServices ||
-      captions.slice(0, 3).join(" ") ||
-      "Not enough retrieved captions to name products yet.",
+    overview: fromAccount.overview,
+    productsServices: business.productsServices || fromAccount.productsServices,
     brandPersonality: profile.biography || business.brandPersonality || "Not enough text to describe tone yet.",
     visualIdentity: "Images were not visually analyzed. Connect and analyze again when vision is configured.",
-    contentThemes: formatLine
-      ? `Retrieved formats — ${formatLine}.`
-      : "Not enough posts to describe themes.",
+    contentThemes: fromAccount.contentThemes,
     audience: business.targetCustomers || "Audience is not stated in the retrieved profile.",
-    opportunities: preliminary
+    opportunities: fromAccount.preliminary || preliminary
       ? "Recommendations are preliminary because few posts were retrieved."
       : "Use the retrieved themes in new ads. Do not copy old captions.",
     recommendedApproaches:
       "Lead with what the business actually shows. Do not treat likes as sales. Create original ads from the confirmed profile.",
-    confidence: preliminary ? "low" : "medium",
-    preliminary,
+    confidence: fromAccount.preliminary || preliminary ? "low" : "medium",
+    preliminary: fromAccount.preliminary || preliminary,
     visionUsed: false,
   };
 }
