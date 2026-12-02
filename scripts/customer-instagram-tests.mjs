@@ -6,6 +6,8 @@ import {
   analyzeConnectedAccount,
   assertCustomerInstagramLoginUrl,
   buildCustomerAuthorizationUrl,
+  customerInstagramClientId,
+  missingInstagramLoginSecrets,
   customerGraphReadPlan,
   customerGraphUrl,
   customerInstagramAppReturnUrl,
@@ -112,6 +114,31 @@ test("customer Instagram Login never requests publishing permissions", () => {
   assert.equal(customerGraphUrl("/me"), "https://graph.instagram.com/v22.0/me");
   assert.throws(() => customerGraphUrl("https://graph.facebook.com/v22.0/me"), /graph\.instagram\.com/);
   assert.throws(() => customerGraphUrl("/1784/media_publish"), /cannot publish/);
+});
+
+test("customer Instagram Login does not send the Facebook app id", () => {
+  assert.deepEqual(
+    missingInstagramLoginSecrets({ META_APP_ID: "fb-app", META_APP_SECRET: "fb-secret" }),
+    ["INSTAGRAM_APP_ID", "INSTAGRAM_APP_SECRET"],
+  );
+  assert.throws(() => customerInstagramClientId({ META_APP_ID: "fb-app" }), /INSTAGRAM_APP_ID/);
+  assert.equal(
+    customerInstagramClientId({ INSTAGRAM_APP_ID: "ig-app", META_APP_ID: "fb-app" }),
+    "ig-app",
+  );
+  const url = new URL(
+    buildCustomerAuthorizationUrl({
+      clientId: customerInstagramClientId({ INSTAGRAM_APP_ID: "ig-app", META_APP_ID: "fb-app" }),
+      redirectUri: HOSTED_CUSTOMER_CALLBACK,
+      state: "STATE",
+    }),
+  );
+  assert.equal(url.searchParams.get("client_id"), "ig-app");
+  assert.equal(url.searchParams.get("client_id") === "fb-app", false);
+  assert.equal(url.hostname, "www.instagram.com");
+  assert.equal(url.searchParams.get("enable_fb_login"), "false");
+  assert.equal(url.searchParams.has("config_id"), false);
+  assert.equal(String(url.searchParams.get("scope")).includes("publish"), false);
 });
 
 test("analysis still runs from the connected account and cannot publish", () => {
@@ -262,6 +289,7 @@ test("customer Instagram routes stay owned and cannot publish", async () => {
   } else {
     assert.equal(connect.status, 409);
     assert.match(connect.data.error || "", /instagram\/customer\/callback/i);
+    assert.match(connect.data.error || "", /INSTAGRAM_APP_ID/);
     assert.equal(String(connect.data.error || "").includes("META_CUSTOMER_CONFIGURATION_ID"), false);
   }
 

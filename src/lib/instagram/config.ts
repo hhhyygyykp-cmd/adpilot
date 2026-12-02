@@ -19,6 +19,11 @@ export {
 } from "./oauth";
 
 import {
+  instagramLoginClientId,
+  instagramLoginClientSecret,
+  missingInstagramLoginSecrets,
+} from "./customer-oauth";
+import {
   FACEBOOK_GRAPH_HOST,
   FACEBOOK_GRAPH_VERSION,
   HOSTED_CALLBACK,
@@ -38,16 +43,22 @@ export function metaConfigurationId(): string {
   return (process.env.META_CONFIGURATION_ID ?? "").trim();
 }
 
-/** Customer analysis uses Instagram Login with the same app id and secret. No configuration id. */
+/** Instagram App ID from Business login settings. Not the Facebook META_APP_ID. */
+export function instagramAppId(): string {
+  return instagramLoginClientId(process.env);
+}
+
+export function instagramAppSecret(): string {
+  return instagramLoginClientSecret(process.env);
+}
+
+/** Customer analysis uses Instagram Login credentials. No configuration id and no Facebook app id. */
 export function customerInstagramLoginConfigured(): boolean {
   return missingCustomerMetaSecrets().length === 0;
 }
 
 export function missingCustomerMetaSecrets(): string[] {
-  const missing: string[] = [];
-  if (!metaAppId()) missing.push("META_APP_ID");
-  if (!metaAppSecret()) missing.push("META_APP_SECRET");
-  return missing;
+  return missingInstagramLoginSecrets(process.env);
 }
 
 export function metaPublicOriginOverride(): string {

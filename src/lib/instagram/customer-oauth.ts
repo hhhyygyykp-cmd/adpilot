@@ -13,6 +13,10 @@ export const CUSTOMER_CALLBACK_PATH = "/api/instagram/customer/callback";
 export const HOSTED_CUSTOMER_CALLBACK = `${HOSTED_ORIGIN}${CUSTOMER_CALLBACK_PATH}`;
 export const APP_CUSTOMER_HOST = "instagram-customer";
 
+/** Instagram product credentials. Never the Facebook app id from META_APP_ID. */
+export const INSTAGRAM_APP_ID_NAME = "INSTAGRAM_APP_ID";
+export const INSTAGRAM_APP_SECRET_NAME = "INSTAGRAM_APP_SECRET";
+
 /**
  * Read scopes for Instagram Login. instagram_business_basic reads the professional
  * account and its media. Insights stay optional for analysis. Publishing is absent.
@@ -46,6 +50,30 @@ const PUBLISH_PATH = /media_publish|content_publish|pages_manage_posts|publish_v
 
 export function customerInstagramRedirectUri(): string {
   return HOSTED_CUSTOMER_CALLBACK;
+}
+
+export function instagramLoginClientId(env: Record<string, string | undefined>): string {
+  return (env.INSTAGRAM_APP_ID ?? "").trim();
+}
+
+export function instagramLoginClientSecret(env: Record<string, string | undefined>): string {
+  return (env.INSTAGRAM_APP_SECRET ?? "").trim();
+}
+
+export function missingInstagramLoginSecrets(env: Record<string, string | undefined>): string[] {
+  const missing: string[] = [];
+  if (!instagramLoginClientId(env)) missing.push(INSTAGRAM_APP_ID_NAME);
+  if (!instagramLoginClientSecret(env)) missing.push(INSTAGRAM_APP_SECRET_NAME);
+  return missing;
+}
+
+/** Instagram Login rejects META_APP_ID with “Invalid platform app”. Do not substitute it. */
+export function customerInstagramClientId(env: Record<string, string | undefined>): string {
+  const id = instagramLoginClientId(env);
+  if (!id) {
+    throw new Error("INSTAGRAM_APP_ID is required for Instagram Login. Do not use META_APP_ID.");
+  }
+  return id;
 }
 
 export function buildCustomerAuthorizationUrl(input: {
