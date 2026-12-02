@@ -11,6 +11,7 @@ import {
   customerGraphUrl,
   customerInstagramAppReturnUrl,
   customerPermissionsSafe,
+  isCustomerMessageRequest,
   isCustomerPublishRequest,
   parseInstagramLoginMedia,
   parseInstagramLoginProfile,
@@ -87,15 +88,24 @@ test("customer analysis login uses a second configuration and cannot publish", (
     /Facebook Login/,
   );
   assert.equal(customerPermissionsSafe(["instagram_basic", "instagram_manage_insights"]), true);
+  assert.equal(customerPermissionsSafe(["instagram_basic", "instagram_manage_messages"]), true);
   assert.equal(customerPermissionsSafe(["instagram_content_publish"]), false);
-  assert.equal(customerPermissionsSafe(["instagram_manage_messages"]), false);
+  assert.deepEqual(
+    permissionsToStore(["instagram_basic", "instagram_manage_insights", "instagram_manage_messages"]),
+    ["instagram_basic", "instagram_manage_insights", "instagram_manage_messages"],
+  );
+  assert.equal(isCustomerMessageRequest("/1784/conversations"), true);
+  assert.equal(isCustomerMessageRequest("/1784/media"), false);
+  const withMessages = parseInstagramLoginToken({
+    access_token: "not-printed",
+    user_id: "1",
+    permissions: "instagram_basic,instagram_manage_insights,instagram_manage_messages",
+  });
+  assert.equal(withMessages.permissions.includes("instagram_manage_messages"), true);
+  assert.equal(withMessages.permissions.includes("instagram_content_publish"), false);
   assert.throws(
     () => permissionsToStore(["instagram_basic", "instagram_content_publish"]),
-    /publishing or messaging/,
-  );
-  assert.throws(
-    () => permissionsToStore(["instagram_basic", "instagram_manage_messages"]),
-    /publishing or messaging/,
+    /publishing permission/,
   );
   assert.deepEqual(permissionsToStore(["instagram_basic"]), ["instagram_basic"]);
   assert.equal(HOSTED_CUSTOMER_CALLBACK.includes("/api/admin/instagram"), false);
@@ -159,7 +169,7 @@ test("analysis still runs from the connected account and cannot publish", () => 
         user_id: igUserId,
         permissions: "instagram_business_basic,instagram_business_content_publish",
       }),
-    /publishing or messaging/,
+    /publishing permission/,
   );
   const safe = parseInstagramLoginToken({
     data: [

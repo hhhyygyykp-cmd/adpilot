@@ -7,7 +7,7 @@ import {
   metaAppSecret,
 } from "./config";
 import { InstagramApiError, instagramGet, publicInstagramError } from "./meta";
-import { CUSTOMER_INSTAGRAM_PERMISSIONS, customerPermissionsSafe } from "./customer-oauth";
+import { CUSTOMER_INSTAGRAM_PERMISSIONS, customerPermissionsSafe, isCustomerMessageRequest, isCustomerPublishRequest } from "./customer-oauth";
 import { igUserProfileFields, nonexistingFieldFromGraphError, withoutGraphField } from "./discovery";
 
 type GraphErrorBody = {
@@ -57,8 +57,8 @@ export async function customerInstagramGet<T>(
   token: string,
   query: Record<string, string | undefined> = {},
 ): Promise<T> {
-  if (/media_publish|content_publish|manage_messages/i.test(path)) {
-    throw new InstagramApiError("Customer Instagram cannot publish or read messages.");
+  if (isCustomerPublishRequest(path) || isCustomerMessageRequest(path)) {
+    throw new InstagramApiError("Customer Instagram cannot publish or use messages.");
   }
   return instagramGet<T>(path, token, query);
 }
@@ -116,7 +116,7 @@ export async function exchangeCustomerAuthorizationCode(input: {
   }
   if (!customerPermissionsSafe(permissions)) {
     throw new InstagramApiError(
-      "This Instagram login includes publishing or messaging permission. AdPilot did not save it.",
+      "This Instagram login includes publishing permission. AdPilot did not save it.",
     );
   }
   return { accessToken, userId: "", permissions, expiresIn };

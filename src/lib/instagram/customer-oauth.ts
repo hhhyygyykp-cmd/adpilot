@@ -11,18 +11,22 @@ export const META_CUSTOMER_CONFIGURATION_ID_NAME = "META_CUSTOMER_CONFIGURATION_
 /**
  * Analysis permissions for a second Facebook Login for Business configuration.
  * Unified Login grants the configuration’s permissions. Do not send a scope list.
- * Do not include publishing or messaging.
+ * Publishing stays off. Meta may lock instagram_manage_messages on; that grant is stored and never used.
  */
 export const CUSTOMER_INSTAGRAM_PERMISSIONS = [
   "instagram_basic",
   "instagram_manage_insights",
 ] as const;
 
+/** Present when Meta locks messaging on. Accepted, never called. */
+export const CUSTOMER_LOCKED_PERMISSIONS = [
+  "instagram_manage_messages",
+  "instagram_business_manage_messages",
+] as const;
+
 export const CUSTOMER_FORBIDDEN_PERMISSIONS = [
   "instagram_content_publish",
   "instagram_business_content_publish",
-  "instagram_manage_messages",
-  "instagram_business_manage_messages",
   "pages_manage_posts",
   "publish_video",
 ] as const;
@@ -86,8 +90,8 @@ export function assertCustomerAnalysisLoginUrl(value: string): string {
     throw new Error("Customer analysis login requires its own configuration and must not send scopes.");
   }
   const scope = (url.searchParams.get("scope") ?? "").toLowerCase();
-  if (scope.includes("publish") || scope.includes("manage_messages")) {
-    throw new Error("Customer analysis login cannot request publishing or messages.");
+  if (scope.includes("publish")) {
+    throw new Error("Customer analysis login cannot request publishing permission.");
   }
   if (url.searchParams.get("redirect_uri")?.includes("/api/admin/instagram")) {
     throw new Error("Customer analysis login cannot use the agency callback.");
@@ -119,15 +123,19 @@ export function customerPermissionsSafe(permissions: string[]): boolean {
 export function permissionsToStore(granted: string[]): string[] {
   const list = granted.map((item) => item.trim().toLowerCase()).filter(Boolean);
   if (!customerPermissionsSafe(list)) {
-    throw new Error("Instagram returned a publishing or messaging permission. AdPilot did not save this connection.");
+    throw new Error("Instagram returned a publishing permission. AdPilot did not save this connection.");
   }
-  const allowed = new Set<string>(CUSTOMER_INSTAGRAM_PERMISSIONS);
+  const allowed = new Set<string>([...CUSTOMER_INSTAGRAM_PERMISSIONS, ...CUSTOMER_LOCKED_PERMISSIONS]);
   const kept = list.filter((item) => allowed.has(item));
   return kept.length ? kept : [...CUSTOMER_INSTAGRAM_PERMISSIONS];
 }
 
 export function isCustomerPublishRequest(url: string): boolean {
   return PUBLISH_PATH.test(url);
+}
+
+export function isCustomerMessageRequest(path: string): boolean {
+  return /\/conversations|\/messages/i.test(path);
 }
 
 export function customerGraphUrl(path: string): string {
@@ -188,7 +196,7 @@ export function parseInstagramLoginToken(body: unknown): {
     throw new Error(message || "Instagram did not return an access token.");
   }
   if (!customerPermissionsSafe(permissions)) {
-    throw new Error("Instagram returned a publishing or messaging permission. AdPilot did not save this connection.");
+    throw new Error("Instagram returned a publishing permission. AdPilot did not save this connection.");
   }
   return { accessToken, userId, permissions };
 }

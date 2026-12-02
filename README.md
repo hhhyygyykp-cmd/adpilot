@@ -8,7 +8,7 @@ Phase 1–2 in this tree: accounts, business profiles, conversational briefs. No
 
 Open `ios/AdPilot.xcodeproj` in Xcode and press Run. The app talks to the live AdPilot server.
 
-Customers connect their own Instagram for analysis with a second Facebook Login for Business configuration (`META_CUSTOMER_CONFIGURATION_ID`). That configuration may include only `instagram_basic` and `instagram_manage_insights`. It must not include publishing or messaging, and it must not be the agency configuration. The customer OAuth redirect is `https://adpilot.apps.grok.bot/api/instagram/customer/callback`, and the app returns to `adpilot://instagram-customer`.
+Customers connect their own Instagram for analysis with a second Facebook Login for Business configuration (`META_CUSTOMER_CONFIGURATION_ID`). Required permissions are `instagram_basic` and `instagram_manage_insights`. Meta may lock `instagram_manage_messages` on; AdPilot keeps that connection and does not call messaging or submit it for App Review. Do not add `instagram_content_publish`, and do not reuse the agency configuration. The customer OAuth redirect is `https://adpilot.apps.grok.bot/api/instagram/customer/callback`, and the app returns to `adpilot://instagram-customer`.
 
 Sign in as an administrator and use the Queue tab to connect the one publishing account @adpilot.ae. That connection stays on Facebook Login for Business. Nothing is posted until the customer approves the ad and an administrator authorizes it.
 

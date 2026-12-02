@@ -176,7 +176,7 @@ function mapPublic(row: AccountRow | null): CustomerInstagramPublic {
 }
 
 function missingCustomerConfigMessage(): string {
-  return `This Meta app uses Facebook Login for Business. Create a second configuration for customers with only instagram_basic and instagram_manage_insights. Do not add instagram_content_publish or instagram_manage_messages, and do not reuse the agency configuration. Valid OAuth Redirect URI: ${HOSTED_CUSTOMER_CALLBACK}. Save the new configuration id as META_CUSTOMER_CONFIGURATION_ID. Do not paste it in chat. Missing: ${missingCustomerMetaSecrets().join(", ")}.`;
+  return `This Meta app uses Facebook Login for Business. Create a second configuration for customers with instagram_basic and instagram_manage_insights. Meta may lock instagram_manage_messages on; leave it, and do not add instagram_content_publish. Do not reuse the agency configuration. Valid OAuth Redirect URI: ${HOSTED_CUSTOMER_CALLBACK}. Save the new configuration id as META_CUSTOMER_CONFIGURATION_ID. Do not paste it in chat. Missing: ${missingCustomerMetaSecrets().join(", ")}.`;
 }
 
 async function loadAccount(customerId: string, businessId: string): Promise<AccountRow | null> {
