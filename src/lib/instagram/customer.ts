@@ -7,7 +7,7 @@ import { getBusiness, updateBusiness } from "../queries/businesses";
 import { deleteMemoryByKind, insertMemory } from "../queries/memory";
 import type { Business } from "../types";
 import {
-  metaAppId,
+  instagramAppId,
   metaAppSecret,
   customerInstagramLoginConfigured,
   missingCustomerMetaSecrets,
@@ -173,7 +173,7 @@ function mapPublic(row: AccountRow | null): CustomerInstagramPublic {
 }
 
 function missingCustomerConfigMessage(): string {
-  return `Customer Instagram uses Instagram Login on the same Meta app. It does not use Facebook Login or a configuration id. Add this OAuth redirect URI under Instagram > API setup with Instagram login > Business login settings: ${HOSTED_CUSTOMER_CALLBACK}. Do not reuse META_CONFIGURATION_ID. Missing: ${missingCustomerMetaSecrets().join(", ")}.`;
+  return `Instagram Login rejected the Facebook app id (Invalid platform app). Use the Instagram App ID from the same Meta app: Instagram → API setup with Instagram login → Business login settings. If that product is not listed, add it. Save that screen’s Instagram App ID as the Cursor secret INSTAGRAM_APP_ID and its Instagram App Secret as INSTAGRAM_APP_SECRET. Do not paste the values in chat and do not put META_APP_ID in INSTAGRAM_APP_ID unless that screen shows the same id. On that screen, add this OAuth redirect URI with no trailing slash: ${HOSTED_CUSTOMER_CALLBACK}. Do not reuse META_CONFIGURATION_ID. Missing: ${missingCustomerMetaSecrets().join(", ")}.`;
 }
 
 async function loadAccount(customerId: string, businessId: string): Promise<AccountRow | null> {
@@ -244,7 +244,7 @@ export async function startCustomerInstagramOAuth(input: {
   return {
     url: assertCustomerInstagramLoginUrl(
       buildCustomerAuthorizationUrl({
-        clientId: metaAppId(),
+        clientId: instagramAppId(),
         redirectUri: customerInstagramRedirectUri(),
         state,
       }),

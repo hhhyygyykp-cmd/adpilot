@@ -1,6 +1,6 @@
 import "server-only";
 
-import { metaAppId, metaAppSecret } from "./config";
+import { instagramAppId, instagramAppSecret } from "./config";
 import { InstagramApiError, publicInstagramError } from "./meta";
 import { nonexistingFieldFromGraphError, withoutGraphField } from "./discovery";
 import {
@@ -81,8 +81,8 @@ export async function exchangeCustomerAuthorizationCode(input: {
   redirectUri: string;
 }): Promise<{ accessToken: string; userId: string; permissions: string[]; expiresIn: number }> {
   const form = new FormData();
-  form.set("client_id", metaAppId());
-  form.set("client_secret", metaAppSecret());
+  form.set("client_id", instagramAppId());
+  form.set("client_secret", instagramAppSecret());
   form.set("grant_type", "authorization_code");
   form.set("redirect_uri", input.redirectUri);
   form.set("code", input.code.replace(/#_$/, "").split("#")[0]);
@@ -131,7 +131,7 @@ async function exchangeLongLivedCustomerToken(
 ): Promise<{ accessToken: string; expiresIn: number } | null> {
   const url = new URL(INSTAGRAM_LONG_LIVED_URL);
   url.searchParams.set("grant_type", "ig_exchange_token");
-  url.searchParams.set("client_secret", metaAppSecret());
+  url.searchParams.set("client_secret", instagramAppSecret());
   url.searchParams.set("access_token", shortLived);
   const response = await fetch(url, {
     method: "GET",

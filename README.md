@@ -16,10 +16,14 @@ Agency Instagram uses Meta Unified Login (Facebook Login for Business with a con
 
 Optional Instagram secrets (add in Cursor secrets, never paste values into chat):
 
-- `META_APP_ID` — Meta app ID
-- `META_APP_SECRET` — Meta app secret
-- `META_CONFIGURATION_ID` — Unified Login configuration id (`config_id`)
+- `META_APP_ID` — Facebook app id for the agency publishing login only
+- `META_APP_SECRET` — Facebook app secret for the agency publishing login
+- `META_CONFIGURATION_ID` — Unified Login configuration id (`config_id`) for the agency account only
 - `META_PUBLIC_ORIGIN` — must be `https://adpilot.apps.grok.bot` (OAuth redirect origin and the public HTTPS origin Instagram uses to fetch creatives)
+- `INSTAGRAM_APP_ID` — Instagram App ID from Instagram → API setup with Instagram login → Business login settings. Not `META_APP_ID`.
+- `INSTAGRAM_APP_SECRET` — Instagram App Secret from that same screen
+
+On that Instagram Login screen, the OAuth redirect URI must be exactly `https://adpilot.apps.grok.bot/api/instagram/customer/callback`.
 
 ## Run locally
 
