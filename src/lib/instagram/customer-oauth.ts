@@ -62,6 +62,27 @@ export function buildCustomerAuthorizationUrl(input: {
   // Hide the Facebook login option. Customers sign in with Instagram.
   url.searchParams.set("enable_fb_login", "false");
   url.searchParams.set("force_reauth", "true");
+  return assertCustomerInstagramLoginUrl(url.toString());
+}
+
+/** The URL the iPhone opens. It must be Instagram's own login page. */
+export function assertCustomerInstagramLoginUrl(value: string): string {
+  const url = new URL(value);
+  const host = url.hostname.toLowerCase();
+  const serialized = url.toString().toLowerCase();
+  if (url.protocol !== "https:" || host !== "www.instagram.com" || url.pathname !== "/oauth/authorize") {
+    throw new Error("Customer Instagram login must open https://www.instagram.com/oauth/authorize.");
+  }
+  if (url.searchParams.has("config_id") || url.searchParams.get("enable_fb_login") !== "false") {
+    throw new Error("Customer Instagram login cannot use Facebook Login.");
+  }
+  if (serialized.includes("facebook.com") || serialized.includes("business.facebook.com")) {
+    throw new Error("Customer Instagram login cannot open Facebook.");
+  }
+  const scope = url.searchParams.get("scope") ?? "";
+  if (scope.toLowerCase().includes("publish")) {
+    throw new Error("Customer Instagram login cannot request publishing permission.");
+  }
   return url.toString();
 }
 

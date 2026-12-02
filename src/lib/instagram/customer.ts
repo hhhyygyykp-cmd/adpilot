@@ -15,6 +15,7 @@ import {
 import {
   HOSTED_CUSTOMER_CALLBACK,
   analyzeConnectedAccount,
+  assertCustomerInstagramLoginUrl,
   buildCustomerAuthorizationUrl,
   customerInstagramRedirectUri,
   customerPermissionsSafe,
@@ -241,11 +242,13 @@ export async function startCustomerInstagramOAuth(input: {
     [newId(), state, input.customerId, input.businessId, new Date(Date.now() + 10 * 60 * 1000).toISOString()],
   );
   return {
-    url: buildCustomerAuthorizationUrl({
-      clientId: metaAppId(),
-      redirectUri: customerInstagramRedirectUri(),
-      state,
-    }),
+    url: assertCustomerInstagramLoginUrl(
+      buildCustomerAuthorizationUrl({
+        clientId: metaAppId(),
+        redirectUri: customerInstagramRedirectUri(),
+        state,
+      }),
+    ),
   };
 }
 

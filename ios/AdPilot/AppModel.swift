@@ -555,14 +555,30 @@ final class AppModel: ObservableObject {
             busy = true
             defer { busy = false }
             let payload: ConnectPayload = try await api.send("POST", "/api/businesses/\(businessId)/instagram/connect", body: [:])
-            guard let url = URL(string: payload.url) else {
-                errorMessage = "Instagram did not return a login URL."
+            guard let url = URL(string: payload.url), isCustomerInstagramLogin(url) else {
+                errorMessage = "Instagram sign-in has to open instagram.com. This connection does not use Facebook."
                 return
             }
             openInstagramLogin(url)
         } catch {
             errorMessage = error.localizedDescription
         }
+    }
+
+    /// Customer connect opens Instagram's authorize page only. Agency publishing stays on Facebook Login.
+    func isCustomerInstagramLogin(_ url: URL) -> Bool {
+        guard url.scheme?.lowercased() == "https",
+              url.host?.lowercased() == "www.instagram.com",
+              url.path == "/oauth/authorize"
+        else { return false }
+        let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        if items.contains(where: { $0.name == "config_id" }) { return false }
+        if items.first(where: { $0.name == "enable_fb_login" })?.value != "false" { return false }
+        let scope = items.first(where: { $0.name == "scope" })?.value?.lowercased() ?? ""
+        if scope.contains("publish") { return false }
+        let raw = url.absoluteString.lowercased()
+        if raw.contains("facebook.com") || raw.contains("business.facebook.com") { return false }
+        return true
     }
 
     func completeCustomerInstagram(_ businessId: String, state: String) async {

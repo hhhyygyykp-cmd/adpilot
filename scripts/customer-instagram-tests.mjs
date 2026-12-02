@@ -4,6 +4,7 @@ import {
   CUSTOMER_INSTAGRAM_PERMISSIONS,
   HOSTED_CUSTOMER_CALLBACK,
   analyzeConnectedAccount,
+  assertCustomerInstagramLoginUrl,
   buildCustomerAuthorizationUrl,
   customerGraphReadPlan,
   customerGraphUrl,
@@ -67,10 +68,26 @@ test("customer Instagram Login never requests publishing permissions", () => {
       state: "state",
     }),
   );
+  assert.equal(
+    buildCustomerAuthorizationUrl({
+      clientId: "APP_ID",
+      redirectUri: HOSTED_CUSTOMER_CALLBACK,
+      state: "STATE",
+    }),
+    "https://www.instagram.com/oauth/authorize?client_id=APP_ID&redirect_uri=https%3A%2F%2Fadpilot.apps.grok.bot%2Fapi%2Finstagram%2Fcustomer%2Fcallback&response_type=code&scope=instagram_business_basic%2Cinstagram_business_manage_insights&state=STATE&enable_fb_login=false&force_reauth=true",
+  );
   assert.equal(url.hostname, "www.instagram.com");
   assert.equal(url.pathname, "/oauth/authorize");
   assert.equal(url.searchParams.get("config_id"), null);
   assert.equal(url.searchParams.get("enable_fb_login"), "false");
+  assert.throws(
+    () => assertCustomerInstagramLoginUrl("https://www.facebook.com/v22.0/dialog/oauth?config_id=agency"),
+    /instagram\.com/,
+  );
+  assert.throws(
+    () => assertCustomerInstagramLoginUrl("https://business.facebook.com/business/loginpage/"),
+    /instagram\.com/,
+  );
   assert.equal(url.searchParams.get("force_reauth"), "true");
   assert.equal(
     url.searchParams.get("scope"),
@@ -234,7 +251,10 @@ test("customer Instagram routes stay owned and cannot publish", async () => {
   });
   if (connect.status === 200) {
     const login = new URL(connect.data.url);
+    assert.equal(login.protocol, "https:");
     assert.equal(login.hostname, "www.instagram.com");
+    assert.equal(login.pathname, "/oauth/authorize");
+    assert.equal(String(connect.data.url).toLowerCase().includes("facebook.com"), false);
     assert.equal(login.searchParams.get("enable_fb_login"), "false");
     assert.equal(login.searchParams.has("config_id"), false);
     assert.equal(String(login.searchParams.get("scope")).includes("publish"), false);
