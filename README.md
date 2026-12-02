@@ -6,9 +6,13 @@ Phase 1–2 in this tree: accounts, business profiles, conversational briefs. No
 
 ## iPhone app (Xcode)
 
-Open `ios/AdPilot.xcodeproj` in Xcode and press Run. The app talks to the live AdPilot server. Sign in as an administrator to use the Queue tab for Instagram linking and authorization. Customers never connect Instagram. Nothing is posted until Publish is confirmed.
+Open `ios/AdPilot.xcodeproj` in Xcode and press Run. The app talks to the live AdPilot server.
 
-Agency Instagram uses Meta Unified Login (Facebook Login for Business with a configuration id). The OAuth callback is exactly `https://adpilot.apps.grok.bot/api/admin/instagram/callback`. Start Connect while signed in on the hosted app.
+Customers connect their own Instagram with Instagram Login (`www.instagram.com`). That connection reads the account and its posts for analysis. It does not use Facebook Login, does not request publishing permission, and cannot publish. The customer OAuth redirect is the existing `https://adpilot.apps.grok.bot/api/instagram/customer/callback`, and the app returns to `adpilot://instagram-customer`.
+
+Sign in as an administrator and use the Queue tab to connect the one publishing account @adpilot.ae. That connection stays on Facebook Login for Business. Nothing is posted until the customer approves the ad and an administrator authorizes it.
+
+Agency Instagram uses Meta Unified Login (Facebook Login for Business with a configuration id). The OAuth callback is exactly `https://adpilot.apps.grok.bot/api/admin/instagram/callback`, and the app returns to `adpilot://instagram`. Do not reuse `META_CONFIGURATION_ID` for customers.
 
 Optional Instagram secrets (add in Cursor secrets, never paste values into chat):
 

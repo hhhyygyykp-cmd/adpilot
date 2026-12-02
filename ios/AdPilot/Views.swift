@@ -902,19 +902,19 @@ struct BusinessChat: View {
     @ViewBuilder
     private var customerInstagramSection: some View {
         VStack(alignment: .leading, spacing: AppSpacing.sm) {
-            Text(Copy.text("Connect Your Instagram", "اربط إنستغرام", language: model.language))
+            Text(Copy.text("Your Instagram", "إنستغرامك", language: model.language))
                 .font(AppFont.section)
                 .foregroundStyle(AppColor.foreground)
             Text(Copy.text(
-                "Connect your Instagram account so AdPilot can understand your business, analyze your content, and create advertisements tailored to your brand.",
-                "اربط حساب إنستغرام حتى يفهم أدبايلوت عملك ويحلل محتواك وينشئ إعلانات تناسب علامتك.",
+                "Sign in with Instagram so AdPilot can read this account and its posts, then analyze them. This is not Facebook login, and it is for analysis only.",
+                "سجّل الدخول بإنستغرام ليقرأ أدبايلوت هذا الحساب ومنشوراته ثم يحلّلها. هذا ليس تسجيل فيسبوك، وهو للتحليل فقط.",
                 language: model.language
             ))
             .font(AppFont.caption)
             .foregroundStyle(AppColor.mutedForeground)
             Text(Copy.text(
-                "AdPilot never posts from your Instagram. Only the agency account publishes ads.",
-                "أدبايلوت لا ينشر من إنستغرام الخاص بك. حساب الوكالة فقط ينشر الإعلانات.",
+                "AdPilot never posts from your Instagram. Only an administrator connects the publishing account from the Queue tab.",
+                "أدبايلوت لا ينشر من إنستغرام الخاص بك. المسؤول وحده يربط حساب النشر من تبويب قائمة الانتظار.",
                 language: model.language
             ))
             .font(AppFont.caption)
@@ -1921,16 +1921,23 @@ struct AgencyQueueView: View {
             )
             .font(AppFont.secondary)
             .foregroundStyle(connected && exact ? AppColor.primary : AppColor.destructive)
+            Text(Copy.text(
+                "Only an administrator connects the publishing account @adpilot.ae here, with Facebook Login for Business. Customers connect their own Instagram for analysis and cannot publish through this account.",
+                "المسؤول وحده يربط حساب النشر @adpilot.ae من هنا عبر Facebook Login for Business. يربط العميل إنستغرام الخاص به للتحليل ولا يستطيع النشر عبر هذا الحساب.",
+                language: model.language
+            ))
+            .font(AppFont.caption)
+            .foregroundStyle(AppColor.mutedForeground)
             Text(
                 canPublish
                     ? Copy.text(
-                        "Content publishing permission is granted. Connect, disconnect, and authorize stay in this app. No Instagram post is created here.",
-                        "صلاحية نشر المحتوى ممنوحة. الربط والفصل والتفويض تبقى في هذا التطبيق. لا يُنشأ منشور إنستغرام من هنا.",
+                        "Content publishing permission is granted. Connect, disconnect, and authorize stay on this Queue screen. No Instagram post is created here.",
+                        "صلاحية نشر المحتوى ممنوحة. الربط والفصل والتفويض تبقى في شاشة القائمة. لا يُنشأ منشور إنستغرام من هنا.",
                         language: model.language
                     )
                     : Copy.text(
-                        "Content publishing permission is missing. Tap Connect Instagram in this app.",
-                        "صلاحية نشر المحتوى غير موجودة. اضغط ربط إنستغرام في هذا التطبيق.",
+                        "Content publishing permission is missing. Connect the publishing account @adpilot.ae on this Queue screen.",
+                        "صلاحية نشر المحتوى غير موجودة. اربط حساب النشر @adpilot.ae من شاشة القائمة هذه.",
                         language: model.language
                     )
             )
@@ -1956,7 +1963,7 @@ struct AgencyQueueView: View {
     private var linkingButtons: some View {
         VStack(spacing: AppSpacing.sm) {
             AppButton(
-                Copy.text("Connect Instagram", "ربط إنستغرام", language: model.language),
+                Copy.text("Connect publishing account", "ربط حساب النشر", language: model.language),
                 isEnabled: !model.busy
             ) {
                 Task {
