@@ -4,7 +4,8 @@ import {
   CUSTOMER_INSTAGRAM_PERMISSIONS,
   HOSTED_CUSTOMER_CALLBACK,
   analyzeConnectedAccount,
-  assertCustomerInstagramLoginUrl,
+  assertCustomerAnalysisLoginUrl,
+  assertSeparateCustomerConfig,
   buildCustomerAuthorizationUrl,
   customerGraphReadPlan,
   customerGraphUrl,
@@ -56,61 +57,53 @@ async function register(email, password, name) {
   throw new Error(`auth ${email} failed`);
 }
 
-test("customer Instagram Login never requests publishing permissions", () => {
+test("customer analysis login uses a second configuration and cannot publish", () => {
   assert.deepEqual([...CUSTOMER_INSTAGRAM_PERMISSIONS], [
-    "instagram_business_basic",
-    "instagram_business_manage_insights",
+    "instagram_basic",
+    "instagram_manage_insights",
   ]);
+  assert.throws(
+    () => assertSeparateCustomerConfig("agency-config", "agency-config"),
+    /META_CONFIGURATION_ID/,
+  );
   const url = new URL(
     buildCustomerAuthorizationUrl({
       clientId: "app",
+      configId: "customer-config",
+      agencyConfigId: "agency-config",
       redirectUri: HOSTED_CUSTOMER_CALLBACK,
       state: "state",
     }),
   );
-  assert.equal(
-    buildCustomerAuthorizationUrl({
-      clientId: "APP_ID",
-      redirectUri: HOSTED_CUSTOMER_CALLBACK,
-      state: "STATE",
-    }),
-    "https://www.instagram.com/oauth/authorize?client_id=APP_ID&redirect_uri=https%3A%2F%2Fadpilot.apps.grok.bot%2Fapi%2Finstagram%2Fcustomer%2Fcallback&response_type=code&scope=instagram_business_basic%2Cinstagram_business_manage_insights&state=STATE&enable_fb_login=false&force_reauth=true",
-  );
-  assert.equal(url.hostname, "www.instagram.com");
-  assert.equal(url.pathname, "/oauth/authorize");
-  assert.equal(url.searchParams.get("config_id"), null);
-  assert.equal(url.searchParams.get("enable_fb_login"), "false");
-  assert.throws(
-    () => assertCustomerInstagramLoginUrl("https://www.facebook.com/v22.0/dialog/oauth?config_id=agency"),
-    /instagram\.com/,
-  );
-  assert.throws(
-    () => assertCustomerInstagramLoginUrl("https://business.facebook.com/business/loginpage/"),
-    /instagram\.com/,
-  );
-  assert.equal(url.searchParams.get("force_reauth"), "true");
-  assert.equal(
-    url.searchParams.get("scope"),
-    "instagram_business_basic,instagram_business_manage_insights",
-  );
+  assert.equal(url.origin + url.pathname, "https://www.facebook.com/v22.0/dialog/oauth");
+  assert.equal(url.searchParams.get("config_id"), "customer-config");
+  assert.equal(url.searchParams.has("scope"), false);
   assert.equal(url.searchParams.get("redirect_uri"), HOSTED_CUSTOMER_CALLBACK);
-  assert.equal(url.toString().includes("facebook.com"), false);
+  assert.equal(url.toString().includes("instagram.com/oauth"), false);
   assert.equal(url.toString().includes("publish"), false);
-  assert.equal(url.toString().includes("META_CONFIGURATION_ID"), false);
-  assert.equal(customerPermissionsSafe(["instagram_business_basic", "instagram_business_manage_insights"]), true);
-  assert.equal(customerPermissionsSafe(["instagram_content_publish"]), false);
-  assert.equal(customerPermissionsSafe(["instagram_business_content_publish"]), false);
+  assert.equal(url.toString().includes("manage_messages"), false);
   assert.throws(
-    () => permissionsToStore(["instagram_business_basic", "instagram_business_content_publish"]),
-    /publishing permission/,
+    () => assertCustomerAnalysisLoginUrl("https://www.instagram.com/oauth/authorize?client_id=app"),
+    /Facebook Login/,
   );
-  assert.deepEqual(permissionsToStore(["instagram_business_basic"]), ["instagram_business_basic"]);
+  assert.equal(customerPermissionsSafe(["instagram_basic", "instagram_manage_insights"]), true);
+  assert.equal(customerPermissionsSafe(["instagram_content_publish"]), false);
+  assert.equal(customerPermissionsSafe(["instagram_manage_messages"]), false);
+  assert.throws(
+    () => permissionsToStore(["instagram_basic", "instagram_content_publish"]),
+    /publishing or messaging/,
+  );
+  assert.throws(
+    () => permissionsToStore(["instagram_basic", "instagram_manage_messages"]),
+    /publishing or messaging/,
+  );
+  assert.deepEqual(permissionsToStore(["instagram_basic"]), ["instagram_basic"]);
   assert.equal(HOSTED_CUSTOMER_CALLBACK.includes("/api/admin/instagram"), false);
   const app = new URL(customerInstagramAppReturnUrl({ status: "pending", businessId: "b", state: "s" }));
   assert.equal(app.protocol, "adpilot:");
   assert.equal(app.host, "instagram-customer");
-  assert.equal(customerGraphUrl("/me"), "https://graph.instagram.com/v22.0/me");
-  assert.throws(() => customerGraphUrl("https://graph.facebook.com/v22.0/me"), /graph\.instagram\.com/);
+  assert.equal(customerGraphUrl("/17841400000000001"), "https://graph.facebook.com/v22.0/17841400000000001");
+  assert.throws(() => customerGraphUrl("https://graph.instagram.com/v22.0/me"), /graph\.facebook\.com/);
   assert.throws(() => customerGraphUrl("/1784/media_publish"), /cannot publish/);
 });
 
@@ -121,9 +114,9 @@ test("analysis still runs from the connected account and cannot publish", () => 
   for (const step of plan) {
     assert.equal(step.method, "GET");
     const parsed = new URL(step.url);
-    assert.equal(parsed.hostname, "graph.instagram.com");
+    assert.equal(parsed.hostname, "graph.facebook.com");
     assert.equal(isCustomerPublishRequest(step.url), false);
-    assert.equal(parsed.hostname === "graph.facebook.com", false);
+    assert.equal(parsed.hostname === "graph.instagram.com", false);
   }
   assert.equal(plan.some((step) => step.url.endsWith(`/${igUserId}/media`)), true);
 
@@ -166,7 +159,7 @@ test("analysis still runs from the connected account and cannot publish", () => 
         user_id: igUserId,
         permissions: "instagram_business_basic,instagram_business_content_publish",
       }),
-    /publishing permission/,
+    /publishing or messaging/,
   );
   const safe = parseInstagramLoginToken({
     data: [
@@ -206,13 +199,18 @@ test("agency publishing login is unchanged", () => {
   const customer = new URL(
     buildCustomerAuthorizationUrl({
       clientId: "app",
+      configId: "customer-config",
+      agencyConfigId: "agency-config",
       redirectUri: HOSTED_CUSTOMER_CALLBACK,
       state: "state",
     }),
   );
-  assert.equal(customer.searchParams.get("config_id"), null);
+  assert.equal(customer.searchParams.get("config_id"), "customer-config");
+  assert.notEqual(customer.searchParams.get("config_id"), agency.searchParams.get("config_id"));
   assert.notEqual(customer.searchParams.get("redirect_uri"), agency.searchParams.get("redirect_uri"));
-  assert.equal(customer.hostname, "www.instagram.com");
+  assert.equal(customer.hostname, "www.facebook.com");
+  const backCustomer = new URL(customerInstagramAppReturnUrl({ status: "pending", businessId: "b", state: "s" }));
+  assert.equal(backCustomer.host, "instagram-customer");
 });
 
 test("customer Instagram routes stay owned and cannot publish", async () => {
@@ -239,7 +237,7 @@ test("customer Instagram routes stay owned and cannot publish", async () => {
   });
   assert.equal(mine.status, 200);
   assert.equal(mine.data.instagram.canPublish, false);
-  assert.equal(mine.data.instagram.login, "instagram");
+  assert.equal(mine.data.instagram.login, "unified");
   assert.deepEqual(jsonContainsTokenLeak(mine.data), []);
   assert.equal(JSON.stringify(mine.data).includes("token_ciphertext"), false);
   assert.equal(JSON.stringify(mine.data.instagram.permissions).includes("publish"), false);
@@ -252,17 +250,17 @@ test("customer Instagram routes stay owned and cannot publish", async () => {
   if (connect.status === 200) {
     const login = new URL(connect.data.url);
     assert.equal(login.protocol, "https:");
-    assert.equal(login.hostname, "www.instagram.com");
-    assert.equal(login.pathname, "/oauth/authorize");
-    assert.equal(String(connect.data.url).toLowerCase().includes("facebook.com"), false);
-    assert.equal(login.searchParams.get("enable_fb_login"), "false");
-    assert.equal(login.searchParams.has("config_id"), false);
-    assert.equal(String(login.searchParams.get("scope")).includes("publish"), false);
+    assert.equal(login.hostname, "www.facebook.com");
+    assert.equal(login.pathname, "/v22.0/dialog/oauth");
+    assert.equal(login.searchParams.has("config_id"), true);
+    assert.equal(login.searchParams.has("scope"), false);
+    assert.equal(String(login.searchParams.get("scope") || "").includes("publish"), false);
     assert.equal(login.searchParams.get("redirect_uri"), HOSTED_CUSTOMER_CALLBACK);
+    assert.equal(login.searchParams.get("redirect_uri").includes("/api/admin/instagram"), false);
   } else {
     assert.equal(connect.status, 409);
     assert.match(connect.data.error || "", /instagram\/customer\/callback/i);
-    assert.equal(String(connect.data.error || "").includes("META_CUSTOMER_CONFIGURATION_ID"), false);
+    assert.match(connect.data.error || "", /META_CUSTOMER_CONFIGURATION_ID/);
   }
 
   const publish = await api("POST", "/api/admin/instagram/publications/not-a-real-id", {

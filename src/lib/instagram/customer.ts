@@ -9,19 +9,22 @@ import type { Business } from "../types";
 import {
   metaAppId,
   metaAppSecret,
+  metaConfigurationId,
+  metaCustomerConfigurationId,
   customerInstagramLoginConfigured,
   missingCustomerMetaSecrets,
 } from "./config";
 import {
   HOSTED_CUSTOMER_CALLBACK,
   analyzeConnectedAccount,
-  assertCustomerInstagramLoginUrl,
+  assertCustomerAnalysisLoginUrl,
   buildCustomerAuthorizationUrl,
   customerInstagramRedirectUri,
   customerPermissionsSafe,
   parseInstagramLoginMedia,
   permissionsToStore,
 } from "./customer-oauth";
+import { listAvailableInstagramAccounts } from "./meta";
 import {
   customerGraphPublicError,
   customerInstagramGet,
@@ -52,7 +55,7 @@ export type CustomerInstagramPublic = {
   connectedAt: string | null;
   lastSyncedAt: string | null;
   canPublish: false;
-  login: "instagram";
+  login: "unified";
   accessNote: string;
   appReviewNote: string;
 };
@@ -147,7 +150,7 @@ function mapPublic(row: AccountRow | null): CustomerInstagramPublic {
       connectedAt: null,
       lastSyncedAt: null,
       canPublish: false,
-      login: "instagram",
+      login: "unified",
       accessNote: ACCESS_NOTE,
       appReviewNote: APP_REVIEW_NOTE,
     };
@@ -166,14 +169,14 @@ function mapPublic(row: AccountRow | null): CustomerInstagramPublic {
     connectedAt: row?.connected_at ? new Date(row.connected_at).toISOString() : null,
     lastSyncedAt: row?.last_synced_at ? new Date(row.last_synced_at).toISOString() : null,
     canPublish: false,
-    login: "instagram",
+    login: "unified",
     accessNote: ACCESS_NOTE,
     appReviewNote: APP_REVIEW_NOTE,
   };
 }
 
 function missingCustomerConfigMessage(): string {
-  return `Customer Instagram uses Instagram Login on the same Meta app. It does not use Facebook Login or a configuration id. Add this OAuth redirect URI under Instagram > API setup with Instagram login > Business login settings: ${HOSTED_CUSTOMER_CALLBACK}. Do not reuse META_CONFIGURATION_ID. Missing: ${missingCustomerMetaSecrets().join(", ")}.`;
+  return `This Meta app uses Facebook Login for Business. Create a second configuration for customers with only instagram_basic and instagram_manage_insights. Do not add instagram_content_publish or instagram_manage_messages, and do not reuse the agency configuration. Valid OAuth Redirect URI: ${HOSTED_CUSTOMER_CALLBACK}. Save the new configuration id as META_CUSTOMER_CONFIGURATION_ID. Do not paste it in chat. Missing: ${missingCustomerMetaSecrets().join(", ")}.`;
 }
 
 async function loadAccount(customerId: string, businessId: string): Promise<AccountRow | null> {
@@ -242,9 +245,11 @@ export async function startCustomerInstagramOAuth(input: {
     [newId(), state, input.customerId, input.businessId, new Date(Date.now() + 10 * 60 * 1000).toISOString()],
   );
   return {
-    url: assertCustomerInstagramLoginUrl(
+    url: assertCustomerAnalysisLoginUrl(
       buildCustomerAuthorizationUrl({
         clientId: metaAppId(),
+        configId: metaCustomerConfigurationId(),
+        agencyConfigId: metaConfigurationId(),
         redirectUri: customerInstagramRedirectUri(),
         state,
       }),
@@ -428,7 +433,16 @@ type Profile = {
 };
 
 async function fetchCustomerProfile(token: string, knownIgUserId?: string | null): Promise<Profile> {
-  const profile = await fetchCustomerGraphProfile(token, knownIgUserId);
+  let igUserId = (knownIgUserId ?? "").trim();
+  if (!igUserId) {
+    const accounts = await listAvailableInstagramAccounts(token);
+    const selected = accounts[0];
+    if (!selected?.id) {
+      throw new Error("Instagram did not return a professional account. Connect a Business or Creator account.");
+    }
+    igUserId = selected.id;
+  }
+  const profile = await fetchCustomerGraphProfile(token, igUserId);
   if (!profile.username) {
     throw new Error("Instagram did not return a username. Connect a professional account.");
   }

@@ -137,7 +137,7 @@ export const en = {
     instagram: {
       title: "Connect Your Instagram",
       description:
-        "Sign in with Instagram so AdPilot can read this account and its posts, then analyze them. This is not Facebook login, and it is for analysis only.",
+        "Connect Instagram so AdPilot can read this account and its posts, then analyze them. This uses a separate Meta business login and cannot publish.",
       connect: "Connect Instagram",
       analyze: "Analyze my business",
       insights: "What AdPilot learned",
