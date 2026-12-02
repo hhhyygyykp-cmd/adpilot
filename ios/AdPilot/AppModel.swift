@@ -555,8 +555,8 @@ final class AppModel: ObservableObject {
             busy = true
             defer { busy = false }
             let payload: ConnectPayload = try await api.send("POST", "/api/businesses/\(businessId)/instagram/connect", body: [:])
-            guard let url = URL(string: payload.url), isCustomerInstagramLogin(url) else {
-                errorMessage = "Instagram sign-in has to open instagram.com. This connection does not use Facebook."
+            guard let url = URL(string: payload.url), isCustomerAnalysisLogin(url) else {
+                errorMessage = "This connection has to open Meta’s business login for analysis. It is not the publishing account."
                 return
             }
             openInstagramLogin(url)
@@ -565,19 +565,17 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// Customer connect opens Instagram's authorize page only. Agency publishing stays on Facebook Login.
-    func isCustomerInstagramLogin(_ url: URL) -> Bool {
+    /// Customer connect opens the analysis configuration. Agency publishing uses a different configuration.
+    func isCustomerAnalysisLogin(_ url: URL) -> Bool {
         guard url.scheme?.lowercased() == "https",
-              url.host?.lowercased() == "www.instagram.com",
-              url.path == "/oauth/authorize"
+              url.host?.lowercased() == "www.facebook.com",
+              url.path == "/v22.0/dialog/oauth"
         else { return false }
         let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
-        if items.contains(where: { $0.name == "config_id" }) { return false }
-        if items.first(where: { $0.name == "enable_fb_login" })?.value != "false" { return false }
-        let scope = items.first(where: { $0.name == "scope" })?.value?.lowercased() ?? ""
-        if scope.contains("publish") { return false }
+        guard items.contains(where: { $0.name == "config_id" && ($0.value?.isEmpty == false) }) else { return false }
+        if items.contains(where: { $0.name == "scope" }) { return false }
         let raw = url.absoluteString.lowercased()
-        if raw.contains("facebook.com") || raw.contains("business.facebook.com") { return false }
+        if raw.contains("instagram.com/oauth") || raw.contains("/api/admin/instagram") { return false }
         return true
     }
 

@@ -8,7 +8,7 @@ Phase 1–2 in this tree: accounts, business profiles, conversational briefs. No
 
 Open `ios/AdPilot.xcodeproj` in Xcode and press Run. The app talks to the live AdPilot server.
 
-Customers connect their own Instagram with Instagram Login (`www.instagram.com`). That connection reads the account and its posts for analysis. It does not use Facebook Login, does not request publishing permission, and cannot publish. The customer OAuth redirect is the existing `https://adpilot.apps.grok.bot/api/instagram/customer/callback`, and the app returns to `adpilot://instagram-customer`.
+Customers connect their own Instagram for analysis with a second Facebook Login for Business configuration (`META_CUSTOMER_CONFIGURATION_ID`). Required permissions are `instagram_basic` and `instagram_manage_insights`. Meta may lock `instagram_manage_messages` on; AdPilot keeps that connection and does not call messaging or submit it for App Review. Do not add `instagram_content_publish`, and do not reuse the agency configuration. The customer OAuth redirect is `https://adpilot.apps.grok.bot/api/instagram/customer/callback`, and the app returns to `adpilot://instagram-customer`.
 
 Sign in as an administrator and use the Queue tab to connect the one publishing account @adpilot.ae. That connection stays on Facebook Login for Business. Nothing is posted until the customer approves the ad and an administrator authorizes it.
 
@@ -18,7 +18,8 @@ Optional Instagram secrets (add in Cursor secrets, never paste values into chat)
 
 - `META_APP_ID` — Meta app ID
 - `META_APP_SECRET` — Meta app secret
-- `META_CONFIGURATION_ID` — Unified Login configuration id (`config_id`)
+- `META_CONFIGURATION_ID` — agency publishing configuration id only
+- `META_CUSTOMER_CONFIGURATION_ID` — second configuration id for customer analysis only (`instagram_basic` and `instagram_manage_insights`)
 - `META_PUBLIC_ORIGIN` — must be `https://adpilot.apps.grok.bot` (OAuth redirect origin and the public HTTPS origin Instagram uses to fetch creatives)
 
 ## Run locally

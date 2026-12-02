@@ -1,25 +1,27 @@
 const HOSTED_ORIGIN = "https://adpilot.apps.grok.bot";
-
-/** Instagram API with Instagram Login. Customers never use the Facebook dialog. */
-export const INSTAGRAM_OAUTH_AUTHORIZE = "https://www.instagram.com/oauth/authorize";
-export const INSTAGRAM_TOKEN_URL = "https://api.instagram.com/oauth/access_token";
-export const INSTAGRAM_GRAPH_HOST = "https://graph.instagram.com";
-/** Keep aligned with FACEBOOK_GRAPH_VERSION in oauth.ts. */
-export const INSTAGRAM_GRAPH_VERSION = "v22.0";
-export const INSTAGRAM_LONG_LIVED_URL = `${INSTAGRAM_GRAPH_HOST}/access_token`;
-export const INSTAGRAM_REFRESH_URL = `${INSTAGRAM_GRAPH_HOST}/refresh_access_token`;
+const FACEBOOK_GRAPH_HOST = "https://graph.facebook.com";
+const FACEBOOK_GRAPH_VERSION = "v22.0";
+const FACEBOOK_OAUTH_DIALOG = `https://www.facebook.com/${FACEBOOK_GRAPH_VERSION}/dialog/oauth`;
 
 export const CUSTOMER_CALLBACK_PATH = "/api/instagram/customer/callback";
 export const HOSTED_CUSTOMER_CALLBACK = `${HOSTED_ORIGIN}${CUSTOMER_CALLBACK_PATH}`;
 export const APP_CUSTOMER_HOST = "instagram-customer";
+export const META_CUSTOMER_CONFIGURATION_ID_NAME = "META_CUSTOMER_CONFIGURATION_ID";
 
 /**
- * Read scopes for Instagram Login. instagram_business_basic reads the professional
- * account and its media. Insights stay optional for analysis. Publishing is absent.
+ * Analysis permissions for a second Facebook Login for Business configuration.
+ * Unified Login grants the configuration’s permissions. Do not send a scope list.
+ * Publishing stays off. Meta may lock instagram_manage_messages on; that grant is stored and never used.
  */
 export const CUSTOMER_INSTAGRAM_PERMISSIONS = [
-  "instagram_business_basic",
-  "instagram_business_manage_insights",
+  "instagram_basic",
+  "instagram_manage_insights",
+] as const;
+
+/** Present when Meta locks messaging on. Accepted, never called. */
+export const CUSTOMER_LOCKED_PERMISSIONS = [
+  "instagram_manage_messages",
+  "instagram_business_manage_messages",
 ] as const;
 
 export const CUSTOMER_FORBIDDEN_PERMISSIONS = [
@@ -48,40 +50,51 @@ export function customerInstagramRedirectUri(): string {
   return HOSTED_CUSTOMER_CALLBACK;
 }
 
-export function buildCustomerAuthorizationUrl(input: {
-  clientId: string;
-  redirectUri: string;
-  state: string;
-}): string {
-  const url = new URL(INSTAGRAM_OAUTH_AUTHORIZE);
-  url.searchParams.set("client_id", input.clientId);
-  url.searchParams.set("redirect_uri", input.redirectUri);
-  url.searchParams.set("response_type", "code");
-  url.searchParams.set("scope", CUSTOMER_INSTAGRAM_PERMISSIONS.join(","));
-  url.searchParams.set("state", input.state);
-  // Hide the Facebook login option. Customers sign in with Instagram.
-  url.searchParams.set("enable_fb_login", "false");
-  url.searchParams.set("force_reauth", "true");
-  return assertCustomerInstagramLoginUrl(url.toString());
+export function assertSeparateCustomerConfig(customerConfigId: string, agencyConfigId: string): string {
+  const customer = customerConfigId.trim();
+  const agency = agencyConfigId.trim();
+  if (!customer) {
+    throw new Error("META_CUSTOMER_CONFIGURATION_ID is required for customer analysis login.");
+  }
+  if (agency && customer === agency) {
+    throw new Error("Do not reuse META_CONFIGURATION_ID for customers.");
+  }
+  return customer;
 }
 
-/** The URL the iPhone opens. It must be Instagram's own login page. */
-export function assertCustomerInstagramLoginUrl(value: string): string {
+export function buildCustomerAuthorizationUrl(input: {
+  clientId: string;
+  configId: string;
+  redirectUri: string;
+  state: string;
+  agencyConfigId?: string;
+}): string {
+  const url = new URL(FACEBOOK_OAUTH_DIALOG);
+  url.searchParams.set("client_id", input.clientId);
+  url.searchParams.set("config_id", assertSeparateCustomerConfig(input.configId, input.agencyConfigId ?? ""));
+  url.searchParams.set("redirect_uri", input.redirectUri);
+  url.searchParams.set("response_type", "code");
+  url.searchParams.set("override_default_response_type", "true");
+  url.searchParams.set("state", input.state);
+  return assertCustomerAnalysisLoginUrl(url.toString());
+}
+
+/** The URL the iPhone opens. Unified Login, analysis configuration only. */
+export function assertCustomerAnalysisLoginUrl(value: string): string {
   const url = new URL(value);
   const host = url.hostname.toLowerCase();
-  const serialized = url.toString().toLowerCase();
-  if (url.protocol !== "https:" || host !== "www.instagram.com" || url.pathname !== "/oauth/authorize") {
-    throw new Error("Customer Instagram login must open https://www.instagram.com/oauth/authorize.");
+  if (url.protocol !== "https:" || host !== "www.facebook.com" || url.pathname !== `/${FACEBOOK_GRAPH_VERSION}/dialog/oauth`) {
+    throw new Error("Customer analysis login must open Facebook Login for Business.");
   }
-  if (url.searchParams.has("config_id") || url.searchParams.get("enable_fb_login") !== "false") {
-    throw new Error("Customer Instagram login cannot use Facebook Login.");
+  if (!url.searchParams.get("config_id")?.trim() || url.searchParams.has("scope")) {
+    throw new Error("Customer analysis login requires its own configuration and must not send scopes.");
   }
-  if (serialized.includes("facebook.com") || serialized.includes("business.facebook.com")) {
-    throw new Error("Customer Instagram login cannot open Facebook.");
+  const scope = (url.searchParams.get("scope") ?? "").toLowerCase();
+  if (scope.includes("publish")) {
+    throw new Error("Customer analysis login cannot request publishing permission.");
   }
-  const scope = url.searchParams.get("scope") ?? "";
-  if (scope.toLowerCase().includes("publish")) {
-    throw new Error("Customer Instagram login cannot request publishing permission.");
+  if (url.searchParams.get("redirect_uri")?.includes("/api/admin/instagram")) {
+    throw new Error("Customer analysis login cannot use the agency callback.");
   }
   return url.toString();
 }
@@ -112,7 +125,7 @@ export function permissionsToStore(granted: string[]): string[] {
   if (!customerPermissionsSafe(list)) {
     throw new Error("Instagram returned a publishing permission. AdPilot did not save this connection.");
   }
-  const allowed = new Set<string>(CUSTOMER_INSTAGRAM_PERMISSIONS);
+  const allowed = new Set<string>([...CUSTOMER_INSTAGRAM_PERMISSIONS, ...CUSTOMER_LOCKED_PERMISSIONS]);
   const kept = list.filter((item) => allowed.has(item));
   return kept.length ? kept : [...CUSTOMER_INSTAGRAM_PERMISSIONS];
 }
@@ -121,14 +134,18 @@ export function isCustomerPublishRequest(url: string): boolean {
   return PUBLISH_PATH.test(url);
 }
 
+export function isCustomerMessageRequest(path: string): boolean {
+  return /\/conversations|\/messages/i.test(path);
+}
+
 export function customerGraphUrl(path: string): string {
   if (isCustomerPublishRequest(path)) {
     throw new Error("Customer Instagram cannot publish.");
   }
   if (path.startsWith("http://") || path.startsWith("https://")) {
     const url = new URL(path);
-    if (url.hostname !== "graph.instagram.com" || isCustomerPublishRequest(url.toString())) {
-      throw new Error("Customer Instagram reads graph.instagram.com only.");
+    if (url.hostname !== "graph.facebook.com" || isCustomerPublishRequest(url.toString())) {
+      throw new Error("Customer analysis reads graph.facebook.com only.");
     }
     return url.toString();
   }
@@ -136,13 +153,13 @@ export function customerGraphUrl(path: string): string {
   if (isCustomerPublishRequest(trimmed)) {
     throw new Error("Customer Instagram cannot publish.");
   }
-  return `${INSTAGRAM_GRAPH_HOST}/${INSTAGRAM_GRAPH_VERSION}${trimmed}`;
+  return `${FACEBOOK_GRAPH_HOST}/${FACEBOOK_GRAPH_VERSION}${trimmed}`;
 }
 
 export function customerGraphReadPlan(igUserId: string): Array<{ method: "GET"; url: string }> {
   const id = igUserId.trim();
   return [
-    { method: "GET", url: customerGraphUrl("/me") },
+    { method: "GET", url: customerGraphUrl(`/${id}`) },
     { method: "GET", url: customerGraphUrl(`/${id}/media`) },
     { method: "GET", url: customerGraphUrl("/{media-id}/insights") },
   ];
