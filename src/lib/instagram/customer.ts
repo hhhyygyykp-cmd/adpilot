@@ -21,6 +21,7 @@ import {
   buildCustomerAuthorizationUrl,
   customerInstagramRedirectUri,
   customerPermissionsSafe,
+  isAgencyInstagramUsername,
   parseInstagramLoginMedia,
   permissionsToStore,
 } from "./customer-oauth";
@@ -364,6 +365,11 @@ async function storeCustomerConnection(input: {
   const username = profile.username || "";
   if (!username) {
     throw new Error("Instagram did not return a username. Connect a professional account.");
+  }
+  if (isAgencyInstagramUsername(username)) {
+    throw new Error(
+      "This is the agency account @adpilot.ae. Customer connect needs your own Instagram. Sign in with a different Facebook account.",
+    );
   }
   const ciphertext = encryptSecret(input.token, metaAppSecret());
   const expiresAt =

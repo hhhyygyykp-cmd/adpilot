@@ -476,7 +476,7 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func openInstagramLogin(_ url: URL) {
+    func openInstagramLogin(_ url: URL, ephemeral: Bool = false) {
         let session = ASWebAuthenticationSession(url: url, callbackURLScheme: "adpilot") { [weak self] callback, error in
             Task { @MainActor in
                 guard let self else { return }
@@ -494,7 +494,7 @@ final class AppModel: ObservableObject {
             }
         }
         session.presentationContextProvider = instagramLoginPresenter
-        session.prefersEphemeralWebBrowserSession = false
+        session.prefersEphemeralWebBrowserSession = ephemeral
         instagramLoginSession = session
         if !session.start() {
             instagramLoginSession = nil
@@ -559,7 +559,7 @@ final class AppModel: ObservableObject {
                 errorMessage = "This connection has to open Meta’s business login for analysis. It is not the publishing account."
                 return
             }
-            openInstagramLogin(url)
+            openInstagramLogin(url, ephemeral: true)
         } catch {
             errorMessage = error.localizedDescription
         }
