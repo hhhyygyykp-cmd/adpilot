@@ -5,6 +5,7 @@ import {
   HOSTED_CUSTOMER_CALLBACK,
   analyzeConnectedAccount,
   assertCustomerAnalysisLoginUrl,
+  isAgencyInstagramUsername,
   assertSeparateCustomerConfig,
   buildCustomerAuthorizationUrl,
   customerGraphReadPlan,
@@ -79,6 +80,10 @@ test("customer analysis login uses a second configuration and cannot publish", (
   assert.equal(url.origin + url.pathname, "https://www.facebook.com/v22.0/dialog/oauth");
   assert.equal(url.searchParams.get("config_id"), "customer-config");
   assert.equal(url.searchParams.has("scope"), false);
+  assert.equal(url.searchParams.get("auth_type"), "reauthenticate");
+  assert.equal(isAgencyInstagramUsername("@adpilot.ae"), true);
+  assert.equal(isAgencyInstagramUsername("AdPilot.ae"), true);
+  assert.equal(isAgencyInstagramUsername("other.shop"), false);
   assert.equal(url.searchParams.get("redirect_uri"), HOSTED_CUSTOMER_CALLBACK);
   assert.equal(url.toString().includes("instagram.com/oauth"), false);
   assert.equal(url.toString().includes("publish"), false);

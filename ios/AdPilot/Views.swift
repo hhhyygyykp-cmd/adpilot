@@ -906,8 +906,8 @@ struct BusinessChat: View {
                 .font(AppFont.section)
                 .foregroundStyle(AppColor.foreground)
             Text(Copy.text(
-                "Connect Instagram so AdPilot can read this account and its posts, then analyze them. This uses a separate Meta business login and cannot publish.",
-                "اربط إنستغرام ليقرأ أدبايلوت هذا الحساب ومنشوراته ثم يحلّلها. يستخدم تسجيل أعمال منفصل من ميتا ولا يستطيع النشر.",
+                "Connect your own Instagram for analysis. Facebook will ask you to sign in. Do not choose @adpilot.ae. That account is only for the agency.",
+                "اربط إنستغرامك للتحليل. سيطلب فيسبوك تسجيل الدخول. لا تختر @adpilot.ae. ذلك الحساب للوكالة فقط.",
                 language: model.language
             ))
             .font(AppFont.caption)

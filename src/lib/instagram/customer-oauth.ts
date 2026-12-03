@@ -76,7 +76,13 @@ export function buildCustomerAuthorizationUrl(input: {
   url.searchParams.set("response_type", "code");
   url.searchParams.set("override_default_response_type", "true");
   url.searchParams.set("state", input.state);
+  // Do not reuse the Facebook session already signed into the agency portfolio.
+  url.searchParams.set("auth_type", "reauthenticate");
   return assertCustomerAnalysisLoginUrl(url.toString());
+}
+
+export function isAgencyInstagramUsername(username: string): boolean {
+  return username.trim().replace(/^@/, "").toLowerCase() === "adpilot.ae";
 }
 
 /** The URL the iPhone opens. Unified Login, analysis configuration only. */
