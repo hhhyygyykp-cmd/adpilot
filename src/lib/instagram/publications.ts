@@ -51,6 +51,8 @@ export type QueueItem = CampaignPublication & {
   creativeMimeType: string;
 };
 
+// Caption-username taps are not an Instagram media insight. Do not request
+// profile_visits, link_clicks, or follows in their place.
 const INSIGHT_KEYS = ["views", "impressions", "reach", "likes", "comments", "shares", "saved", "saves"] as const;
 
 function pickInsights(raw: Record<string, number>, extras?: { likes?: number; comments?: number }): InstagramInsights | null {

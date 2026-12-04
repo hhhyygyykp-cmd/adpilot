@@ -2,12 +2,17 @@
  * Customer ad dashboard values.
  * Counts come only from insights stored for that customer's published agency post.
  * A missing count stays unavailable. Zero is kept only when Instagram measured zero.
- * Clicks are not an organic media insight this app requests, so they are never filled in.
+ * Clicks are taps on the customer's username in that ad's caption.
+ * Instagram media insights do not include that count. profile_visits, link_clicks,
+ * follows, and a generic clicks field are different measurements and are not used.
  */
 
 export type MeasuredMetric = { available: true; value: number } | { available: false };
 
 export type AdFormat = "photo" | "reel";
+
+/** Instagram's media insights list has no metric for taps on an @username in the caption. */
+export const CAPTION_USERNAME_TAPS_UNREPORTED = "instagram_does_not_report_caption_username_taps";
 
 export type CustomerAd = {
   id: string;
@@ -35,6 +40,8 @@ export type CustomerAd = {
     impressions: MeasuredMetric;
   };
   metricsNote: string | null;
+  /** Set when a published post has no caption-username tap count from Instagram. */
+  clicksNote: typeof CAPTION_USERNAME_TAPS_UNREPORTED | null;
 };
 
 export type DashboardSource = {
@@ -178,11 +185,17 @@ function savesMetric(insights: Record<string, unknown> | null): MeasuredMetric {
   return metric(insights, "saved");
 }
 
+function captionUsernameTaps(insights: Record<string, unknown> | null): MeasuredMetric {
+  if (!insights) return { available: false };
+  return measuredMetric(insights.captionUsernameTaps);
+}
+
 export function presentCustomerAd(row: DashboardSource, customerId: string): CustomerAd | null {
   if (!ownsDashboardSource(row, customerId)) return null;
   const status = row.publicationId && row.publishStatus ? row.publishStatus : row.campaignStatus;
   const published = status === "published";
   const insights = published ? row.insights : null;
+  const taps = captionUsernameTaps(insights);
   const personal = row.personalWorkspace === true;
   const businessName = personal ? null : (row.businessName ?? "").trim() || null;
   return {
@@ -202,7 +215,7 @@ export function presentCustomerAd(row: DashboardSource, customerId: string): Cus
     instagramPost: instagramPermalink(status, row.permalink),
     metrics: {
       views: metric(insights, "views"),
-      clicks: { available: false },
+      clicks: taps,
       reach: metric(insights, "reach"),
       saves: savesMetric(insights),
       shares: metric(insights, "shares"),
@@ -211,6 +224,7 @@ export function presentCustomerAd(row: DashboardSource, customerId: string): Cus
       impressions: metric(insights, "impressions"),
     },
     metricsNote: status === "published" ? publicMetricsNote(row.insightsUnavailable) : null,
+    clicksNote: published && !taps.available ? CAPTION_USERNAME_TAPS_UNREPORTED : null,
   };
 }
 

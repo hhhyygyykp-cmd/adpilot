@@ -43,6 +43,14 @@ struct AdsDashboardView: View {
                             ))
                             .font(AppFont.secondary)
                             .foregroundStyle(AppColor.mutedForeground)
+                            if model.customerAds.contains(where: { $0.clicksNote == "instagram_does_not_report_caption_username_taps" }) {
+                                Text(copy(
+                                    "Clicks are taps on your username in the caption. Instagram does not report that count, so clicks stay unavailable.",
+                                    "النقرات هي الضغط على اسم المستخدم في التعليق. إنستغرام لا يُبلغ عن هذا العدد، لذلك تبقى النقرات غير متاحة."
+                                ))
+                                .font(AppFont.secondary)
+                                .foregroundStyle(AppColor.mutedForeground)
+                            }
                             if model.adsRefreshSkipped {
                                 Text(copy(
                                     "Performance was not updated just now. The numbers shown are the last ones Instagram measured.",
@@ -104,7 +112,13 @@ struct AdsDashboardView: View {
             }
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], alignment: .leading, spacing: AppSpacing.sm) {
                 metricCell(copy("Views", "المشاهدات"), ad.metrics.views)
-                metricCell(copy("Clicks", "النقرات"), ad.metrics.clicks)
+                metricCell(
+                    copy("Clicks", "النقرات"),
+                    ad.metrics.clicks,
+                    detail: ad.clicksNote == "instagram_does_not_report_caption_username_taps"
+                        ? copy("Username in the caption", "اسم المستخدم في التعليق")
+                        : nil
+                )
                 metricCell(copy("Reach", "الوصول"), ad.metrics.reach)
                 metricCell(copy("Saves", "الحفظ"), ad.metrics.saves)
                 metricCell(copy("Shares", "المشاركات"), ad.metrics.shares)
@@ -165,11 +179,17 @@ struct AdsDashboardView: View {
         .accessibilityElement(children: .combine)
     }
 
-    private func metricCell(_ label: String, _ metric: MeasuredMetric) -> some View {
+    private func metricCell(_ label: String, _ metric: MeasuredMetric, detail: String? = nil) -> some View {
         VStack(alignment: .leading, spacing: AppSpacing.xxs) {
             Text(label)
                 .font(AppFont.caption)
                 .foregroundStyle(AppColor.mutedForeground)
+            if let detail {
+                Text(detail)
+                    .font(AppFont.caption)
+                    .foregroundStyle(AppColor.mutedForeground)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             Text(metricText(metric))
                 .font(AppFont.section)
                 .foregroundStyle(metric.count == nil ? AppColor.mutedForeground : AppColor.foreground)

@@ -551,6 +551,7 @@ struct CustomerAd: Decodable, Identifiable {
     var instagramPost: String?
     var metrics: AdMetricSet
     var metricsNote: String?
+    var clicksNote: String?
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -565,10 +566,11 @@ struct CustomerAd: Decodable, Identifiable {
         instagramPost = try c.decodeIfPresent(String.self, forKey: .instagramPost)
         metrics = (try? c.decode(AdMetricSet.self, forKey: .metrics)) ?? AdMetricSet.empty
         metricsNote = try c.decodeIfPresent(String.self, forKey: .metricsNote)
+        clicksNote = try c.decodeIfPresent(String.self, forKey: .clicksNote)
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, campaignId, title, workspace, businessName, status, format, dates, instagramPost, metrics, metricsNote
+        case id, campaignId, title, workspace, businessName, status, format, dates, instagramPost, metrics, metricsNote, clicksNote
     }
 }
 

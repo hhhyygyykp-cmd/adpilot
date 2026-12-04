@@ -80,6 +80,7 @@ test("a published photo shows stored counts and leaves clicks unavailable", () =
   assert.deepEqual(ad.metrics.shares, { available: true, value: 0 });
   assert.deepEqual(ad.metrics.clicks, { available: false });
   assert.equal("value" in ad.metrics.clicks, false);
+  assert.equal(ad.clicksNote, "instagram_does_not_report_caption_username_taps");
   assert.deepEqual(ad.metrics.likes, { available: true, value: 7 });
   assert.deepEqual(ad.metrics.comments, { available: true, value: 1 });
   assert.deepEqual(ad.metrics.impressions, { available: true, value: 50 });
@@ -99,8 +100,34 @@ test("missing insight fields are unavailable rather than zero", () => {
   assert.deepEqual(ad.metrics.saves, { available: false });
   assert.deepEqual(ad.metrics.shares, { available: false });
   assert.deepEqual(ad.metrics.clicks, { available: false });
+  assert.equal(ad.clicksNote, "instagram_does_not_report_caption_username_taps");
   assert.deepEqual(ad.metrics.reach, { available: true, value: 4 });
   assert.equal(ad.metricsNote, "Some Instagram insight metrics are unavailable.");
+});
+
+test("clicks are only caption username taps, not profile visits or a generic clicks field", () => {
+  const substituted = presentCustomerAd(
+    source({
+      insights: { profile_visits: 9, link_clicks: 4, follows: 2, clicks: 15 },
+    }),
+    CUSTOMER,
+  );
+  assert.deepEqual(substituted.metrics.clicks, { available: false });
+  assert.equal(substituted.clicksNote, "instagram_does_not_report_caption_username_taps");
+
+  const measured = presentCustomerAd(
+    source({ insights: { captionUsernameTaps: 6, profile_visits: 9 } }),
+    CUSTOMER,
+  );
+  assert.deepEqual(measured.metrics.clicks, { available: true, value: 6 });
+  assert.equal(measured.clicksNote, null);
+
+  const measuredZero = presentCustomerAd(
+    source({ insights: { captionUsernameTaps: 0 } }),
+    CUSTOMER,
+  );
+  assert.deepEqual(measuredZero.metrics.clicks, { available: true, value: 0 });
+  assert.equal(measuredZero.clicksNote, null);
 });
 
 test("saved is accepted as the measured saves count", () => {
@@ -123,6 +150,7 @@ test("a queued ad does not show insight numbers before it is published", () => {
   assert.deepEqual(ad.metrics.views, { available: false });
   assert.deepEqual(ad.metrics.reach, { available: false });
   assert.deepEqual(ad.metrics.clicks, { available: false });
+  assert.equal(ad.clicksNote, null);
 });
 
 test("an unpublished ad has no performance numbers and no post", () => {
@@ -302,6 +330,7 @@ test("the database returns only that customer's measured ads", async () => {
   assert.deepEqual(photo.metrics.saves, { available: true, value: 3 });
   assert.deepEqual(photo.metrics.shares, { available: true, value: 0 });
   assert.deepEqual(photo.metrics.clicks, { available: false });
+  assert.equal(photo.clicksNote, "instagram_does_not_report_caption_username_taps");
   assert.equal(personal.workspace, "personal");
   assert.equal(personal.businessName, null);
   assert.equal(personal.format, "reel");
