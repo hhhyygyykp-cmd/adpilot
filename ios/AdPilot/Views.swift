@@ -122,6 +122,7 @@ struct HomeView: View {
                     }
                     submissionCard
                     recentAds
+                    performanceRow
                     publishingRow
                     if let notice {
                         Text(notice)
@@ -287,6 +288,46 @@ struct HomeView: View {
                 }
             }
         }
+    }
+
+    private var performanceRow: some View {
+        Button {
+            model.tab = 1
+        } label: {
+            HStack(spacing: AppSpacing.md) {
+                Image(systemName: "chart.bar")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(purple)
+                    .frame(width: 36, height: 36)
+                    .background(Circle().fill(purple.opacity(0.12)))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(Copy.text("Ad performance", "أداء الإعلانات", language: model.language))
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(ink)
+                    Text(Copy.text(
+                        "Views, reach, saves, and shares for your ads",
+                        "المشاهدات والوصول والحفظ والمشاركات لإعلاناتك",
+                        language: model.language
+                    ))
+                    .font(.system(size: 13))
+                    .foregroundStyle(muted)
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(muted)
+            }
+            .padding(AppSpacing.md)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.white)
+            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint(Copy.text(
+            "Opens your ads and the numbers Instagram has measured.",
+            "يفتح إعلاناتك والأرقام التي قاسها إنستغرام.",
+            language: model.language
+        ))
     }
 
     private var publishingRow: some View {
