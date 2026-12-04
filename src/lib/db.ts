@@ -4,12 +4,12 @@ import { mkdir, readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import pg from "pg";
-
-const databaseUrl = process.env.DATABASE_URL?.trim() ?? "";
+import { databaseUrls, isFilesystemError, recoverDatabaseQuery } from "./db-recovery";
 
 type GlobalDb = {
-  pool?: pg.Pool;
+  pools?: Map<string, pg.Pool>;
   local?: Promise<PGlite>;
+  schema?: Promise<void>;
 };
 
 const globalForDb = globalThis as typeof globalThis & { __adpilotDb?: GlobalDb };
@@ -20,9 +20,13 @@ export async function sql<T = Record<string, unknown>>(
   text: string,
   params: unknown[] = [],
 ): Promise<T[]> {
-  if (databaseUrl !== "") {
-    store.pool ??= new pg.Pool({ connectionString: databaseUrl, max: 5 });
-    return (await store.pool.query(text, params)).rows as T[];
+  const urls = databaseUrls();
+  if (urls.primary || urls.direct) {
+    return recoverDatabaseQuery({
+      urls,
+      run: (connectionString) => queryPool<T>(connectionString, text, params),
+      migrate: ensureSchema,
+    });
   }
   store.local ??= startLocal().catch((error: unknown) => {
     store.local = undefined;
@@ -31,10 +35,73 @@ export async function sql<T = Record<string, unknown>>(
   return (await (await store.local).query<T>(text, params)).rows;
 }
 
+function queryPool<T>(connectionString: string, text: string, params: unknown[]): Promise<T[]> {
+  const pool = poolFor(connectionString);
+  return pool.query(text, params).then((result) => result.rows as T[]);
+}
+
+function poolFor(connectionString: string): pg.Pool {
+  store.pools ??= new Map();
+  const existing = store.pools.get(connectionString);
+  if (existing) return existing;
+  const pool = new pg.Pool({ connectionString, max: 5, connectionTimeoutMillis: 8_000 });
+  // An idle client error has no request to reject. Leave it unlogged so a URL cannot reach the logs.
+  pool.on("error", () => undefined);
+  store.pools.set(connectionString, pool);
+  return pool;
+}
+
+async function ensureSchema(connectionString: string): Promise<void> {
+  store.schema ??= applySchema(connectionString).catch((error: unknown) => {
+    store.schema = undefined;
+    throw error;
+  });
+  await store.schema;
+}
+
+async function applySchema(connectionString: string): Promise<void> {
+  const client = new pg.Client({ connectionString });
+  await client.connect();
+  try {
+    await client.query("set lock_timeout = '60s'");
+    await client.query("select pg_advisory_lock(7272741)");
+    await client.query(
+      "create table if not exists schema_migrations (name text primary key, applied_at timestamptz not null default now())",
+    );
+    const done = new Set(
+      (await client.query<{ name: string }>("select name from schema_migrations")).rows.map((row) => row.name),
+    );
+    const files = (await readdir("migrations").catch(() => [])).filter((file) => file.endsWith(".sql")).sort();
+    for (const file of files) {
+      if (done.has(file)) continue;
+      await client.query("begin");
+      try {
+        await client.query(await readFile(path.join("migrations", file), "utf8"));
+        await client.query("insert into schema_migrations (name) values ($1)", [file]);
+        await client.query("commit");
+      } catch (error) {
+        await client.query("rollback");
+        throw error;
+      }
+    }
+  } finally {
+    await client.end();
+  }
+}
+
 async function startLocal(): Promise<PGlite> {
   const dataDir = path.join(process.cwd(), "data", "pglite");
-  await mkdir(dataDir, { recursive: true });
-  const db = new PGlite(dataDir);
+  try {
+    await mkdir(dataDir, { recursive: true });
+    return await openLocal(new PGlite(dataDir));
+  } catch (error) {
+    // The published filesystem is not always writable. An in-memory database still answers the phone.
+    if (!isFilesystemError(error)) throw error;
+    return await openLocal(new PGlite());
+  }
+}
+
+async function openLocal(db: PGlite): Promise<PGlite> {
   await db.waitReady;
   await db.exec(`
     create table if not exists schema_migrations (
@@ -43,7 +110,7 @@ async function startLocal(): Promise<PGlite> {
     )
   `);
   const files = (await readdir("migrations").catch(() => []))
-    .filter((f) => f.endsWith(".sql"))
+    .filter((file) => file.endsWith(".sql"))
     .sort();
   for (const file of files) {
     const applied = await db.query<{ name: string }>(
