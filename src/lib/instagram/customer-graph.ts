@@ -2,13 +2,14 @@ import "server-only";
 
 import {
   FACEBOOK_GRAPH_HOST,
-  FACEBOOK_GRAPH_VERSION,
   metaAppId,
   metaAppSecret,
 } from "./config";
 import { InstagramApiError, instagramGet, publicInstagramError } from "./meta";
-import { CUSTOMER_INSTAGRAM_PERMISSIONS, customerPermissionsSafe, isCustomerMessageRequest, isCustomerPublishRequest } from "./customer-oauth";
+import { customerGraphUrl, customerPermissionsSafe, isCustomerMessageRequest, isCustomerPublishRequest } from "./customer-oauth";
 import { igUserProfileFields, nonexistingFieldFromGraphError, withoutGraphField } from "./discovery";
+
+const FACEBOOK_GRAPH_VERSION = "v27.0";
 
 type GraphErrorBody = {
   error?: { message?: string; type?: string; code?: number; error_user_msg?: string };
@@ -60,7 +61,7 @@ export async function customerInstagramGet<T>(
   if (isCustomerPublishRequest(path) || isCustomerMessageRequest(path)) {
     throw new InstagramApiError("Customer Instagram cannot publish or use messages.");
   }
-  return instagramGet<T>(path, token, query);
+  return instagramGet<T>(customerGraphUrl(path), token, query);
 }
 
 export async function exchangeCustomerAuthorizationCode(input: {
@@ -88,17 +89,8 @@ export async function exchangeCustomerAuthorizationCode(input: {
       response.status,
     );
   }
-  let accessToken = body.access_token;
-  let expiresIn = Number(body.expires_in ?? 0);
-  try {
-    const longLived = await refreshCustomerToken(accessToken);
-    if (longLived?.accessToken) {
-      accessToken = longLived.accessToken;
-      if (longLived.expiresIn > 0) expiresIn = longLived.expiresIn;
-    }
-  } catch {
-    /* Unified Login tokens may already be long-lived. */
-  }
+  const accessToken = body.access_token;
+  const expiresIn = Number(body.expires_in ?? 0);
   let permissions: string[] = [];
   try {
     const debugUrl = new URL(`${FACEBOOK_GRAPH_HOST}/${FACEBOOK_GRAPH_VERSION}/debug_token`);
@@ -109,10 +101,10 @@ export async function exchangeCustomerAuthorizationCode(input: {
       headers: { accept: "application/json" },
       cache: "no-store",
     });
-    const debugBody = (await readJson(debugResponse)) as { data?: { scopes?: string[] } };
-    permissions = asPermissionList(debugBody.data?.scopes);
+    const debugBody = (await readJson(debugResponse)) as { data?: { scopes?: string[]; is_valid?: boolean } };
+    if (debugResponse.ok && debugBody.data?.is_valid === true) permissions = asPermissionList(debugBody.data.scopes);
   } catch {
-    permissions = [...CUSTOMER_INSTAGRAM_PERMISSIONS];
+    permissions = [];
   }
   if (!customerPermissionsSafe(permissions)) {
     throw new InstagramApiError(
@@ -166,7 +158,7 @@ export async function fetchCustomerGraphProfile(
   let lastError: unknown;
   for (let attempt = 0; attempt < 8; attempt++) {
     try {
-      const live = await instagramGet<Record<string, unknown>>(`/${igUserId}`, token, { fields });
+      const live = await customerInstagramGet<Record<string, unknown>>(`/${igUserId}`, token, { fields });
       return {
         userId: String(live.id || igUserId),
         username: String(live.username || ""),
@@ -193,6 +185,7 @@ export async function fetchCustomerGraphProfile(
 }
 
 function numberOrNull(value: unknown): number | null {
+  if (value === null || value === undefined || value === "") return null;
   const n = typeof value === "number" ? value : Number(value);
   return Number.isFinite(n) ? n : null;
 }

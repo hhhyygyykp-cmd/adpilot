@@ -1,7 +1,8 @@
 const HOSTED_ORIGIN = "https://adpilot.apps.grok.bot";
 const FACEBOOK_GRAPH_HOST = "https://graph.facebook.com";
-const FACEBOOK_GRAPH_VERSION = "v22.0";
-const FACEBOOK_OAUTH_DIALOG = `https://www.facebook.com/${FACEBOOK_GRAPH_VERSION}/dialog/oauth`;
+const FACEBOOK_GRAPH_VERSION = "v27.0";
+const FACEBOOK_LOGIN_VERSION = "v22.0";
+const FACEBOOK_OAUTH_DIALOG = `https://www.facebook.com/${FACEBOOK_LOGIN_VERSION}/dialog/oauth`;
 
 export const CUSTOMER_CALLBACK_PATH = "/api/instagram/customer/callback";
 export const HOSTED_CUSTOMER_CALLBACK = `${HOSTED_ORIGIN}${CUSTOMER_CALLBACK_PATH}`;
@@ -78,6 +79,7 @@ export function buildCustomerAuthorizationUrl(input: {
   url.searchParams.set("state", input.state);
   // Do not reuse the Facebook session already signed into the agency portfolio.
   url.searchParams.set("auth_type", "reauthenticate");
+  url.searchParams.set("prompt", "login");
   return assertCustomerAnalysisLoginUrl(url.toString());
 }
 
@@ -89,7 +91,7 @@ export function isAgencyInstagramUsername(username: string): boolean {
 export function assertCustomerAnalysisLoginUrl(value: string): string {
   const url = new URL(value);
   const host = url.hostname.toLowerCase();
-  if (url.protocol !== "https:" || host !== "www.facebook.com" || url.pathname !== `/${FACEBOOK_GRAPH_VERSION}/dialog/oauth`) {
+  if (url.protocol !== "https:" || host !== "www.facebook.com" || url.pathname !== `/${FACEBOOK_LOGIN_VERSION}/dialog/oauth`) {
     throw new Error("Customer analysis login must open Facebook Login for Business.");
   }
   if (!url.searchParams.get("config_id")?.trim() || url.searchParams.has("scope")) {
@@ -131,9 +133,12 @@ export function permissionsToStore(granted: string[]): string[] {
   if (!customerPermissionsSafe(list)) {
     throw new Error("Instagram returned a publishing permission. AdPilot did not save this connection.");
   }
+  if (!list.includes("instagram_basic")) {
+    throw new Error("Meta could not verify the account's read access. Please reconnect and try again.");
+  }
   const allowed = new Set<string>([...CUSTOMER_INSTAGRAM_PERMISSIONS, ...CUSTOMER_LOCKED_PERMISSIONS]);
   const kept = list.filter((item) => allowed.has(item));
-  return kept.length ? kept : [...CUSTOMER_INSTAGRAM_PERMISSIONS];
+  return kept;
 }
 
 export function isCustomerPublishRequest(url: string): boolean {
@@ -150,7 +155,7 @@ export function customerGraphUrl(path: string): string {
   }
   if (path.startsWith("http://") || path.startsWith("https://")) {
     const url = new URL(path);
-    if (url.hostname !== "graph.facebook.com" || isCustomerPublishRequest(url.toString())) {
+    if (url.protocol !== "https:" || url.hostname !== "graph.facebook.com" || url.port || url.username || url.password || isCustomerPublishRequest(url.toString())) {
       throw new Error("Customer analysis reads graph.facebook.com only.");
     }
     return url.toString();
@@ -208,6 +213,7 @@ export function parseInstagramLoginToken(body: unknown): {
 }
 
 function numberOrNull(value: unknown): number | null {
+  if (value === null || value === undefined || value === "") return null;
   const n = typeof value === "number" ? value : Number(value);
   return Number.isFinite(n) ? n : null;
 }

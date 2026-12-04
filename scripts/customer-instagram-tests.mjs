@@ -78,6 +78,7 @@ test("customer analysis login uses a second configuration and cannot publish", (
     }),
   );
   assert.equal(url.origin + url.pathname, "https://www.facebook.com/v22.0/dialog/oauth");
+  assert.equal(url.searchParams.get("prompt"), "login");
   assert.equal(url.searchParams.get("config_id"), "customer-config");
   assert.equal(url.searchParams.has("scope"), false);
   assert.equal(url.searchParams.get("auth_type"), "reauthenticate");
@@ -113,11 +114,13 @@ test("customer analysis login uses a second configuration and cannot publish", (
     /publishing permission/,
   );
   assert.deepEqual(permissionsToStore(["instagram_basic"]), ["instagram_basic"]);
+  assert.throws(() => permissionsToStore([]), /verify/);
   assert.equal(HOSTED_CUSTOMER_CALLBACK.includes("/api/admin/instagram"), false);
   const app = new URL(customerInstagramAppReturnUrl({ status: "pending", businessId: "b", state: "s" }));
   assert.equal(app.protocol, "adpilot:");
   assert.equal(app.host, "instagram-customer");
-  assert.equal(customerGraphUrl("/17841400000000001"), "https://graph.facebook.com/v22.0/17841400000000001");
+  assert.equal(customerGraphUrl("/17841400000000001"), "https://graph.facebook.com/v27.0/17841400000000001");
+  assert.throws(() => customerGraphUrl("http://graph.facebook.com/v27.0/me"), /graph\.facebook\.com/);
   assert.throws(() => customerGraphUrl("https://graph.instagram.com/v22.0/me"), /graph\.facebook\.com/);
   assert.throws(() => customerGraphUrl("/1784/media_publish"), /cannot publish/);
 });
