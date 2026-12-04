@@ -18,6 +18,12 @@ final class AppModel: ObservableObject {
     @Published var agencyInstagram: AgencyInstagram?
     @Published var customerInstagram: CustomerInstagram?
     @Published var customerAnalysis: CustomerAnalysis?
+    @Published var customerAds: [CustomerAd] = []
+    @Published var adsLoading = false
+    @Published var adsError: String?
+    @Published var adsRefreshLimited = false
+    @Published var adsRefreshSkipped = false
+    private var adsRefreshAttempted = false
     private var pendingInstagramState: String?
     private var pendingCustomerInstagram: (businessId: String, state: String)?
     private var instagramLoginSession: ASWebAuthenticationSession?
@@ -719,6 +725,33 @@ final class AppModel: ObservableObject {
         }
     }
 
+    func openAdsDashboard() async {
+        await loadAds(refresh: false)
+        if !adsRefreshAttempted {
+            await loadAds(refresh: true)
+        }
+    }
+
+    func loadAds(refresh: Bool) async {
+        if customerAds.isEmpty { adsLoading = true }
+        defer { adsLoading = false }
+        do {
+            let payload: AdsDashboardPayload
+            if refresh {
+                payload = try await api.send("POST", "/api/ads/dashboard/refresh", timeout: 55)
+                adsRefreshAttempted = true
+            } else {
+                payload = try await api.send("GET", "/api/ads/dashboard")
+            }
+            customerAds = payload.ads
+            adsRefreshLimited = payload.refreshLimited
+            adsRefreshSkipped = payload.refreshSkipped
+            adsError = nil
+        } catch {
+            adsError = error.localizedDescription
+        }
+    }
+
     private func signOutLocal() {
         api.token = nil
         api.csrf = nil
@@ -732,6 +765,12 @@ final class AppModel: ObservableObject {
         agencyInstagram = nil
         customerInstagram = nil
         customerAnalysis = nil
+        customerAds = []
+        adsLoading = false
+        adsError = nil
+        adsRefreshLimited = false
+        adsRefreshSkipped = false
+        adsRefreshAttempted = false
         pendingInstagramState = nil
         pendingCustomerInstagram = nil
         tab = 0

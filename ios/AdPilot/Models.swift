@@ -468,6 +468,171 @@ struct CustomerInstagramPayload: Decodable {
     var analysis: CustomerAnalysis?
 }
 
+struct MeasuredMetric: Decodable {
+    var available: Bool
+    var value: Int?
+
+    var count: Int? {
+        guard available, let value, value >= 0 else { return nil }
+        return value
+    }
+
+    init(available: Bool, value: Int?) {
+        self.available = available
+        self.value = value
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        available = (try? c.decode(Bool.self, forKey: .available)) ?? false
+        value = try? c.decode(Int.self, forKey: .value)
+    }
+
+    enum CodingKeys: String, CodingKey { case available, value }
+
+    static let unavailable = MeasuredMetric(available: false, value: nil)
+}
+
+struct AdMetricSet: Decodable {
+    var views: MeasuredMetric
+    var clicks: MeasuredMetric
+    var reach: MeasuredMetric
+    var saves: MeasuredMetric
+    var shares: MeasuredMetric
+    var likes: MeasuredMetric
+    var comments: MeasuredMetric
+    var impressions: MeasuredMetric
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        views = (try? c.decode(MeasuredMetric.self, forKey: .views)) ?? .unavailable
+        clicks = (try? c.decode(MeasuredMetric.self, forKey: .clicks)) ?? .unavailable
+        reach = (try? c.decode(MeasuredMetric.self, forKey: .reach)) ?? .unavailable
+        saves = (try? c.decode(MeasuredMetric.self, forKey: .saves)) ?? .unavailable
+        shares = (try? c.decode(MeasuredMetric.self, forKey: .shares)) ?? .unavailable
+        likes = (try? c.decode(MeasuredMetric.self, forKey: .likes)) ?? .unavailable
+        comments = (try? c.decode(MeasuredMetric.self, forKey: .comments)) ?? .unavailable
+        impressions = (try? c.decode(MeasuredMetric.self, forKey: .impressions)) ?? .unavailable
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case views, clicks, reach, saves, shares, likes, comments, impressions
+    }
+}
+
+struct AdDates: Decodable {
+    var createdAt: String?
+    var requestedAt: String?
+    var approvedAt: String?
+    var publishedAt: String?
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        createdAt = try c.decodeIfPresent(String.self, forKey: .createdAt)
+        requestedAt = try c.decodeIfPresent(String.self, forKey: .requestedAt)
+        approvedAt = try c.decodeIfPresent(String.self, forKey: .approvedAt)
+        publishedAt = try c.decodeIfPresent(String.self, forKey: .publishedAt)
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case createdAt, requestedAt, approvedAt, publishedAt
+    }
+}
+
+struct CustomerAd: Decodable, Identifiable {
+    let id: String
+    var campaignId: String
+    var title: String
+    var workspace: String
+    var businessName: String?
+    var status: String
+    var format: String?
+    var dates: AdDates
+    var instagramPost: String?
+    var metrics: AdMetricSet
+    var metricsNote: String?
+    var clicksNote: String?
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        campaignId = try c.decode(String.self, forKey: .campaignId)
+        title = try c.decode(String.self, forKey: .title)
+        workspace = (try? c.decode(String.self, forKey: .workspace)) ?? "business"
+        businessName = try c.decodeIfPresent(String.self, forKey: .businessName)
+        status = try c.decode(String.self, forKey: .status)
+        format = try c.decodeIfPresent(String.self, forKey: .format)
+        dates = (try? c.decode(AdDates.self, forKey: .dates)) ?? AdDates.empty
+        instagramPost = try c.decodeIfPresent(String.self, forKey: .instagramPost)
+        metrics = (try? c.decode(AdMetricSet.self, forKey: .metrics)) ?? AdMetricSet.empty
+        metricsNote = try c.decodeIfPresent(String.self, forKey: .metricsNote)
+        clicksNote = try c.decodeIfPresent(String.self, forKey: .clicksNote)
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, campaignId, title, workspace, businessName, status, format, dates, instagramPost, metrics, metricsNote, clicksNote
+    }
+}
+
+private extension AdDates {
+    static let empty = AdDates(createdAt: nil, requestedAt: nil, approvedAt: nil, publishedAt: nil)
+
+    init(createdAt: String?, requestedAt: String?, approvedAt: String?, publishedAt: String?) {
+        self.createdAt = createdAt
+        self.requestedAt = requestedAt
+        self.approvedAt = approvedAt
+        self.publishedAt = publishedAt
+    }
+}
+
+private extension AdMetricSet {
+    static let empty = AdMetricSet(
+        views: .unavailable,
+        clicks: .unavailable,
+        reach: .unavailable,
+        saves: .unavailable,
+        shares: .unavailable,
+        likes: .unavailable,
+        comments: .unavailable,
+        impressions: .unavailable
+    )
+
+    init(
+        views: MeasuredMetric,
+        clicks: MeasuredMetric,
+        reach: MeasuredMetric,
+        saves: MeasuredMetric,
+        shares: MeasuredMetric,
+        likes: MeasuredMetric,
+        comments: MeasuredMetric,
+        impressions: MeasuredMetric
+    ) {
+        self.views = views
+        self.clicks = clicks
+        self.reach = reach
+        self.saves = saves
+        self.shares = shares
+        self.likes = likes
+        self.comments = comments
+        self.impressions = impressions
+    }
+}
+
+struct AdsDashboardPayload: Decodable {
+    var ads: [CustomerAd]
+    var refreshLimited: Bool
+    var refreshSkipped: Bool
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        ads = try c.decode([CustomerAd].self, forKey: .ads)
+        refreshLimited = (try? c.decode(Bool.self, forKey: .refreshLimited)) ?? false
+        refreshSkipped = (try? c.decode(Bool.self, forKey: .refreshSkipped)) ?? false
+    }
+
+    enum CodingKeys: String, CodingKey { case ads, refreshLimited, refreshSkipped }
+}
+
 struct BusinessListPayload: Decodable { var businesses: [Business] }
 struct BusinessPayload: Decodable { var business: Business }
 struct CampaignListPayload: Decodable { var campaigns: [Campaign] }
