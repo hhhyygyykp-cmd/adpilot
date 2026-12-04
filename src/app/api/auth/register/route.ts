@@ -3,6 +3,7 @@ import { audit } from "@/lib/audit";
 import { accountTypeOrNull, createCustomer, createSession, findCustomerByEmail, validEmail, validPassword } from "@/lib/auth";
 import type { AccountType } from "@/lib/types";
 import { sha256 } from "@/lib/crypto";
+import { publicDatabaseError } from "@/lib/db-recovery";
 import { errorJson, isBrowserRequest, json, readJson, sameOrigin, setLangCookie } from "@/lib/http";
 import { isLanguage } from "@/lib/i18n";
 import { clientKey, rateLimit } from "@/lib/rate-limit";
@@ -10,6 +11,17 @@ import { clientKey, rateLimit } from "@/lib/rate-limit";
 export const dynamic = "force-dynamic";
 
 export async function POST(request: Request) {
+  try {
+    return await register(request);
+  } catch (error) {
+    const failure = publicDatabaseError(error);
+    // Code only. The driver message can include a host.
+    console.error("database_query_failed", failure.code || "unknown");
+    return errorJson(failure.message, failure.status);
+  }
+}
+
+async function register(request: Request) {
   if (isBrowserRequest(request) && !sameOrigin(request)) return errorJson("Forbidden origin", 403);
   const ipHour = await rateLimit(clientKey(request, "register:hour"), 3, 60 * 60 * 1000);
   const ipDay = await rateLimit(clientKey(request, "register:day"), 8, 24 * 60 * 60 * 1000);
