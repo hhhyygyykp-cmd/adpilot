@@ -1243,6 +1243,9 @@ struct NewAdFlow: View {
     @State private var sending = false
     @State private var localError = ""
     @State private var showingCampaign = false
+    @State private var personalWorkspaceReady = false
+    @State private var personalWorkspaceID: String?
+    @State private var personalWorkspaceRejected = false
 
     private let page = Color(red: 0.96, green: 0.96, blue: 0.97)
     private let ink = Color(red: 0.09, green: 0.09, blue: 0.11)
@@ -1304,6 +1307,10 @@ struct NewAdFlow: View {
                 do { logoData = try await item.loadTransferable(type: Data.self) }
                 catch { localError = error.localizedDescription }
             }
+        }
+        .onChange(of: step) { _, newStep in
+            guard newStep == 3 else { return }
+            Task { await preparePersonalWorkspace() }
         }
     }
 
@@ -1444,10 +1451,17 @@ struct NewAdFlow: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Color.white)
             .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-            if !localError.isEmpty {
-                Text(localError)
+            if showsPersonalWorkspaceNote {
+                Text(personalWorkspaceNote)
+                    .font(AppFont.caption)
+                    .foregroundStyle(muted)
+                    .accessibilityLabel(personalWorkspaceNote)
+            }
+            if !reviewError.isEmpty {
+                Text(reviewError)
                     .font(AppFont.caption)
                     .foregroundStyle(AppColor.destructive)
+                    .accessibilityLabel(reviewError)
             }
         }
     }
@@ -1486,7 +1500,31 @@ struct NewAdFlow: View {
     private var canAdvance: Bool {
         if step == 1 { return source == .generated || photoData != nil }
         if step == 2 { return !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && brief.trimmingCharacters(in: .whitespacesAndNewlines).count >= 3 }
+        if model.customer?.usesPersonalWorkspace == true { return !sending }
         return model.activeBusiness != nil && !sending
+    }
+
+    private var personalWorkspaceNote: String {
+        Copy.text(
+            personalWorkspaceNoteEnglish,
+            "يستخدم هذا الحساب مساحة عمله الشخصية",
+            language: model.language
+        )
+    }
+
+    private var showsPersonalWorkspaceNote: Bool {
+        personalWorkspaceReady && !personalWorkspaceRejected
+    }
+
+    /// A valid personal workspace is a note. The same sentence stays red when the server rejects the workspace.
+    private var reviewError: String {
+        let message = localError.trimmingCharacters(in: .whitespacesAndNewlines)
+        if showsPersonalWorkspaceNote && message == personalWorkspaceNoteEnglish { return "" }
+        return message
+    }
+
+    private var personalWorkspaceNoteEnglish: String {
+        "This account uses its personal workspace"
     }
 
     private var formatLabel: String {
@@ -1523,11 +1561,51 @@ struct NewAdFlow: View {
         Task { await send() }
     }
 
+    private func preparePersonalWorkspace() async {
+        guard model.customer?.usesPersonalWorkspace == true else { return }
+        if personalWorkspaceReady || personalWorkspaceRejected { return }
+        do {
+            let id = try await model.fetchPersonalWorkspace()
+            if sending || personalWorkspaceRejected { return }
+            personalWorkspaceID = id
+            personalWorkspaceReady = true
+            if localError.trimmingCharacters(in: .whitespacesAndNewlines) == personalWorkspaceNoteEnglish {
+                localError = ""
+            }
+        } catch {
+            if sending || personalWorkspaceReady || personalWorkspaceRejected { return }
+            localError = error.localizedDescription
+        }
+    }
+
     private func send() async {
-        guard !sending, let businessId = model.activeBusiness?.id else { return }
+        guard !sending else { return }
         sending = true
         localError = ""
         defer { sending = false }
+        let businessId: String
+        if model.customer?.usesPersonalWorkspace == true {
+            // Listed businesses are hidden from this account. Ads belong to its personal workspace.
+            do {
+                let existingID = personalWorkspaceID
+                if let existingID {
+                    businessId = existingID
+                } else {
+                    businessId = try await model.ensurePersonalWorkspace()
+                    personalWorkspaceID = businessId
+                }
+                personalWorkspaceReady = true
+                personalWorkspaceRejected = false
+            } catch {
+                localError = error.localizedDescription
+                personalWorkspaceReady = false
+                return
+            }
+        } else if let id = model.activeBusiness?.id {
+            businessId = id
+        } else {
+            return
+        }
         if let logoData {
             do { try await model.uploadLogo(businessId: businessId, data: logoData) }
             catch { localError = error.localizedDescription; return }
@@ -1545,8 +1623,15 @@ struct NewAdFlow: View {
             // Keep the next action inside this cover. Dismissing here and trying
             // to present a sheet on the parent can leave only a saved draft.
             showingCampaign = true
+        } else {
+            let message = (model.errorMessage ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            localError = message
+            if message == personalWorkspaceNoteEnglish {
+                personalWorkspaceReady = false
+                personalWorkspaceRejected = true
+                personalWorkspaceID = nil
+            }
         }
-        else { localError = model.errorMessage ?? "" }
     }
 
     private var requestPrompt: String {
