@@ -153,6 +153,21 @@ final class AppModel: ObservableObject {
         await refreshLists()
     }
 
+    /// Reads the hidden workspace for an individual account. A missing id means it has not been created yet.
+    func fetchPersonalWorkspace() async throws -> String? {
+        let payload: PersonalWorkspacePayload = try await api.send("GET", "/api/account/personal-workspace")
+        return payload.workspaceID
+    }
+
+    /// Creates the hidden workspace when the account does not have one yet, and returns its id.
+    func ensurePersonalWorkspace() async throws -> String {
+        let payload: PersonalWorkspacePayload = try await api.send("POST", "/api/account/personal-workspace", body: [:])
+        guard let id = payload.workspaceID else {
+            throw APIError.message("Personal workspace is unavailable.")
+        }
+        return id
+    }
+
     @discardableResult
     func startCampaign(prompt: String, businessId: String, productPhotoAssetId: String? = nil) async -> Bool {
         errorMessage = nil
@@ -780,6 +795,15 @@ final class AppModel: ObservableObject {
 struct StoredSession: Codable {
     var token: String
     var csrf: String
+}
+
+private struct PersonalWorkspacePayload: Decodable {
+    var id: String?
+
+    var workspaceID: String? {
+        let trimmed = id?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return trimmed.isEmpty ? nil : trimmed
+    }
 }
 
 final class InstagramLoginPresenter: NSObject, ASWebAuthenticationPresentationContextProviding {

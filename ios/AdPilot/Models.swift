@@ -5,8 +5,26 @@ struct Customer: Decodable, Identifiable, Equatable {
     var email: String
     var name: String
     var preferredLanguage: String
+    var accountType: String
     var isAdmin: Bool
     var createdAt: String
+
+    var usesPersonalWorkspace: Bool { accountType == "individual" }
+
+    enum CodingKeys: String, CodingKey {
+        case id, email, name, preferredLanguage, accountType, isAdmin, createdAt
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        email = try c.decode(String.self, forKey: .email)
+        name = try c.decode(String.self, forKey: .name)
+        preferredLanguage = try c.decode(String.self, forKey: .preferredLanguage)
+        accountType = (try c.decodeIfPresent(String.self, forKey: .accountType)) ?? "company"
+        isAdmin = try c.decode(Bool.self, forKey: .isAdmin)
+        createdAt = try c.decode(String.self, forKey: .createdAt)
+    }
 }
 
 struct AuthPayload: Decodable {
