@@ -221,7 +221,7 @@ struct CampaignDetailView: View {
                     Text(selected.headline.isEmpty ? selected.title : selected.headline).font(AppFont.secondary)
                 }
                 Text(copy("Estimated cost: ", "التكلفة المقدرة: ") + amount(quote.totalUsd)).font(AppFont.secondary)
-                if let still = quote.still { Text(still.label + " · " + amount(still.usd)).font(AppFont.caption) }
+                if quote.chargesStill != false, let still = quote.still { Text(still.label + " · " + amount(still.usd)).font(AppFont.caption) }
                 if let video = quote.video { Text(video.label + " · " + amount(video.usd)).font(AppFont.caption) }
                 if quote.waitingForKey && quote.totalUsd > 0 {
                     Text(copy("The generation service is not configured. You can create a local preview.", "خدمة الإنشاء غير مهيأة. يمكنك إنشاء معاينة محلية."))

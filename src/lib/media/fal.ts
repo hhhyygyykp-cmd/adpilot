@@ -64,13 +64,18 @@ export async function falGenerateStill(prompt: string, customerId?: string): Pro
   }
 }
 
-export async function falGenerateVideo(prompt: string, customerId?: string, campaignId?: string): Promise<GeneratedMedia> {
+export async function falGenerateVideo(
+  prompt: string,
+  customerId?: string,
+  campaignId?: string,
+  options?: { aspectRatio?: "16:9" | "9:16" | "1:1" },
+): Promise<GeneratedMedia> {
   configureFal();
   const text = prompt.slice(0, 1200);
   const input = {
     prompt: text,
     duration: "5" as const,
-    aspect_ratio: "16:9" as const,
+    aspect_ratio: options?.aspectRatio ?? "9:16",
     enable_safety_checker: true,
   };
   const jobId = customerId

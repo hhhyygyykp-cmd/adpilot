@@ -5,6 +5,9 @@ import path from "node:path";
 import { existsSync } from "node:fs";
 import type { AdLayout } from "./compose-still";
 
+const REEL_SIZE = "1080:1920";
+const REEL_CANVAS = "1080x1920";
+
 const FONT = [
   "/usr/share/fonts/truetype/macos/Inter-Bold.ttf",
   "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
@@ -22,8 +25,8 @@ export async function composeVideoAd(input: Omit<AdLayout, "photo"> & { footage:
     await writeFile(source, input.footage);
     if (input.logo) await writeFile(logo, input.logo);
     const middle = isMp4(input.footage)
-      ? "[0:v]scale=1080:1350:force_original_aspect_ratio=increase,crop=1080:1350,fps=30,trim=duration=5,setpts=PTS-STARTPTS[move]"
-      : "[0:v]scale=1080:1350:force_original_aspect_ratio=increase,crop=1080:1350,zoompan=z='min(zoom+0.0012,1.08)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=150:s=1080x1350:fps=30,trim=duration=5,setpts=PTS-STARTPTS[move]";
+      ? `[0:v]scale=${REEL_SIZE}:force_original_aspect_ratio=increase,crop=${REEL_SIZE},fps=30,trim=duration=5,setpts=PTS-STARTPTS[move]`
+      : `[0:v]scale=${REEL_SIZE}:force_original_aspect_ratio=increase,crop=${REEL_SIZE},zoompan=z='min(zoom+0.0012,1.08)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=150:s=${REEL_CANVAS}:fps=30,trim=duration=5,setpts=PTS-STARTPTS[move]`;
     const logoChain = input.logo
       ? `[1:v]scale=140:-1[lg];[move][lg]overlay=48:48[placed]`
       : "";
@@ -41,7 +44,7 @@ export async function composeVideoAd(input: Omit<AdLayout, "photo"> & { footage:
     const filter = [
       middle,
       logoChain,
-      `color=c=0x120e0b:s=1080x1350:d=1.4,format=yuv420p[intro]`,
+      `color=c=0x120e0b:s=${REEL_CANVAS}:d=1.4,format=yuv420p[intro]`,
       `[intro]${draw(font, name, size(input.businessName, 42), "(w-text_w)/2", "h*0.38", "white")}[i1]`,
       `[i1]${draw(font, headline, size(input.headline, 64), "(w-text_w)/2", "h*0.48", "white")}[i2]`,
       `[${placed}]drawbox=y=ih-460:w=iw:h=460:color=black@0.55:t=fill[panel]`,
@@ -50,7 +53,7 @@ export async function composeVideoAd(input: Omit<AdLayout, "photo"> & { footage:
       `[p2]${draw(font, support, size(input.supportingCopy, 28), "64", "h-220", "0xf3ead7")}[p3]`,
       `[p3]drawbox=x=64:y=ih-160:w=iw-128:h=96:color=${accent}:t=fill[p4]`,
       `[p4]${draw(font, cta, size(input.cta, 34), "(w-text_w)/2", "h-98", "0x1a140c")}[mid]`,
-      `color=c=0x120e0b:s=1080x1350:d=1.8,format=yuv420p[end0]`,
+      `color=c=0x120e0b:s=${REEL_CANVAS}:d=1.8,format=yuv420p[end0]`,
       `[end0]${draw(font, name, size(input.businessName, 36), "(w-text_w)/2", "h*0.38", accent)}[e1]`,
       `[e1]${draw(font, cta, size(input.cta, 58), "(w-text_w)/2", "h*0.50", "white")}[end]`,
       `[i2][mid][end]concat=n=3:v=1:a=0[v]`,
