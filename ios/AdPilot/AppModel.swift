@@ -697,17 +697,21 @@ final class AppModel: ObservableObject {
 
     func authorizeQueueItem(_ id: String, caption: String) async {
         guard customer?.isAdmin == true else { return }
+        errorMessage = nil
         do {
             busy = true
             defer { busy = false }
             let _: PublicationActionPayload = try await api.send(
                 "POST",
                 "/api/admin/instagram/publications/\(id)",
-                body: ["action": "authorize", "caption": caption]
+                body: ["action": "approve_and_publish", "caption": caption],
+                timeout: 200
             )
             await loadAgencyQueue()
         } catch {
-            errorMessage = error.localizedDescription
+            let publishError = error.localizedDescription
+            await loadAgencyQueue()
+            errorMessage = publishError
         }
     }
 

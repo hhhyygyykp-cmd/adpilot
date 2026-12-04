@@ -2057,8 +2057,8 @@ struct AgencyQueueView: View {
             Text(
                 canPublish
                     ? Copy.text(
-                        "Content publishing permission is granted. Connect, disconnect, and authorize stay on this Queue screen. No Instagram post is created here.",
-                        "صلاحية نشر المحتوى ممنوحة. الربط والفصل والتفويض تبقى في شاشة القائمة. لا يُنشأ منشور إنستغرام من هنا.",
+                        "Content publishing permission is granted. Approve and publish ads from this screen.",
+                        "صلاحية نشر المحتوى ممنوحة. وافق على الإعلانات وانشرها من هذه الشاشة.",
                         language: model.language
                     )
                     : Copy.text(
@@ -2165,10 +2165,10 @@ struct AgencyQueueView: View {
                     .font(AppFont.caption)
                     .foregroundStyle(AppColor.destructive)
             }
-            if item.customerApprovedAt != nil, item.status != "published" {
+            if item.customerApprovedAt != nil, ["pending_admin", "authorized", "failed", "declined"].contains(item.status) {
                 AppButton(
-                    Copy.text("Authorize publication", "تفويض النشر", language: model.language),
-                    isEnabled: !model.busy
+                    Copy.text("Approve and publish", "الموافقة والنشر", language: model.language),
+                    isEnabled: !model.busy && model.agencyInstagram?.canPublish == true
                 ) {
                     Task {
                         await model.authorizeQueueItem(item.id, caption: item.caption)
@@ -2177,8 +2177,8 @@ struct AgencyQueueView: View {
                 }
             }
             Text(Copy.text(
-                "Publish is not on this screen. Wait for an explicit confirmation before any Instagram post.",
-                "النشر ليس على هذه الشاشة. انتظر تأكيداً صريحاً قبل أي منشور على إنستغرام.",
+                "Approve and publish sends this ad to the agency Instagram account.",
+                "الموافقة والنشر يرسل هذا الإعلان إلى حساب إنستغرام الخاص بالوكالة.",
                 language: model.language
             ))
             .font(AppFont.caption)
@@ -2194,6 +2194,8 @@ struct AgencyQueueView: View {
         switch status {
         case "pending_admin": return Copy.text("In queue", "في القائمة", language: model.language)
         case "authorized": return Copy.text("Authorized", "مفوّض", language: model.language)
+        case "publishing": return Copy.text("Publishing or awaiting confirmation", "جارٍ النشر أو انتظار التأكيد", language: model.language)
+        case "failed": return Copy.text("Publishing failed", "فشل النشر", language: model.language)
         case "published": return Copy.text("Published", "منشور", language: model.language)
         default: return status
         }

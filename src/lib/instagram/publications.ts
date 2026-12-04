@@ -416,6 +416,14 @@ export async function markPublishFailed(id: string, message: string): Promise<vo
   );
 }
 
+export async function markPublishUncertain(id: string): Promise<void> {
+  await sql(
+    `update instagram_publications set last_error = $2, updated_at = now()
+     where id = $1 and ig_media_id is null and publish_status = 'publishing'`,
+    [id, "Instagram may have accepted this post, but confirmation was lost. Check the Instagram account before retrying."],
+  );
+}
+
 export async function refreshPublicationInsights(
   publication: Pick<CampaignPublication, "id" | "igMediaId" | "status">,
 ): Promise<CampaignPublication | null> {

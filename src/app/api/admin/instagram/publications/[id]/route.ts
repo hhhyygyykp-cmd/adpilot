@@ -61,9 +61,17 @@ export async function POST(request: Request, ctx: { params: Promise<{ id: string
     if (!result) return errorJson("Publication not found", 404);
     return json({ publication: result });
   }
-  if (action === "publish") {
+  if (action === "publish" || action === "approve_and_publish") {
     const limited = await rateLimit(clientKey(request, `ig-publish:${auth.customer.id}`), 20, 60 * 60 * 1000);
     if (!limited.ok) return errorJson("Too many publish attempts. Try again shortly.", 429);
+    if (action === "approve_and_publish") {
+      const approved = await authorizePublication({
+        adminCustomerId: auth.customer.id,
+        publicationId: id,
+        caption: body?.caption,
+      });
+      if ("error" in approved) return errorJson(approved.error, approved.status);
+    }
     const result = await publishAuthorizedAd({
       request,
       adminCustomerId: auth.customer.id,

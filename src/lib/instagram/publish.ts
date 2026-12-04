@@ -15,6 +15,7 @@ import { createMediaGrant } from "./media-grant";
 import {
   getPublicationRow,
   markPublishFailed,
+  markPublishUncertain,
   markPublished,
     markPublishing,
     mapPublication,
@@ -45,6 +46,7 @@ export async function publishAuthorizedAd(input: {
     return { error: message, status: 409 };
   }
 
+  let submittedToInstagram = false;
   try {
     const grant = await createMediaGrant({
       request: input.request,
@@ -66,6 +68,7 @@ export async function publishAuthorizedAd(input: {
             caption: claimed.caption,
           });
     await waitForContainer({ containerId, token: live.token });
+    submittedToInstagram = true;
     const mediaId = await publishContainer({
       igUserId: live.igUserId,
       token: live.token,
@@ -102,6 +105,12 @@ export async function publishAuthorizedAd(input: {
     }
     return mapPublication(row);
   } catch (error) {
+    if (submittedToInstagram) {
+      const existing = await getPublicationRow(claimed.id);
+      if (existing?.ig_media_id) return mapPublication(existing);
+      await markPublishUncertain(claimed.id);
+      return { error: "Instagram may have accepted this post, but confirmation was lost. Check the Instagram account before retrying.", status: 502 };
+    }
     const message = publicInstagramError(error, "Instagram publishing failed. Nothing was stored as posted.");
     await markPublishFailed(claimed.id, message);
     await audit({
