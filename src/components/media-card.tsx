@@ -30,19 +30,21 @@ export function MediaCard({
   const quote = campaign.mediaQuote;
   if (campaign.status !== "confirmed") return null;
   const total = `$${quote.totalUsd.toFixed(3)}`;
-  const stillLeft = quote.still.remaining > 0;
-  const videoLeft = !quote.video || quote.video.remaining > 0;
-  const canPay = authorized && (stillLeft || (quote.wantsVideo && videoLeft && images.length > 0));
+  const canBuyStill = quote.chargesStill && quote.still.remaining > 0;
+  const canBuyVideo = Boolean(quote.video && quote.video.remaining > 0);
+  const canPay = authorized && (canBuyStill || canBuyVideo || images.length > 0 || videos.length > 0);
 
   return (
     <section className="panel rounded-3xl p-5">
       <p className="text-xs uppercase tracking-[0.22em] text-[var(--gold)]">{t("media.title")}</p>
       <div className="mt-3 rounded-2xl border border-[var(--line)] p-4 text-sm leading-6">
         <p className="text-xs uppercase tracking-[0.16em] text-[var(--gold)]">{t("media.estimate")}</p>
-        <p className="mt-2">
-          {t("media.stillLine")} {quote.still.label} · {quote.still.model} · ${quote.still.usd.toFixed(3)} ·{" "}
-          {quote.still.remaining}/{quote.still.limit} {t("media.left")}
-        </p>
+        {quote.chargesStill || images.length > 0 ? (
+          <p className="mt-2">
+            {t("media.stillLine")} {quote.still.label} · {quote.still.model} · ${quote.still.usd.toFixed(3)} ·{" "}
+            {quote.still.remaining}/{quote.still.limit} {t("media.left")}
+          </p>
+        ) : null}
         {quote.video ? (
           <p className="mt-1">
             {t("media.videoLine")} {quote.video.label} · {quote.video.model} · {quote.video.seconds}s · $

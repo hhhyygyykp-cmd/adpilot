@@ -22,19 +22,25 @@ export function campaignWantsVideo(campaign: Pick<Campaign, "formatPreference" |
   return selected?.recommendedFormat === "video";
 }
 
+/** An explicit video brief is a Reel only. Image and both still include a still. */
+export function campaignWantsStill(campaign: Pick<Campaign, "formatPreference">): boolean {
+  return campaign.formatPreference !== "video";
+}
+
 export function buildMediaQuote(input: {
   campaign: Pick<Campaign, "formatPreference" | "conceptSet" | "paidImageCount" | "paidVideoCount">;
   keyConfigured: boolean;
   hasReferencePhoto?: boolean;
 }): MediaQuote {
   const wantsVideo = campaignWantsVideo(input.campaign);
+  const wantsStill = campaignWantsStill(input.campaign);
   const paidImageCount = input.campaign.paidImageCount ?? 0;
   const paidVideoCount = input.campaign.paidVideoCount ?? 0;
   const stillRemaining = Math.max(0, PAID_IMAGE_LIMIT - paidImageCount);
   const videoRemaining = Math.max(0, PAID_VIDEO_LIMIT - paidVideoCount);
-  const stillUsd = input.hasReferencePhoto ? 0 : FAL_STILL_USD;
+  const stillUsd = wantsStill && !input.hasReferencePhoto ? FAL_STILL_USD : 0;
   const videoUsd = wantsVideo ? (input.hasReferencePhoto ? 0 : FAL_VIDEO_USD_PER_SEC * FAL_VIDEO_SECONDS) : 0;
-  const chargesStill = paidImageCount === 0 && stillRemaining > 0;
+  const chargesStill = wantsStill && paidImageCount === 0 && stillRemaining > 0;
   const chargesVideo = wantsVideo && videoRemaining > 0;
   const due = (chargesStill ? stillUsd : 0) + (chargesVideo ? videoUsd : 0);
   return {

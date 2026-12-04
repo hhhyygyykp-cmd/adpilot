@@ -18,6 +18,7 @@ import type { GeneratedMedia } from "../media/provider";
 import {
   PAID_IMAGE_LIMIT,
   PAID_VIDEO_LIMIT,
+  campaignWantsStill,
   campaignWantsVideo,
   falKeyConfigured,
   formatUsd,
@@ -231,6 +232,12 @@ export async function generateCampaignMedia(input: {
       await finish(campaign, "not_started", note);
       return { status: "not_started", note };
     }
+    if (!campaignWantsStill(campaign)) {
+      const note =
+        "This brief is a video. No still was stored in its place. Kling runs after FAL_KEY is set and you authorize the estimate.";
+      await finish(campaign, "not_started", note);
+      return { status: "not_started", note };
+    }
     const preview = await composeStillAd({ photo: localPreviewStill(), logo: brand.logo, businessName: input.business.name, accentColor: input.business.brandColors.accent || input.business.brandColors.primary, ...selectedCopy(campaign, input.business) });
     const image: GeneratedMedia = {
       buffer: preview,
@@ -353,8 +360,13 @@ async function generatePaid(input: {
 }): Promise<{ status: GenerationStatus; note: string }> {
   const { campaign, prompt, videoPrompt, wantsVideo, keyReady } = input;
   const quote = campaign.mediaQuote;
+  const wantsStill = campaignWantsStill(campaign);
   if (!keyReady) {
-    const note = `Waiting for FAL_KEY. Estimated ${formatUsd(quote.totalUsd)} (FLUX.1 schnell ${formatUsd(quote.still.usd)}${quote.video ? `, Kling ${formatUsd(quote.video.usd)}` : ""}). No paid still or video was generated.`;
+    const parts = [
+      wantsStill ? `FLUX.1 schnell ${formatUsd(quote.still.usd)}` : "",
+      quote.video ? `Kling ${formatUsd(quote.video.usd)}` : "",
+    ].filter(Boolean);
+    const note = `Waiting for FAL_KEY. Estimated ${formatUsd(quote.totalUsd)}${parts.length ? ` (${parts.join(", ")})` : ""}. No paid still or video was generated.`;
     await finish(campaign, "not_started", note);
     return { status: "not_started", note };
   }
@@ -362,7 +374,13 @@ async function generatePaid(input: {
   const notes: string[] = [];
   const alreadyHasStill = (campaign.paidImageCount ?? 0) > 0;
 
-  if (alreadyHasStill && !input.regenerateStill) {
+  if (!wantsStill && input.regenerateStill) {
+    const note = "This brief is a video. A replacement image was not generated.";
+    await finish(campaign, "ready", note);
+    return { status: "ready", note };
+  }
+
+  if (wantsStill && alreadyHasStill && !input.regenerateStill) {
     const source = await readSource(campaign, "image");
     if (source) {
       const finished = await composeStillAd({ photo: source, logo: input.brand.logo, businessName: input.business.name, accentColor: input.business.brandColors.accent || input.business.brandColors.primary, ...selectedCopy(campaign, input.business) });
@@ -373,7 +391,7 @@ async function generatePaid(input: {
     }
   }
 
-  if (!alreadyHasStill || input.regenerateStill) {
+  if (wantsStill && (!alreadyHasStill || input.regenerateStill)) {
     const claimedImage = await claimPaidSlot(campaign, "image", PAID_IMAGE_LIMIT);
     if (claimedImage) {
       try {
@@ -432,14 +450,15 @@ async function generatePaid(input: {
   }
   const claimedVideo = await claimPaidSlot(campaign, "video", PAID_VIDEO_LIMIT);
   if (!claimedVideo) {
-    const note = `${notes.join(" ")} Paid video limit reached (${PAID_VIDEO_LIMIT} per campaign). No Kling call was made.`;
-    await finish(campaign, "ready", note);
-    return { status: "ready", note };
+    const note = `${notes.join(" ")} Paid video limit reached (${PAID_VIDEO_LIMIT} per campaign). No Kling call was made.`.trim();
+    const status = notes.length > 0 || alreadyHasStill ? "ready" : "failed";
+    await finish(campaign, status, note);
+    return { status, note };
   }
 
   let video: GeneratedMedia;
   try {
-    video = await falGenerateVideo(videoPrompt, campaign.customerId, campaign.id);
+    video = await falGenerateVideo(videoPrompt, campaign.customerId, campaign.id, { aspectRatio: "9:16" });
   } catch (error) {
     await releasePaidSlot(campaign, "video");
     const reason = publicFalError(error, "The video service did not return a file.");
@@ -450,8 +469,9 @@ async function generatePaid(input: {
   if (!("kind" in video) || video.kind !== "video" || video.mimeType !== "video/mp4") {
     await releasePaidSlot(campaign, "video");
     const note = `${notes.join(" ")} The video file was not a moving mp4, so it was not saved and the video price was not charged.`.trim();
-    await finish(campaign, "ready", note);
-    return { status: "ready", note };
+    const status = notes.length > 0 || alreadyHasStill ? "ready" : "failed";
+    await finish(campaign, status, note);
+    return { status, note };
   }
   let edited: Buffer;
   try {
@@ -468,15 +488,16 @@ async function generatePaid(input: {
     await releasePaidSlot(campaign, "video");
     const reason = publicFalError(error, "The advertisement edit failed.");
     const note = `${notes.join(" ")} fal returned a clip, but the title and call-to-action edit failed, so the unfinished clip was not saved. ${reason}`.trim();
-    await finish(campaign, "ready", note);
-    return { status: "ready", note };
+    const status = notes.length > 0 || alreadyHasStill ? "ready" : "failed";
+    await finish(campaign, status, note);
+    return { status, note };
   }
   await storeCreative({
     campaign,
     media: { buffer: edited, mimeType: "video/mp4", provider: "fal", kind: "video" },
     prompt: videoPrompt,
     filename: `${campaign.productName || "ad"}.mp4`,
-    note: `Finished video ad. Motion: Kling 2.5 Turbo Pro, 5s (${quote.video ? formatUsd(quote.video.usd) : ""}). Title card, lower third, and call to action edited in AdPilot.`,
+    note: `Finished Reel. Motion: Kling 2.5 Turbo Pro, 5s, 9:16 (${quote.video ? formatUsd(quote.video.usd) : ""}). Title card, lower third, and call to action edited in AdPilot.`,
   });
   notes.push(`Finished video: Kling motion plus title, offer, and call to action (${quote.video ? formatUsd(quote.video.usd) : ""}).`);
   const note = notes.join(" ");
