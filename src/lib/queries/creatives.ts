@@ -1,6 +1,7 @@
 import "server-only";
 
 import { newId } from "../crypto";
+import { isoTimestamp } from "../db-recovery";
 import { parseJson, sql } from "../db";
 import { selectedCopy } from "../agent/strategies";
 import { advertisingThisBusiness } from "../agent/context";
@@ -71,8 +72,33 @@ function mapCreative(row: Row): CampaignCreative {
     byteSize: Number(row.byte_size),
     originalName: row.original_name,
     note: row.note,
-    createdAt: new Date(row.created_at).toISOString(),
+    createdAt: isoTimestamp(row.created_at) ?? new Date(0).toISOString(),
   };
+}
+
+const CREATIVE_COLUMNS = `id, campaign_id, kind, provider, prompt, mime_type, byte_size, original_name, note, created_at`;
+
+export async function listCreativesForCustomer(
+  customerId: string,
+  campaignIds: string[],
+): Promise<Map<string, CampaignCreative[]>> {
+  const map = new Map<string, CampaignCreative[]>();
+  if (campaignIds.length === 0) return map;
+  const rows = await sql<Row>(
+    `select ${CREATIVE_COLUMNS}
+     from campaign_creatives
+     where customer_id = $1
+     order by created_at desc`,
+    [customerId],
+  );
+  const wanted = new Set(campaignIds);
+  for (const row of rows) {
+    if (!wanted.has(row.campaign_id)) continue;
+    const list = map.get(row.campaign_id) ?? [];
+    list.push(mapCreative(row));
+    map.set(row.campaign_id, list);
+  }
+  return map;
 }
 
 export async function importMissingFalVideo(campaign: Campaign): Promise<boolean> {
@@ -132,7 +158,7 @@ async function readSource(campaign: Campaign, kind: "image" | "video"): Promise<
 
 export async function listCreatives(customerId: string, campaignId: string): Promise<CampaignCreative[]> {
   const rows = await sql<Row>(
-    `select id, campaign_id, kind, provider, prompt, mime_type, byte_size, original_name, note, created_at
+    `select ${CREATIVE_COLUMNS}
      from campaign_creatives
      where customer_id = $1 and campaign_id = $2
      order by created_at desc`,

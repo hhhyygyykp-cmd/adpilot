@@ -23,6 +23,7 @@ final class AppModel: ObservableObject {
     @Published var adsError: String?
     @Published var adsRefreshLimited = false
     @Published var adsRefreshSkipped = false
+    @Published var reelsError: String?
     private var adsRefreshAttempted = false
     private var pendingInstagramState: String?
     private var pendingCustomerInstagram: (businessId: String, state: String)?
@@ -212,15 +213,36 @@ final class AppModel: ObservableObject {
     }
 
     func finishedCampaigns() async -> [Campaign] {
-        await refreshLists()
-        var ready: [Campaign] = []
-        for item in campaigns {
-            guard let payload: CampaignPayload = try? await api.send("GET", "/api/campaigns/\(item.id)") else { continue }
-            let campaign = payload.campaign
-            let hasMedia = campaign.creatives.contains { $0.kind == "image" || $0.kind == "video" }
-            if hasMedia { ready.append(campaign) }
+        reelsError = nil
+        do {
+            let businesses: BusinessListPayload = try await api.send("GET", "/api/businesses")
+            let campaigns: CampaignListPayload = try await api.send("GET", "/api/campaigns")
+            self.businesses = businesses.businesses
+            self.campaigns = campaigns.campaigns
+            let listed = campaigns.campaigns.filter(Self.hasPlayableCreative)
+            if !listed.isEmpty { return listed }
+            var ready: [Campaign] = []
+            var firstError: String?
+            for item in campaigns.campaigns {
+                do {
+                    let payload: CampaignPayload = try await api.send("GET", "/api/campaigns/\(item.id)")
+                    if Self.hasPlayableCreative(payload.campaign) { ready.append(payload.campaign) }
+                } catch {
+                    if firstError == nil { firstError = error.localizedDescription }
+                }
+            }
+            if ready.isEmpty, let firstError {
+                reelsError = firstError
+            }
+            return ready
+        } catch {
+            reelsError = error.localizedDescription
+            return []
         }
-        return ready
+    }
+
+    private static func hasPlayableCreative(_ campaign: Campaign) -> Bool {
+        campaign.creatives.contains { $0.kind == "image" || $0.kind == "video" }
     }
 
     func sendCampaign(text: String? = nil, skip: Bool = false, skipRemaining: Bool = false) async {
@@ -790,6 +812,7 @@ final class AppModel: ObservableObject {
         adsRefreshLimited = false
         adsRefreshSkipped = false
         adsRefreshAttempted = false
+        reelsError = nil
         pendingInstagramState = nil
         pendingCustomerInstagram = nil
         tab = 0

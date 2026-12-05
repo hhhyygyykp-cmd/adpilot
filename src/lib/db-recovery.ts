@@ -74,6 +74,20 @@ export function isFilesystemError(error: unknown): boolean {
   return code === "EROFS" || code === "EACCES" || code === "EPERM" || code === "ENOSPC" || code === "ENOENT";
 }
 
+// A Postgres timestamp can come back as a Date the driver could not represent.
+// Calling toISOString on that value throws, and the phone then sees an empty 500.
+export function isoTimestamp(value: unknown): string | null {
+  if (value == null || value === "") return null;
+  const date = value instanceof Date ? value : new Date(typeof value === "string" || typeof value === "number" ? value : String(value));
+  if (Number.isNaN(date.getTime())) return null;
+  return date.toISOString();
+}
+
+export function asRecord(value: unknown): Record<string, unknown> | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  return value as Record<string, unknown>;
+}
+
 // Drop certificate-file parameters and require TLS without verifying the platform CA.
 // The authority section (user, password, host) is left untouched.
 export function relaxedSslUrl(connectionString: string): string {
