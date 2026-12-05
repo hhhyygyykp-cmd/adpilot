@@ -11,10 +11,14 @@ struct AdsDashboardView: View {
         NavigationStack {
             Group {
                 if model.adsLoading && model.customerAds.isEmpty {
-                    AppSkeleton()
-                        .padding(AppSpacing.lg)
+                    VStack(alignment: .leading, spacing: AppSpacing.lg) {
+                        adsHeader
+                        AppSkeleton()
+                    }
+                    .padding(AppSpacing.lg)
                 } else if model.customerAds.isEmpty {
-                    VStack(spacing: AppSpacing.md) {
+                    VStack(alignment: .leading, spacing: AppSpacing.lg) {
+                        adsHeader
                         if let adsError = model.adsError, !adsError.isEmpty {
                             Text(adsError)
                                 .font(AppFont.caption)
@@ -34,9 +38,11 @@ struct AdsDashboardView: View {
                         }
                     }
                     .padding(AppSpacing.lg)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 } else {
                     ScrollView {
                         VStack(alignment: .leading, spacing: AppSpacing.lg) {
+                            adsHeader
                             Text(copy(
                                 "These numbers are from your ads published on @adpilot.ae. If Instagram did not measure a number, it stays unavailable.",
                                 "هذه الأرقام من إعلاناتك المنشورة على @adpilot.ae. إذا لم يقس إنستغرام رقماً، يبقى غير متاح."
@@ -80,8 +86,8 @@ struct AdsDashboardView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(AppColor.background)
-            .navigationTitle(copy("Ads", "الإعلانات"))
+            .background(Portal.page)
+            .toolbar(.hidden, for: .navigationBar)
             .refreshable { await model.loadAds(refresh: true) }
             .task(id: model.tab) {
                 guard model.tab == 1 else { return }
@@ -90,12 +96,21 @@ struct AdsDashboardView: View {
         }
     }
 
+    private var adsHeader: some View {
+        VStack(alignment: .leading, spacing: AppSpacing.sm) {
+            PortalWordmark(language: model.language)
+            Text(copy("Ads", "الإعلانات"))
+                .font(.system(size: 34, weight: .bold))
+                .foregroundStyle(Portal.ink)
+        }
+    }
+
     private func adCard(_ ad: CustomerAd) -> some View {
         VStack(alignment: .leading, spacing: AppSpacing.md) {
             VStack(alignment: .leading, spacing: AppSpacing.xs) {
                 Text(ad.title)
-                    .font(AppFont.section)
-                    .foregroundStyle(AppColor.foreground)
+                    .font(.system(size: 22, weight: .bold))
+                    .foregroundStyle(Portal.ink)
                 Text(place(ad))
                     .font(AppFont.caption)
                     .foregroundStyle(AppColor.mutedForeground)
@@ -110,6 +125,9 @@ struct AdsDashboardView: View {
                 dateRow(copy("Approved", "وُوفق"), ad.dates.approvedAt)
                 dateRow(copy("Published", "نُشر"), ad.dates.publishedAt)
             }
+            .padding(AppSpacing.sm)
+            .background(Portal.page)
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], alignment: .leading, spacing: AppSpacing.sm) {
                 metricCell(copy("Views", "المشاهدات"), ad.metrics.views)
                 metricCell(
@@ -134,7 +152,10 @@ struct AdsDashboardView: View {
             if let url = instagramURL(ad.instagramPost) {
                 Link(destination: url) {
                     Label(copy("View Instagram post", "عرض منشور إنستغرام"), systemImage: "arrow.up.right")
-                        .font(AppFont.secondary)
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Portal.purple)
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .background(Capsule().fill(AppColor.secondary))
                 }
                 .accessibilityHint(copy("Opens the published post on Instagram.", "يفتح المنشور المنشور على إنستغرام."))
             } else {
@@ -150,10 +171,7 @@ struct AdsDashboardView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(AppColor.card)
         .clipShape(RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous)
-                .stroke(AppColor.border, lineWidth: 1)
-        )
+        .appShadow(.card)
     }
 
     private func place(_ ad: CustomerAd) -> String {
@@ -191,8 +209,8 @@ struct AdsDashboardView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             Text(metricText(metric))
-                .font(AppFont.section)
-                .foregroundStyle(metric.count == nil ? AppColor.mutedForeground : AppColor.foreground)
+                .font(metric.count == nil ? AppFont.secondary.weight(.semibold) : .system(size: 22, weight: .bold))
+                .foregroundStyle(metric.count == nil ? AppColor.mutedForeground : Portal.ink)
                 .minimumScaleFactor(0.7)
                 .lineLimit(1)
         }

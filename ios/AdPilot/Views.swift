@@ -14,7 +14,7 @@ struct AuthView: View {
     var body: some View {
         let canSubmit = !model.busy && email.contains("@") && password.count >= 8 && (!registering || name.count >= 2)
         return ScrollView {
-            VStack(alignment: .leading, spacing: AppSpacing.lg) {
+            VStack(alignment: .leading, spacing: AppSpacing.xl) {
                 BrandLockup(language: language)
                 Text(Copy.text(
                     "Tell us what you want to promote. Your AI advertising agency handles the rest.",
@@ -22,7 +22,8 @@ struct AuthView: View {
                     language: language
                 ))
                 .font(AppFont.secondary)
-                .foregroundStyle(AppColor.mutedForeground)
+                .foregroundStyle(Portal.muted)
+                VStack(alignment: .leading, spacing: AppSpacing.md) {
                 Picker("", selection: $registering) {
                     Text(Copy.text("Create account", "حساب جديد", language: language)).tag(true)
                     Text(Copy.text("Sign in", "دخول", language: language)).tag(false)
@@ -81,11 +82,16 @@ struct AuthView: View {
                         }
                     }
                 }
+                }
+                .padding(AppSpacing.lg)
+                .portalSurface()
             }
             .padding(AppSpacing.xl)
+            .padding(.top, AppSpacing.md)
         }
         .scrollDismissesKeyboard(.interactively)
-        .background(AppColor.background)
+        .background(Portal.page)
+        .preferredColorScheme(.light)
     }
 }
 
@@ -97,11 +103,10 @@ struct HomeView: View {
     @State private var selectedAdID: String?
     @State private var notice: String?
 
-    private let page = Color(red: 0.96, green: 0.96, blue: 0.97)
-    private let ink = Color(red: 0.09, green: 0.09, blue: 0.11)
-    private let muted = Color(red: 0.42, green: 0.42, blue: 0.46)
-    private let card = Color(red: 0.11, green: 0.11, blue: 0.13)
-    private let purple = Color(red: 0.45, green: 0.32, blue: 0.96)
+    private let page = Portal.page
+    private let ink = Portal.ink
+    private let muted = Portal.muted
+    private let purple = Portal.purple
 
     var body: some View {
         NavigationStack {
@@ -109,6 +114,11 @@ struct HomeView: View {
                 VStack(alignment: .leading, spacing: AppSpacing.lg) {
                     header
                     VStack(alignment: .leading, spacing: 6) {
+                        if let greeting {
+                            Text(greeting)
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(purple)
+                        }
                         Text(Copy.text("Overview", "نظرة عامة", language: model.language))
                             .font(.system(size: 34, weight: .bold))
                             .foregroundStyle(ink)
@@ -155,15 +165,7 @@ struct HomeView: View {
 
     private var header: some View {
         HStack(spacing: AppSpacing.sm) {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(purple)
-                .frame(width: 36, height: 36)
-                .overlay {
-                    Text("A")
-                        .font(.system(size: 18, weight: .bold))
-                        .foregroundStyle(.white)
-                }
-                .accessibilityHidden(true)
+            PortalMark()
             Text(Copy.text("Ad portal", "بوابة الإعلانات", language: model.language))
                 .font(.system(size: 20, weight: .semibold))
                 .foregroundStyle(ink)
@@ -176,6 +178,7 @@ struct HomeView: View {
                     .foregroundStyle(ink)
                     .frame(width: 44, height: 44)
                     .background(Circle().fill(Color.white))
+                    .appShadow(.card)
             }
             .accessibilityLabel(Copy.text("Notifications", "الإشعارات", language: model.language))
         }
@@ -226,8 +229,9 @@ struct HomeView: View {
         }
         .padding(AppSpacing.lg)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(card)
+        .background(Portal.hero)
         .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .appShadow(.elevated)
     }
 
     private var recentAds: some View {
@@ -252,7 +256,8 @@ struct HomeView: View {
                 .padding(AppSpacing.md)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(Color.white)
-                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: Portal.radius, style: .continuous))
+            .appShadow(.card)
             } else {
                 ForEach(Array(model.campaigns.prefix(3))) { item in
                     Button {
@@ -282,7 +287,8 @@ struct HomeView: View {
                         .padding(AppSpacing.md)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(Color.white)
-                        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        .clipShape(RoundedRectangle(cornerRadius: Portal.radius, style: .continuous))
+            .appShadow(.card)
                     }
                     .accessibilityHint(Copy.text("Opens this ad", "يفتح هذا الإعلان", language: model.language))
                 }
@@ -313,14 +319,15 @@ struct HomeView: View {
                     .foregroundStyle(muted)
                 }
                 Spacer(minLength: 0)
-                Image(systemName: "chevron.right")
+                Image(systemName: "chevron.forward")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(muted)
             }
             .padding(AppSpacing.md)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Color.white)
-            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: Portal.radius, style: .continuous))
+            .appShadow(.card)
         }
         .buttonStyle(.plain)
         .accessibilityHint(Copy.text(
@@ -349,14 +356,15 @@ struct HomeView: View {
                         .foregroundStyle(muted)
                 }
                 Spacer(minLength: 0)
-                Image(systemName: "chevron.right")
+                Image(systemName: "chevron.forward")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(muted)
             }
             .padding(AppSpacing.md)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Color.white)
-            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: Portal.radius, style: .continuous))
+            .appShadow(.card)
         }
     }
 
@@ -373,10 +381,18 @@ struct HomeView: View {
                 Spacer()
             }
             .padding(AppSpacing.lg)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(page)
             .navigationTitle(Copy.text("How publishing works", "كيف يعمل النشر", language: model.language))
             .navigationBarTitleDisplayMode(.inline)
         }
         .presentationDetents([.medium])
+    }
+
+    private var greeting: String? {
+        let name = model.customer?.name.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard !name.isEmpty else { return nil }
+        return Copy.text("Hello, \(name)", "مرحباً، \(name)", language: model.language)
     }
 
     private func statusLine(_ item: Campaign) -> String {
@@ -491,7 +507,9 @@ struct CreativeImage: View {
                     ShareLink(item: file) {
                         Text(Copy.text("Share", "مشاركة", language: model.language))
                             .font(AppFont.button)
+                            .foregroundStyle(Portal.purple)
                             .frame(maxWidth: .infinity, minHeight: 44)
+                            .overlay(Capsule().stroke(Portal.purple, lineWidth: 1))
                     }
                     .accessibilityLabel(Copy.text("Share", "مشاركة", language: model.language))
                 }
@@ -542,7 +560,9 @@ struct CreativeVideo: View {
                     ShareLink(item: file) {
                         Text(Copy.text("Share video", "شارك الفيديو", language: model.language))
                             .font(AppFont.button)
+                            .foregroundStyle(Portal.purple)
                             .frame(maxWidth: .infinity, minHeight: 44)
+                            .overlay(Capsule().stroke(Portal.purple, lineWidth: 1))
                     }
                 }
             } else if failed {
@@ -575,63 +595,92 @@ struct ReelsView: View {
 
     var body: some View {
         NavigationStack {
-            Group {
-                if isLoading && ads.isEmpty {
-                    AppSkeleton()
-                        .padding(AppSpacing.lg)
-                } else if let reelsError = model.reelsError, !reelsError.isEmpty {
-                    VStack(spacing: AppSpacing.md) {
-                        Text(reelsError)
-                            .font(AppFont.secondary)
-                            .foregroundStyle(.white)
-                            .multilineTextAlignment(.center)
-                        AppButton(Copy.text("Retry", "إعادة المحاولة", language: model.language), role: .outline) {
-                            Task { await reloadReels() }
-                        }
-                    }
-                    .padding(AppSpacing.lg)
-                } else if ads.isEmpty {
-                    AppEmptyState(
-                        systemImage: "play.rectangle.on.rectangle",
-                        message: Copy.text(
-                            "No finished ads yet. Generate one and it will play here.",
-                            "لا إعلانات منتهية بعد. ولّد إعلاناً ليظهر هنا.",
-                            language: model.language
-                        ),
-                        actionTitle: Copy.text("Start from Home", "ابدأ من الرئيسية", language: model.language)
-                    ) {
-                        model.tab = 0
-                    }
-                } else {
-                    ScrollView(.vertical) {
-                        LazyVStack(spacing: 0) {
-                            ForEach(ads) { campaign in
-                                ReelPage(
-                                    campaign: campaign,
-                                    playing: model.tab == 2 && currentID == campaign.id
-                                )
-                                .containerRelativeFrame(.vertical)
-                                .id(campaign.id)
+            ZStack(alignment: .top) {
+                Group {
+                    if isLoading && ads.isEmpty {
+                        AppSkeleton()
+                            .padding(AppSpacing.lg)
+                    } else if let reelsError = model.reelsError, !reelsError.isEmpty {
+                        VStack(spacing: AppSpacing.md) {
+                            Text(reelsError)
+                                .font(AppFont.secondary)
+                                .foregroundStyle(Portal.ink)
+                                .multilineTextAlignment(.center)
+                            AppButton(Copy.text("Retry", "إعادة المحاولة", language: model.language), role: .outline) {
+                                Task { await reloadReels() }
                             }
                         }
-                        .scrollTargetLayout()
+                        .padding(AppSpacing.lg)
+                        .portalSurface()
+                        .padding(AppSpacing.lg)
+                    } else if ads.isEmpty {
+                        AppEmptyState(
+                            systemImage: "play.rectangle.on.rectangle",
+                            message: Copy.text(
+                                "No finished ads yet. Generate one and it will play here.",
+                                "لا إعلانات منتهية بعد. ولّد إعلاناً ليظهر هنا.",
+                                language: model.language
+                            ),
+                            actionTitle: Copy.text("Start from Home", "ابدأ من الرئيسية", language: model.language)
+                        ) {
+                            model.tab = 0
+                        }
+                        .padding(AppSpacing.lg)
+                    } else {
+                        ScrollView(.vertical) {
+                            LazyVStack(spacing: 0) {
+                                ForEach(ads) { campaign in
+                                    ReelPage(
+                                        campaign: campaign,
+                                        playing: model.tab == 2 && currentID == campaign.id
+                                    )
+                                    .containerRelativeFrame(.vertical)
+                                    .id(campaign.id)
+                                }
+                            }
+                            .scrollTargetLayout()
+                        }
+                        .scrollTargetBehavior(.paging)
+                        .scrollPosition(id: $currentID)
+                        .scrollIndicators(.hidden)
                     }
-                    .scrollTargetBehavior(.paging)
-                    .scrollPosition(id: $currentID)
-                    .scrollIndicators(.hidden)
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                reelChrome
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color.black)
-            .navigationTitle(Copy.text("Reels", "ريلز", language: model.language))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbarBackground(AppColor.background, for: .navigationBar)
-            .toolbarBackground(.visible, for: .navigationBar)
+            .toolbar(.hidden, for: .navigationBar)
             .task(id: model.tab) {
                 guard model.tab == 2 else { return }
                 await reloadReels()
             }
         }
+    }
+
+    private var reelChrome: some View {
+        HStack {
+            Text(Copy.text("Reels", "ريلز", language: model.language))
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(.white)
+            Spacer(minLength: AppSpacing.sm)
+            if let currentID, let index = ads.firstIndex(where: { $0.id == currentID }) {
+                Text("\(index + 1)/\(ads.count)")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.9))
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 6)
+                    .background(Capsule().fill(.black.opacity(0.35)))
+                    .accessibilityLabel(Copy.text(
+                        "Ad \(index + 1) of \(ads.count)",
+                        "الإعلان \(index + 1) من \(ads.count)",
+                        language: model.language
+                    ))
+            }
+        }
+        .padding(.horizontal, AppSpacing.lg)
+        .padding(.top, AppSpacing.xs)
+        .allowsHitTesting(false)
     }
 
     private func reloadReels() async {
@@ -673,10 +722,21 @@ private struct ReelPage: View {
                 Spacer(minLength: 0)
             }
             .padding(AppSpacing.md)
+            .padding(.top, 28)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             VStack(alignment: .leading, spacing: AppSpacing.sm) {
+                if let creative {
+                    Text(creative.kind == "video"
+                         ? Copy.text("Video", "فيديو", language: model.language)
+                         : Copy.text("Image", "صورة", language: model.language))
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(Capsule().fill(.white.opacity(0.18)))
+                }
                 Text(campaign.displayName)
-                    .font(AppFont.section)
+                    .font(.system(size: 24, weight: .bold))
                     .foregroundStyle(.white)
                     .lineLimit(2)
                 if let name = campaign.businessName, !name.isEmpty {
@@ -692,15 +752,26 @@ private struct ReelPage: View {
                         .foregroundStyle(.white)
                         .padding(.horizontal, AppSpacing.md)
                         .frame(minHeight: 44)
-                        .background(Capsule().fill(.white.opacity(0.18)))
+                        .background(.ultraThinMaterial, in: Capsule())
+                        .overlay(Capsule().stroke(.white.opacity(0.35), lineWidth: 1))
                 }
                 .accessibilityHint(Copy.text("Opens this ad", "يفتح هذا الإعلان", language: model.language))
             }
             .padding(AppSpacing.lg)
+            .padding(.bottom, AppSpacing.sm)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                LinearGradient(colors: [.clear, .black.opacity(0.72)], startPoint: .top, endPoint: .bottom)
-            )
+            .background {
+                LinearGradient(
+                    stops: [
+                        .init(color: .clear, location: 0),
+                        .init(color: .black.opacity(0.55), location: 0.42),
+                        .init(color: .black.opacity(0.88), location: 1),
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                .padding(.top, -140)
+            }
         }
         .clipped()
         .accessibilityElement(children: .contain)
@@ -838,58 +909,83 @@ struct BusinessTab: View {
 
     var body: some View {
         NavigationStack {
-            Group {
-                if isLoading && model.businesses.isEmpty {
-                    AppSkeleton()
-                        .padding(AppSpacing.lg)
-                } else if model.businesses.isEmpty {
-                    AppEmptyState(
-                        systemImage: "building.2",
-                        message: Copy.text("No businesses yet.", "لا أعمال بعد.", language: model.language),
-                        actionTitle: Copy.text("Add", "إضافة", language: model.language)
-                    ) {
-                        Task { _ = await model.startBusiness() }
+            ScrollView {
+                VStack(alignment: .leading, spacing: AppSpacing.lg) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(alignment: .center, spacing: AppSpacing.sm) {
+                            Text(Copy.text("My Business", "أعمالي", language: model.language))
+                                .font(.system(size: 34, weight: .bold))
+                                .foregroundStyle(Portal.ink)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            Button(Copy.text("Add", "إضافة", language: model.language)) {
+                                Task { _ = await model.startBusiness() }
+                            }
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 16)
+                            .frame(minHeight: 40)
+                            .background(Capsule().fill(Portal.purple))
+                            .layoutPriority(1)
+                        }
+                        Text(Copy.text(
+                            "Profiles used when you create an ad.",
+                            "الملفات المستخدمة عند إنشاء إعلان.",
+                            language: model.language
+                        ))
+                        .font(AppFont.secondary)
+                        .foregroundStyle(Portal.muted)
                     }
-                } else {
-                    List {
+                    if isLoading && model.businesses.isEmpty {
+                        AppSkeleton()
+                    } else if model.businesses.isEmpty {
+                        AppEmptyState(
+                            systemImage: "building.2",
+                            message: Copy.text("No businesses yet.", "لا أعمال بعد.", language: model.language),
+                            actionTitle: Copy.text("Add", "إضافة", language: model.language)
+                        ) {
+                            Task { _ = await model.startBusiness() }
+                        }
+                    } else {
                         ForEach(model.businesses) { business in
                             NavigationLink {
                                 BusinessChat(businessId: business.id)
                             } label: {
-                                VStack(alignment: .leading, spacing: AppSpacing.xs) {
-                                    Text(business.name.isEmpty ? Copy.text("New business", "عمل جديد", language: model.language) : business.name)
-                                        .font(AppFont.body)
-                                        .foregroundStyle(AppColor.foreground)
-                                    if business.isActive {
-                                        AppBadge(
-                                            title: Copy.text("Active", "نشط", language: model.language),
-                                            tone: .accent
-                                        )
+                                HStack(spacing: AppSpacing.md) {
+                                    VStack(alignment: .leading, spacing: AppSpacing.xs) {
+                                        Text(business.name.isEmpty ? Copy.text("New business", "عمل جديد", language: model.language) : business.name)
+                                            .font(.system(size: 17, weight: .semibold))
+                                            .foregroundStyle(Portal.ink)
+                                        if business.isActive {
+                                            AppBadge(
+                                                title: Copy.text("Active", "نشط", language: model.language),
+                                                tone: .accent
+                                            )
+                                        }
                                     }
+                                    Spacer(minLength: AppSpacing.sm)
+                                    Image(systemName: "chevron.forward")
+                                        .font(.system(size: 13, weight: .semibold))
+                                        .foregroundStyle(Portal.muted)
                                 }
+                                .padding(AppSpacing.md)
                                 .frame(minHeight: 44, alignment: .leading)
+                                .portalSurface()
                             }
-                            .listRowBackground(AppColor.card)
+                            .buttonStyle(.plain)
                         }
                     }
-                    .scrollContentBackground(.hidden)
                 }
+                .padding(AppSpacing.lg)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(AppColor.background)
-            .navigationTitle(Copy.text("My Business", "أعمالي", language: model.language))
-            .toolbar {
-                Button(Copy.text("Add", "إضافة", language: model.language)) {
-                    Task { _ = await model.startBusiness() }
-                }
-                .frame(minWidth: 44, minHeight: 44)
-            }
+            .background(Portal.page)
+            .toolbar(.hidden, for: .navigationBar)
             .task {
                 isLoading = true
                 await model.refreshLists()
                 isLoading = false
             }
         }
+        .preferredColorScheme(.light)
     }
 }
 
@@ -1015,6 +1111,7 @@ struct BusinessChat: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(AppColor.card)
         .clipShape(RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous))
+        .appShadow(.card)
     }
 
     private func reload() async {
@@ -1181,6 +1278,7 @@ private struct MarketingAgentCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(AppColor.card)
         .clipShape(RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous))
+        .appShadow(.card)
     }
 
     private var spoken: String {
@@ -1262,10 +1360,10 @@ struct NewAdFlow: View {
     @State private var personalWorkspaceID: String?
     @State private var personalWorkspaceRejected = false
 
-    private let page = Color(red: 0.96, green: 0.96, blue: 0.97)
-    private let ink = Color(red: 0.09, green: 0.09, blue: 0.11)
-    private let muted = Color(red: 0.42, green: 0.42, blue: 0.46)
-    private let purple = Color(red: 0.45, green: 0.32, blue: 0.96)
+    private let page = Portal.page
+    private let ink = Portal.ink
+    private let muted = Portal.muted
+    private let purple = Portal.purple
 
     var body: some View {
         Group {
@@ -1340,12 +1438,15 @@ struct NewAdFlow: View {
     }
 
     private func stepChip(_ index: Int, _ title: String) -> some View {
-        Text(title)
+        let active = step == index
+        let done = step > index
+        return Text(title)
             .font(.system(size: 12, weight: .semibold))
-            .foregroundStyle(step == index ? .white : muted)
+            .foregroundStyle(active ? Color.white : (done ? purple : muted))
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
-            .background(Capsule().fill(step == index ? purple : Color.white))
+            .background(Capsule().fill(active ? purple : (done ? AppColor.secondary : Color.white)))
+            .overlay(Capsule().stroke(active || done ? Color.clear : Portal.hairline, lineWidth: 1))
     }
 
     private var setup: some View {
@@ -1418,7 +1519,8 @@ struct NewAdFlow: View {
             .padding(AppSpacing.md)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Color.white)
-            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: Portal.radius, style: .continuous))
+            .appShadow(.card)
         }
     }
 
@@ -1465,7 +1567,8 @@ struct NewAdFlow: View {
             .padding(AppSpacing.md)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Color.white)
-            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: Portal.radius, style: .continuous))
+            .appShadow(.card)
             if showsPersonalWorkspaceNote {
                 Text(personalWorkspaceNote)
                     .font(AppFont.caption)
@@ -1498,6 +1601,7 @@ struct NewAdFlow: View {
                 .foregroundStyle(.white)
                 .frame(maxWidth: .infinity, minHeight: 52)
                 .background(Capsule().fill(purple))
+                .opacity(canAdvance && !sending ? 1 : 0.4)
                 .disabled(!canAdvance || sending)
         }
         .padding(AppSpacing.lg)
@@ -1701,10 +1805,11 @@ struct NewAdFlow: View {
             .padding(AppSpacing.md)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Color.white)
-            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: Portal.radius, style: .continuous))
+            .appShadow(.card)
             .overlay(
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .stroke(selected ? purple : Color.clear, lineWidth: 2)
+                RoundedRectangle(cornerRadius: Portal.radius, style: .continuous)
+                    .stroke(selected ? purple : Portal.hairline, lineWidth: selected ? 2 : 1)
             )
         }
         .buttonStyle(.plain)
@@ -1753,7 +1858,8 @@ struct NewAdFlow: View {
         .padding(AppSpacing.md)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.white)
-        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: Portal.radius, style: .continuous))
+            .appShadow(.card)
     }
 }
 
@@ -1761,25 +1867,16 @@ struct AccountView: View {
     @EnvironmentObject private var model: AppModel
     @State private var editing = false
     @State private var profiles: [ProfileInstagram] = []
-    private let page = Color(red: 0.96, green: 0.96, blue: 0.97)
-    private let ink = Color(red: 0.09, green: 0.09, blue: 0.11)
-    private let muted = Color(red: 0.42, green: 0.42, blue: 0.46)
-    private let purple = Color(red: 0.45, green: 0.32, blue: 0.96)
+    private let page = Portal.page
+    private let ink = Portal.ink
+    private let muted = Portal.muted
+    private let purple = Portal.purple
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: AppSpacing.lg) {
-                    HStack(spacing: AppSpacing.sm) {
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .fill(purple)
-                            .frame(width: 36, height: 36)
-                            .overlay { Text("A").font(.system(size: 18, weight: .bold)).foregroundStyle(.white) }
-                        Text(Copy.text("Ad portal", "بوابة الإعلانات", language: model.language))
-                            .font(.system(size: 20, weight: .semibold))
-                            .foregroundStyle(ink)
-                        Spacer()
-                    }
+                    PortalWordmark(language: model.language)
                     Text(Copy.text("Profile", "الملف", language: model.language))
                         .font(.system(size: 34, weight: .bold))
                         .foregroundStyle(ink)
@@ -1851,7 +1948,8 @@ struct AccountView: View {
                                 .padding(AppSpacing.md)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .background(Color.white)
-                                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                                .clipShape(RoundedRectangle(cornerRadius: Portal.radius, style: .continuous))
+            .appShadow(.card)
                             }
                         }
                     }
@@ -1870,7 +1968,8 @@ struct AccountView: View {
                     .padding(AppSpacing.md)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(Color.white)
-                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: Portal.radius, style: .continuous))
+            .appShadow(.card)
                 }
                 .padding(AppSpacing.lg)
             }
@@ -1886,24 +1985,32 @@ struct AccountView: View {
     }
 
     private func profileRow(title: String, subtitle: String) -> some View {
-        HStack {
+        HStack(spacing: AppSpacing.md) {
+            PortalMonogram(name: model.customer?.name ?? "")
             VStack(alignment: .leading, spacing: 4) {
                 Text(title)
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(ink)
+                if let email = model.customer?.email.trimmingCharacters(in: .whitespacesAndNewlines), !email.isEmpty {
+                    Text(email)
+                        .font(AppFont.caption)
+                        .foregroundStyle(ink)
+                        .lineLimit(1)
+                }
                 Text(subtitle)
                     .font(AppFont.caption)
                     .foregroundStyle(muted)
             }
-            Spacer()
-            Image(systemName: "chevron.right")
+            Spacer(minLength: AppSpacing.sm)
+            Image(systemName: "chevron.forward")
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(muted)
         }
         .padding(AppSpacing.md)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.white)
-        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: Portal.radius, style: .continuous))
+        .appShadow(.card)
     }
 
     private func reloadProfiles() async {
@@ -1983,8 +2090,11 @@ private struct AccountEditor: View {
                 }
                 .padding(AppSpacing.lg)
             }
+            .background(Portal.page)
             .navigationTitle(Copy.text("Your account", "حسابك", language: model.language))
             .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(Portal.page, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
             .onAppear { name = model.customer?.name ?? "" }
         }
     }
@@ -2010,6 +2120,11 @@ struct AgencyQueueView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: AppSpacing.lg) {
+                    PortalWordmark(language: model.language)
+                    PortalTitleBlock(
+                        title: Copy.text("Queue", "القائمة", language: model.language),
+                        subtitle: Copy.text("Agency Instagram", "إنستغرام الوكالة", language: model.language)
+                    )
                     connectionCard
                     linkingButtons
                     if model.queue.isEmpty {
@@ -2029,8 +2144,8 @@ struct AgencyQueueView: View {
                 }
                 .padding(AppSpacing.lg)
             }
-            .background(AppColor.background)
-            .navigationTitle(Copy.text("Agency Instagram", "إنستغرام الوكالة", language: model.language))
+            .background(Portal.page)
+            .toolbar(.hidden, for: .navigationBar)
             .task { await model.loadAgencyQueue() }
             .refreshable { await model.loadAgencyQueue() }
         }
@@ -2049,6 +2164,18 @@ struct AgencyQueueView: View {
         let exact = (ig?.username ?? "").replacingOccurrences(of: "@", with: "").lowercased() == "adpilot.ae"
         let canPublish = ig?.canPublish == true
         return VStack(alignment: .leading, spacing: AppSpacing.sm) {
+            Text(connected && exact
+                 ? Copy.text("Connected", "متصل", language: model.language)
+                 : Copy.text("Not connected", "غير متصل", language: model.language))
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(connected && exact
+                                 ? Color(red: 0.08, green: 0.38, blue: 0.22)
+                                 : AppColor.destructive)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(Capsule().fill(connected && exact
+                                           ? Color(red: 0.84, green: 0.95, blue: 0.86)
+                                           : AppColor.destructive.opacity(0.12)))
             Text(Copy.text("Instagram destination", "وجهة إنستغرام", language: model.language))
                 .font(AppFont.caption)
                 .foregroundStyle(AppColor.mutedForeground)
@@ -2099,6 +2226,7 @@ struct AgencyQueueView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(AppColor.card)
         .clipShape(RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous))
+        .appShadow(.card)
     }
 
     private var linkingButtons: some View {
@@ -2203,6 +2331,7 @@ struct AgencyQueueView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(AppColor.card)
         .clipShape(RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous))
+        .appShadow(.card)
     }
 
     private func queueStatus(_ status: String) -> String {

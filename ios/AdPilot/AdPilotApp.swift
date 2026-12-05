@@ -4,14 +4,18 @@ import SwiftUI
 struct AdPilotApp: App {
     @StateObject private var model = AppModel()
 
+    init() {
+        PortalChrome.install()
+    }
+
     var body: some Scene {
         WindowGroup {
             RootView()
                 .environmentObject(model)
                 .environment(\.layoutDirection, model.language == "ar" ? .rightToLeft : .leftToRight)
-                .tint(AppColor.primary)
-                .preferredColorScheme(.dark)
-                .background(AppColor.background)
+                .tint(Portal.purple)
+                .preferredColorScheme(.light)
+                .background(Portal.page)
                 .task { await model.restore() }
                 .onOpenURL { url in
                     model.handleIncomingURL(url)
@@ -73,8 +77,9 @@ struct MainTabs: View {
             }
             AccountView().tag(4).tabItem { Label(Copy.text("Profile", "الملف", language: model.language), systemImage: "person") }
         }
-        .toolbarBackground(AppColor.background, for: .tabBar)
+        .toolbarBackground(Portal.page, for: .tabBar)
         .toolbarBackground(.visible, for: .tabBar)
+        .toolbarColorScheme(.light, for: .tabBar)
         .sheet(isPresented: $model.showCampaignDetail) {
             CampaignDetailView()
                 .interactiveDismissDisabled(model.busy)

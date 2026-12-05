@@ -25,15 +25,16 @@ struct AppBadge: View {
     private var foreground: Color {
         switch tone {
         case .neutral: return AppColor.mutedForeground
-        case .accent, .positive: return AppColor.primaryForeground
+        case .accent: return AppColor.primary
+        case .positive: return Color(red: 0.08, green: 0.38, blue: 0.22)
         }
     }
 
     private var background: Color {
         switch tone {
         case .neutral: return AppColor.muted
-        case .accent: return AppColor.accent
-        case .positive: return AppColor.primary
+        case .accent: return AppColor.secondary
+        case .positive: return Color(red: 0.84, green: 0.95, blue: 0.86)
         }
     }
 

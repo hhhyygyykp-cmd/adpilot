@@ -26,9 +26,9 @@ enum AppColor {
 
     static let heroGradient = LinearGradient(
         colors: [
-            Color(red: 0.28, green: 0.18, blue: 0.62),
-            Color(red: 0.45, green: 0.22, blue: 0.72),
-            Color(red: 0.20, green: 0.16, blue: 0.42),
+            Color(red: 0.22, green: 0.14, blue: 0.55),
+            Color(red: 0.48, green: 0.28, blue: 0.94),
+            Color(red: 0.16, green: 0.11, blue: 0.38),
         ],
         startPoint: .topLeading,
         endPoint: .bottomTrailing
