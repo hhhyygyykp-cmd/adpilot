@@ -579,6 +579,17 @@ struct ReelsView: View {
                 if isLoading && ads.isEmpty {
                     AppSkeleton()
                         .padding(AppSpacing.lg)
+                } else if let reelsError = model.reelsError, !reelsError.isEmpty {
+                    VStack(spacing: AppSpacing.md) {
+                        Text(reelsError)
+                            .font(AppFont.secondary)
+                            .foregroundStyle(.white)
+                            .multilineTextAlignment(.center)
+                        AppButton(Copy.text("Retry", "إعادة المحاولة", language: model.language), role: .outline) {
+                            Task { await reloadReels() }
+                        }
+                    }
+                    .padding(AppSpacing.lg)
                 } else if ads.isEmpty {
                     AppEmptyState(
                         systemImage: "play.rectangle.on.rectangle",
@@ -618,15 +629,19 @@ struct ReelsView: View {
             .toolbarBackground(.visible, for: .navigationBar)
             .task(id: model.tab) {
                 guard model.tab == 2 else { return }
-                if ads.isEmpty { isLoading = true }
-                let ready = await model.finishedCampaigns()
-                ads = ready
-                if currentID == nil || ready.contains(where: { $0.id == currentID }) == false {
-                    currentID = ready.first?.id
-                }
-                isLoading = false
+                await reloadReels()
             }
         }
+    }
+
+    private func reloadReels() async {
+        if ads.isEmpty { isLoading = true }
+        let ready = await model.finishedCampaigns()
+        ads = ready
+        if currentID == nil || ready.contains(where: { $0.id == currentID }) == false {
+            currentID = ready.first?.id
+        }
+        isLoading = false
     }
 }
 

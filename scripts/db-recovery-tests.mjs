@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  asRecord,
   isCertificateError,
+  isoTimestamp,
   isSchemaError,
   publicDatabaseError,
   recoverDatabaseQuery,
@@ -100,6 +102,17 @@ test("refused pooled connection tries the direct database url", async () => {
   });
   assert.equal(result, "ok");
   assert.deepEqual(seen, ["postgres://pooler.internal/app", "postgres://db.internal/app"]);
+});
+
+test("an unreadable database time does not throw", () => {
+  assert.equal(isoTimestamp(null), null);
+  assert.equal(isoTimestamp(new Date(Number.NaN)), null);
+  assert.equal(isoTimestamp("not-a-date"), null);
+  assert.equal(isoTimestamp("2026-12-05T00:00:00.000Z"), "2026-12-05T00:00:00.000Z");
+  assert.equal(asRecord(null), null);
+  assert.equal(asRecord([1]), null);
+  assert.equal(asRecord(4), null);
+  assert.deepEqual(asRecord({ views: 1 }), { views: 1 });
 });
 
 test("a database failure becomes JSON the phone can read, without the driver text", () => {

@@ -3,6 +3,7 @@ import "server-only";
 import { selectedCopy } from "../agent/strategies";
 import { audit } from "../audit";
 import { newId } from "../crypto";
+import { asRecord, isoTimestamp } from "../db-recovery";
 import { parseJson, sql } from "../db";
 import type {
   Business,
@@ -71,28 +72,24 @@ function pickInsights(raw: Record<string, number>, extras?: { likes?: number; co
 }
 
 export function mapPublication(row: PublicationRow): CampaignPublication {
-  const stored = parseJson<InstagramInsights | null>(row.insights, null);
+  const stored = asRecord(parseJson(row.insights, null));
   return {
     id: row.id,
     campaignId: row.campaign_id,
     creativeId: row.creative_id,
     kind: row.kind,
     caption: row.caption,
-    requestedAt: row.requested_at ? new Date(row.requested_at).toISOString() : null,
-    customerApprovedAt: row.customer_approved_at
-      ? new Date(row.customer_approved_at).toISOString()
-      : null,
+    requestedAt: isoTimestamp(row.requested_at),
+    customerApprovedAt: isoTimestamp(row.customer_approved_at),
     adminAuthorized: Boolean(row.admin_authorized_at),
     status: row.publish_status,
     igMediaId: row.ig_media_id,
     permalink: row.permalink,
-    publishedAt: row.published_at ? new Date(row.published_at).toISOString() : null,
+    publishedAt: isoTimestamp(row.published_at),
     lastError: row.last_error || "",
-    insights: stored && Object.keys(stored).length ? stored : null,
+    insights: stored && Object.keys(stored).length ? (stored as InstagramInsights) : null,
     insightsUnavailable: row.insights_unavailable,
-    insightsFetchedAt: row.insights_fetched_at
-      ? new Date(row.insights_fetched_at).toISOString()
-      : null,
+    insightsFetchedAt: isoTimestamp(row.insights_fetched_at),
   };
 }
 
@@ -118,7 +115,11 @@ export async function listPublicationsForCustomer(
   const map = new Map<string, CampaignPublication[]>();
   if (campaignIds.length === 0) return map;
   const rows = await sql<PublicationRow>(
-    `select * from instagram_publications
+    `select id, customer_id, business_id, campaign_id, creative_id, kind, caption,
+            requested_at, customer_approved_at, admin_authorized_at, admin_authorized_by,
+            publish_status, ig_media_id, permalink, published_at, last_error, insights,
+            insights_fetched_at, insights_unavailable, created_at, updated_at
+     from instagram_publications
      where customer_id = $1
      order by created_at desc`,
     [customerId],

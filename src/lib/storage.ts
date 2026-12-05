@@ -85,12 +85,21 @@ export async function readUpload(storageKey: string): Promise<Buffer> {
   ) {
     throw new Error("invalid_key");
   }
-  const rows = await sql<{ bytes: unknown }>(
-    `select bytes from media_objects where storage_key = $1 limit 1`,
-    [storageKey],
-  );
-  const fromDb = asBuffer(rows[0]?.bytes);
-  if (fromDb) return fromDb;
+  try {
+    const rows = await sql<{ bytes: unknown }>(
+      `select bytes from media_objects where storage_key = $1 limit 1`,
+      [storageKey],
+    );
+    const fromDb = asBuffer(rows[0]?.bytes);
+    if (fromDb) return fromDb;
+  } catch {
+    // The bytea parser can throw in-process. Postgres can hand the same file back as text.
+    const encoded = await sql<{ bytes: string }>(
+      `select encode(bytes, 'base64') as bytes from media_objects where storage_key = $1 limit 1`,
+      [storageKey],
+    );
+    if (encoded[0]?.bytes) return Buffer.from(encoded[0].bytes, "base64");
+  }
   const full = path.join(diskRoot(), storageKey);
   const root = diskRoot() + path.sep;
   if (!full.startsWith(root)) throw new Error("invalid_key");

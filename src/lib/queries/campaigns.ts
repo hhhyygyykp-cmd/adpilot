@@ -18,11 +18,12 @@ import {
   summaryPrompt,
 } from "../conversation/engine";
 import { maybeRefreshInsights, listPublicationsForCustomer } from "../instagram/publications";
-import { importMissingFalVideo, listCreatives } from "./creatives";
+import { importMissingFalVideo, listCreatives, listCreativesForCustomer } from "./creatives";
 import { redactFalMessage } from "../media/fal-key";
 import { buildMediaQuote, falKeyConfigured } from "../media/quote";
 import { emptyFacts } from "../conversation/extract";
 import { newId } from "../crypto";
+import { isoTimestamp } from "../db-recovery";
 import { parseJson, sql } from "../db";
 import { rememberConfirmedBrief } from "./memory";
 import type {
@@ -131,8 +132,8 @@ function mapCampaign(row: CampaignRow): Campaign {
     }),
     interpreter: row.interpreter,
     awaiting,
-    createdAt: new Date(row.created_at).toISOString(),
-    updatedAt: new Date(row.updated_at).toISOString(),
+    createdAt: isoTimestamp(row.created_at) ?? new Date(0).toISOString(),
+    updatedAt: isoTimestamp(row.updated_at) ?? new Date(0).toISOString(),
   };
 }
 
@@ -284,9 +285,15 @@ async function readyPlan(input: {
   };
 }
 
+const CAMPAIGN_LIST_COLUMNS = `c.id, c.customer_id, c.business_id, c.status, c.original_prompt,
+       c.creative_source, c.product_photo_asset_id, c.product_name, c.offer, c.objective,
+       c.format_preference, c.existing_photos_note, c.must_appear, c.audience_note,
+       c.concept_set, c.interpreter, c.generation_status, c.generation_note,
+       c.paid_image_count, c.paid_video_count, c.created_at, c.updated_at`;
+
 export async function listCampaigns(customerId: string): Promise<Campaign[]> {
   const rows = await sql<CampaignRow>(
-    `select c.*, b.name as business_name
+    `select ${CAMPAIGN_LIST_COLUMNS}, b.name as business_name
      from campaigns c
      join businesses b on b.id = c.business_id
      where c.customer_id = $1
@@ -294,12 +301,14 @@ export async function listCampaigns(customerId: string): Promise<Campaign[]> {
     [customerId],
   );
   const campaigns = rows.map(mapCampaign);
-  const publications = await listPublicationsForCustomer(
-    customerId,
-    campaigns.map((item) => item.id),
-  );
+  const ids = campaigns.map((item) => item.id);
+  const [publications, creatives] = await Promise.all([
+    listPublicationsForCustomer(customerId, ids),
+    listCreativesForCustomer(customerId, ids),
+  ]);
   for (const campaign of campaigns) {
     campaign.publications = publications.get(campaign.id) ?? [];
+    campaign.creatives = creatives.get(campaign.id) ?? [];
   }
   return campaigns;
 }
@@ -316,9 +325,13 @@ export async function getCampaign(customerId: string, id: string) {
   if (!rows[0]) return null;
   const campaign = mapCampaign(rows[0]);
   campaign.creatives = await listCreatives(customerId, id);
-  if (await importMissingFalVideo(campaign)) return getCampaign(customerId, id);
+  // A finished Reel only needs the creative rows. Importing a missing fal file or
+  // refreshing Instagram here can run past the phone proxy and come back as HTML.
+  if (campaign.generationStatus === "generating" && (await importMissingFalVideo(campaign))) {
+    return getCampaign(customerId, id);
+  }
   const publications = await listPublicationsForCustomer(customerId, [id]);
-  campaign.publications = await maybeRefreshInsights(publications.get(id) ?? []);
+  campaign.publications = publications.get(id) ?? [];
   return campaign;
 }
 

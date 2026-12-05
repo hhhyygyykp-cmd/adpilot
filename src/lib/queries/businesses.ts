@@ -1,6 +1,7 @@
 import "server-only";
 
 import { newId } from "../crypto";
+import { isoTimestamp } from "../db-recovery";
 import { parseJson, sql } from "../db";
 import { rateLimit } from "../rate-limit";
 import type {
@@ -65,8 +66,8 @@ function mapBusiness(row: BusinessRow): Business {
       messages: [],
       awaiting: "name",
     }),
-    createdAt: new Date(row.created_at).toISOString(),
-    updatedAt: new Date(row.updated_at).toISOString(),
+    createdAt: isoTimestamp(row.created_at) ?? new Date(0).toISOString(),
+    updatedAt: isoTimestamp(row.updated_at) ?? new Date(0).toISOString(),
   };
 }
 
