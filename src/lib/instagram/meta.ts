@@ -14,6 +14,7 @@ import {
   igUserProfileFields,
   readIgUserProfile,
 } from "./discovery";
+import { insightNumber, postedCount } from "./like-count";
 import { buildAuthorizationUrl, type InstagramAccount } from "./oauth";
 
 export class InstagramApiError extends Error {
@@ -445,6 +446,7 @@ export async function fetchPublishedMedia(input: {
   timestamp?: string;
   mediaType?: string;
   likeCount?: number;
+  totalLikeCount?: number;
   commentsCount?: number;
 }> {
   const body = await instagramGet<{
@@ -457,13 +459,25 @@ export async function fetchPublishedMedia(input: {
   }>(`/${input.mediaId}`, input.token, {
     fields: "id,permalink,timestamp,media_type,like_count,comments_count",
   });
+  // total_like_count is the aggregated count (post + promoted + Facebook).
+  // Ask for it on its own so an unsupported field cannot fail the media read.
+  let totalLikeCount: number | undefined;
+  try {
+    const extra = await instagramGet<{ total_like_count?: unknown }>(`/${input.mediaId}`, input.token, {
+      fields: "total_like_count",
+    });
+    totalLikeCount = postedCount(extra.total_like_count);
+  } catch {
+    totalLikeCount = undefined;
+  }
   return {
     id: String(body.id || input.mediaId),
     permalink: body.permalink,
     timestamp: body.timestamp,
     mediaType: body.media_type,
-    likeCount: typeof body.like_count === "number" ? body.like_count : undefined,
-    commentsCount: typeof body.comments_count === "number" ? body.comments_count : undefined,
+    likeCount: postedCount(body.like_count),
+    totalLikeCount,
+    commentsCount: postedCount(body.comments_count),
   };
 }
 
@@ -473,15 +487,19 @@ export async function fetchMediaInsights(input: {
   metrics: string[];
 }): Promise<Record<string, number>> {
   const body = await instagramGet<{
-    data?: Array<{ name?: string; values?: Array<{ value?: number }> }>;
+    data?: Array<{
+      name?: string;
+      values?: Array<{ value?: unknown }>;
+      total_value?: { value?: unknown };
+    }>;
   }>(`/${input.mediaId}/insights`, input.token, {
     metric: input.metrics.join(","),
   });
   const out: Record<string, number> = {};
   for (const row of body.data ?? []) {
     const name = row.name?.trim();
-    const value = row.values?.[0]?.value;
-    if (!name || typeof value !== "number" || Number.isNaN(value)) continue;
+    const value = insightNumber(row);
+    if (!name || value === undefined) continue;
     out[name] = value;
   }
   return out;

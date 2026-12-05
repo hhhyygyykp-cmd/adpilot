@@ -13,6 +13,7 @@ import type {
   InstagramInsights,
   InstagramPublishStatus,
 } from "../types";
+import { selectPostLikeCount } from "./like-count";
 import { fetchMediaInsights, fetchPublishedMedia, publicInstagramError } from "./meta";
 import { readLiveConnection } from "./connection";
 
@@ -54,15 +55,35 @@ export type QueueItem = CampaignPublication & {
 
 // Caption-username taps are not an Instagram media insight. Do not request
 // profile_visits, link_clicks, or follows in their place.
-const INSIGHT_KEYS = ["views", "impressions", "reach", "likes", "comments", "shares", "saved", "saves"] as const;
+const INSIGHT_KEYS = [
+  "views",
+  "impressions",
+  "reach",
+  "likes",
+  "total_likes",
+  "comments",
+  "shares",
+  "saved",
+  "saves",
+] as const;
 
-function pickInsights(raw: Record<string, number>, extras?: { likes?: number; comments?: number }): InstagramInsights | null {
+function pickInsights(
+  raw: Record<string, number>,
+  extras?: { likes?: number; totalLikes?: number; comments?: number },
+): InstagramInsights | null {
   const out: InstagramInsights = {};
   if (typeof raw.views === "number") out.views = raw.views;
   if (typeof raw.impressions === "number") out.impressions = raw.impressions;
   if (typeof raw.reach === "number") out.reach = raw.reach;
-  if (typeof raw.likes === "number") out.likes = raw.likes;
-  else if (typeof extras?.likes === "number") out.likes = extras.likes;
+  // Insights `likes` can stay 0 after the post's like_count is already higher.
+  // Keep the highest count Instagram returned, including a real 0.
+  const likes = selectPostLikeCount({
+    likeCount: extras?.likes,
+    totalLikeCount: extras?.totalLikes,
+    insightLikes: raw.likes,
+    insightTotalLikes: raw.total_likes,
+  });
+  if (likes !== undefined) out.likes = likes;
   if (typeof raw.comments === "number") out.comments = raw.comments;
   else if (typeof extras?.comments === "number") out.comments = extras.comments;
   if (typeof raw.shares === "number") out.shares = raw.shares;
@@ -469,7 +490,11 @@ export async function refreshPublicationInsights(
     } else if (failed.length) {
       unavailable = `Some Instagram insight metrics are unavailable.`;
     }
-    const insights = pickInsights(raw, { likes: media.likeCount, comments: media.commentsCount });
+    const insights = pickInsights(raw, {
+      likes: media.likeCount,
+      totalLikes: media.totalLikeCount,
+      comments: media.commentsCount,
+    });
     if (!insights && !unavailable) {
       unavailable = "Instagram did not return any of the requested insight metrics.";
     }
