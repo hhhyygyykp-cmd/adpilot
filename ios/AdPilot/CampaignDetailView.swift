@@ -47,9 +47,11 @@ struct CampaignDetailView: View {
                     ProgressView().padding()
                 }
             }
-            .background(AppColor.background)
+            .background(Portal.page)
             .navigationTitle(copy("Your ad", "إعلانك"))
             .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(Portal.page, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
             .task(id: "\(model.campaign?.id ?? "")-\(model.campaign?.generationStatus ?? "")-\(model.busy)") {
                 while !Task.isCancelled && !model.busy && model.campaign?.generationStatus == "generating" {
                     do { try await Task.sleep(nanoseconds: 4_000_000_000) } catch { break }
@@ -102,7 +104,9 @@ struct CampaignDetailView: View {
 
     private func overview(_ campaign: Campaign) -> some View {
         VStack(alignment: .leading, spacing: AppSpacing.sm) {
-            Text(campaign.displayName).font(AppFont.screenTitle)
+            Text(campaign.displayName)
+                .font(.system(size: 28, weight: .bold))
+                .foregroundStyle(Portal.ink)
             if let business = campaign.businessName, !business.isEmpty { Text(business).foregroundStyle(AppColor.mutedForeground) }
             if let brief = campaign.originalPrompt.components(separatedBy: "\n").first(where: { $0.hasPrefix("Ad brief:") }) {
                 Text(brief.replacingOccurrences(of: "Ad brief:", with: "").trimmingCharacters(in: .whitespacesAndNewlines))
@@ -118,10 +122,13 @@ struct CampaignDetailView: View {
                     revisedBrief = briefText(campaign)
                     editingBrief = true
                 }
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(Portal.purple)
                 .disabled(model.busy)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(AppSpacing.md)
+        .portalSurface()
     }
 
     private func briefText(_ campaign: Campaign) -> String {
@@ -156,6 +163,8 @@ struct CampaignDetailView: View {
             }
             AppButton(copy("Cancel", "إلغاء"), role: .outline, isEnabled: !model.busy) { editingBrief = false }
         }
+        .padding(AppSpacing.md)
+        .portalSurface()
     }
 
     private func questions(_ campaign: Campaign) -> some View {
@@ -172,6 +181,8 @@ struct CampaignDetailView: View {
                 }
             }
         }
+        .padding(AppSpacing.md)
+        .portalSurface()
     }
 
     private func concepts(_ campaign: Campaign) -> some View {
@@ -188,17 +199,26 @@ struct CampaignDetailView: View {
                             HStack {
                                 Text(concept.title).font(AppFont.section)
                                 Spacer()
-                                if (set.selectedId ?? set.recommendedId) == concept.id { Image(systemName: "checkmark.circle.fill") }
-                                else if set.recommendedId == concept.id { Text(copy("Recommended", "مقترح")).font(AppFont.caption) }
+                                if (set.selectedId ?? set.recommendedId) == concept.id {
+                                    Image(systemName: "checkmark.circle.fill").foregroundStyle(Portal.purple)
+                                } else if set.recommendedId == concept.id {
+                                    Text(copy("Recommended", "مقترح"))
+                                        .font(.system(size: 12, weight: .semibold))
+                                        .foregroundStyle(Portal.purple)
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 4)
+                                        .background(Capsule().fill(AppColor.secondary))
+                                }
                             }
                             Text(concept.hook).font(AppFont.secondary)
                             if !concept.supportingCopy.isEmpty { Text(concept.supportingCopy).font(AppFont.caption) }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(AppSpacing.md)
-                        .background(AppColor.card)
-                        .clipShape(RoundedRectangle(cornerRadius: AppRadius.card))
-                        .overlay(RoundedRectangle(cornerRadius: AppRadius.card).stroke((set.selectedId ?? set.recommendedId) == concept.id ? AppColor.primary : AppColor.border, lineWidth: 1))
+                        .background((set.selectedId ?? set.recommendedId) == concept.id ? AppColor.secondary : AppColor.card)
+                        .clipShape(RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous).stroke((set.selectedId ?? set.recommendedId) == concept.id ? AppColor.primary : AppColor.border, lineWidth: (set.selectedId ?? set.recommendedId) == concept.id ? 2 : 1))
+                        .appShadow(.card)
                     }
                     .buttonStyle(.plain)
                     .disabled(model.busy)
@@ -246,6 +266,8 @@ struct CampaignDetailView: View {
             if campaign.generationStatus == "generating" { ProgressView(copy("Generating…", "جارٍ الإنشاء…")) }
             if !campaign.generationNote.isEmpty { Text(campaign.generationNote).font(AppFont.caption).foregroundStyle(AppColor.mutedForeground) }
         }
+        .padding(AppSpacing.md)
+        .portalSurface()
     }
 
     private func creatives(_ campaign: Campaign) -> some View {
@@ -274,7 +296,8 @@ struct CampaignDetailView: View {
                 }
                 .padding(AppSpacing.md)
                 .background(AppColor.card)
-                .clipShape(RoundedRectangle(cornerRadius: AppRadius.card))
+                .clipShape(RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous))
+                .appShadow(.card)
             }
         }
     }
@@ -289,20 +312,39 @@ struct AllAdsView: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                if model.campaigns.isEmpty {
-                    Text(Copy.text("No ads yet.", "لا إعلانات بعد.", language: model.language))
-                } else {
-                    ForEach(model.campaigns) { campaign in
-                        Button { onSelect(campaign.id) } label: {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(campaign.displayName).font(AppFont.secondary)
-                                Text(status(campaign)).font(AppFont.caption).foregroundStyle(AppColor.mutedForeground)
+            ScrollView {
+                VStack(alignment: .leading, spacing: AppSpacing.sm) {
+                    if model.campaigns.isEmpty {
+                        Text(Copy.text("No ads yet.", "لا إعلانات بعد.", language: model.language))
+                            .font(AppFont.secondary)
+                            .foregroundStyle(Portal.muted)
+                    } else {
+                        ForEach(model.campaigns) { campaign in
+                            Button { onSelect(campaign.id) } label: {
+                                HStack(spacing: AppSpacing.md) {
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(campaign.displayName)
+                                            .font(.system(size: 16, weight: .semibold))
+                                            .foregroundStyle(Portal.ink)
+                                        Text(status(campaign))
+                                            .font(AppFont.caption)
+                                            .foregroundStyle(Portal.muted)
+                                    }
+                                    Spacer(minLength: AppSpacing.sm)
+                                    Image(systemName: "chevron.forward")
+                                        .font(.system(size: 13, weight: .semibold))
+                                        .foregroundStyle(Portal.muted)
+                                }
+                                .padding(AppSpacing.md)
+                                .portalSurface()
                             }
+                            .buttonStyle(.plain)
                         }
                     }
                 }
+                .padding(AppSpacing.lg)
             }
+            .background(Portal.page)
             .navigationTitle(Copy.text("All ads", "كل الإعلانات", language: model.language))
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button(Copy.text("Close", "إغلاق", language: model.language)) { dismiss() } } }
             .refreshable { await model.refreshLists() }

@@ -9,8 +9,10 @@ struct AppEmptyState: View {
     var body: some View {
         VStack(spacing: AppSpacing.md) {
             Image(systemName: systemImage)
-                .font(AppFont.screenTitle)
-                .foregroundStyle(AppColor.accent)
+                .font(.system(size: 22, weight: .semibold))
+                .foregroundStyle(AppColor.primary)
+                .frame(width: 56, height: 56)
+                .background(Circle().fill(AppColor.secondary))
                 .accessibilityHidden(true)
             Text(message)
                 .font(AppFont.secondary)
@@ -22,6 +24,9 @@ struct AppEmptyState: View {
         }
         .frame(maxWidth: .infinity)
         .padding(AppSpacing.xl)
+        .background(AppColor.card)
+        .clipShape(RoundedRectangle(cornerRadius: Portal.radius, style: .continuous))
+        .appShadow(.card)
         .accessibilityElement(children: .contain)
     }
 }
