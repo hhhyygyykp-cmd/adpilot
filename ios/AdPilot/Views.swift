@@ -569,9 +569,24 @@ struct CreativeVideo: View {
 
 struct ReelsView: View {
     @EnvironmentObject private var model: AppModel
-    @State private var ads: [Campaign] = []
+    @State private var ads: [PublishedReel] = []
     @State private var isLoading = true
     @State private var currentID: String?
+    @State private var next: String?
+    @State private var error: String?
+    @State private var openSheet: FeedSheet?
+    @State private var savingLikes: Set<String> = []
+
+    private enum FeedSheet: Identifiable {
+        case advertiser(PublishedReel), comments(PublishedReel)
+
+        var id: String {
+            switch self {
+            case .advertiser(let reel): return "advertiser-\(reel.id)"
+            case .comments(let reel): return "comments-\(reel.id)"
+            }
+        }
+    }
 
     var body: some View {
         NavigationStack {
@@ -579,23 +594,17 @@ struct ReelsView: View {
                 if isLoading && ads.isEmpty {
                     AppSkeleton()
                         .padding(AppSpacing.lg)
-                } else if let reelsError = model.reelsError, !reelsError.isEmpty {
-                    VStack(spacing: AppSpacing.md) {
-                        Text(reelsError)
-                            .font(AppFont.secondary)
-                            .foregroundStyle(.white)
-                            .multilineTextAlignment(.center)
-                        AppButton(Copy.text("Retry", "إعادة المحاولة", language: model.language), role: .outline) {
-                            Task { await reloadReels() }
-                        }
+                } else if let error, ads.isEmpty {
+                    AppEmptyState(systemImage: "exclamationmark.circle", message: error,
+                                  actionTitle: Copy.text("Retry", "أعد المحاولة", language: model.language)) {
+                        Task { await load() }
                     }
-                    .padding(AppSpacing.lg)
                 } else if ads.isEmpty {
                     AppEmptyState(
                         systemImage: "play.rectangle.on.rectangle",
                         message: Copy.text(
-                            "No finished ads yet. Generate one and it will play here.",
-                            "لا إعلانات منتهية بعد. ولّد إعلاناً ليظهر هنا.",
+                            "Ads appear here once the agency publishes them.",
+                            "تظهر الإعلانات هنا بعد نشرها من الوكالة.",
                             language: model.language
                         ),
                         actionTitle: Copy.text("Start from Home", "ابدأ من الرئيسية", language: model.language)
@@ -605,13 +614,17 @@ struct ReelsView: View {
                 } else {
                     ScrollView(.vertical) {
                         LazyVStack(spacing: 0) {
-                            ForEach(ads) { campaign in
+                            ForEach(ads) { reel in
                                 ReelPage(
-                                    campaign: campaign,
-                                    playing: model.tab == 2 && currentID == campaign.id
+                                    reel: reel,
+                                    playing: model.tab == 2 && currentID == reel.id && openSheet == nil,
+                                    savingLike: savingLikes.contains(reel.id),
+                                    toggleLike: { Task { await like(reel.id) } },
+                                    openComments: { openSheet = .comments(reel) },
+                                    openAdvertiser: { openSheet = .advertiser(reel) }
                                 )
                                 .containerRelativeFrame(.vertical)
-                                .id(campaign.id)
+                                .id(reel.id)
                             }
                         }
                         .scrollTargetLayout()
@@ -619,6 +632,7 @@ struct ReelsView: View {
                     .scrollTargetBehavior(.paging)
                     .scrollPosition(id: $currentID)
                     .scrollIndicators(.hidden)
+                    .refreshable { await load() }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -629,82 +643,499 @@ struct ReelsView: View {
             .toolbarBackground(.visible, for: .navigationBar)
             .task(id: model.tab) {
                 guard model.tab == 2 else { return }
-                await reloadReels()
+                await load()
+            }
+            .onChange(of: currentID) { _, id in
+                if id == ads.last?.id, let next { Task { await load(before: next) } }
+            }
+            .sheet(item: $openSheet) { sheet in
+                switch sheet {
+                case .advertiser(let reel):
+                    AdvertiserPage(reel: reel)
+                case .comments(let reel):
+                    ReelCommentsView(reel: reel) { count in
+                        if let index = ads.firstIndex(where: { $0.id == reel.id }) { ads[index].commentCount = count }
+                    }
+                    .presentationDetents([.medium, .large])
+                }
             }
         }
     }
 
-    private func reloadReels() async {
-        if ads.isEmpty { isLoading = true }
-        let ready = await model.finishedCampaigns()
-        ads = ready
-        if currentID == nil || ready.contains(where: { $0.id == currentID }) == false {
-            currentID = ready.first?.id
+    private func like(_ id: String) async {
+        guard !savingLikes.contains(id), let reel = ads.first(where: { $0.id == id }) else { return }
+        savingLikes.insert(id)
+        defer { savingLikes.remove(id) }
+        do {
+            let state = try await model.setReelLike(id, liked: reel.liked != true)
+            if let index = ads.firstIndex(where: { $0.id == id }) {
+                ads[index].liked = state.liked
+                ads[index].likeCount = state.likeCount
+            }
+            AppHaptic.notify(success: true)
+        } catch {
+            model.errorMessage = error.localizedDescription
         }
-        isLoading = false
+    }
+
+    private func load(before: String? = nil) async {
+        isLoading = true
+        defer { isLoading = false }
+        do {
+            let page = try await model.publishedReels(before: before)
+            guard !Task.isCancelled else { return }
+            guard before == nil || before == next else { return }
+            if before == nil { ads = page.reels }
+            else {
+                let existing = Set(ads.map(\.id))
+                ads.append(contentsOf: page.reels.filter { !existing.contains($0.id) })
+            }
+            next = page.next
+            if !ads.contains(where: { $0.id == currentID }) { currentID = ads.first?.id }
+            error = nil
+        } catch {
+            if !Task.isCancelled { self.error = error.localizedDescription }
+        }
     }
 }
 
 private struct ReelPage: View {
     @EnvironmentObject private var model: AppModel
-    let campaign: Campaign
+    let reel: PublishedReel
     let playing: Bool
-
-    private var creative: Creative? {
-        campaign.creatives.first { $0.kind == "video" }
-            ?? campaign.creatives.first { $0.kind == "image" }
-    }
+    let savingLike: Bool
+    let toggleLike: () -> Void
+    let openComments: () -> Void
+    let openAdvertiser: () -> Void
 
     var body: some View {
         ZStack(alignment: .bottomLeading) {
             Color.black
-            if let creative {
-                if creative.kind == "video" {
-                    ReelVideo(id: creative.id, playing: playing)
-                } else {
-                    ReelStill(id: creative.id)
+            GeometryReader { geometry in
+                Group {
+                    if reel.kind == "video" { ReelVideo(id: reel.id, playing: playing) }
+                    else { ReelStill(id: reel.id) }
                 }
+                .frame(width: geometry.size.width, height: geometry.size.height)
+                .clipped()
             }
-            VStack {
-                HStack {
-                    AdNamePlate(name: campaign.displayName)
-                    Spacer(minLength: 0)
-                }
+            LinearGradient(stops: [.init(color: .clear, location: 0.35), .init(color: .black.opacity(0.88), location: 1)],
+                           startPoint: .top, endPoint: .bottom)
+                .allowsHitTesting(false)
+            HStack(alignment: .bottom, spacing: AppSpacing.md) {
+                caption
                 Spacer(minLength: 0)
+                actions
             }
-            .padding(AppSpacing.md)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            VStack(alignment: .leading, spacing: AppSpacing.sm) {
-                Text(campaign.displayName)
-                    .font(AppFont.section)
-                    .foregroundStyle(.white)
-                    .lineLimit(2)
-                if let name = campaign.businessName, !name.isEmpty {
-                    Text(name)
-                        .font(AppFont.caption)
-                        .foregroundStyle(.white.opacity(0.85))
-                }
-                Button {
-                    Task { await model.openCampaign(campaign.id) }
-                } label: {
-                    Text(Copy.text("Open ad", "افتح الإعلان", language: model.language))
-                        .font(AppFont.button)
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, AppSpacing.md)
-                        .frame(minHeight: 44)
-                        .background(Capsule().fill(.white.opacity(0.18)))
-                }
-                .accessibilityHint(Copy.text("Opens this ad", "يفتح هذا الإعلان", language: model.language))
-            }
-            .padding(AppSpacing.lg)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                LinearGradient(colors: [.clear, .black.opacity(0.72)], startPoint: .top, endPoint: .bottom)
-            )
+            .padding(.horizontal, AppSpacing.lg)
+            .padding(.bottom, AppSpacing.xl + AppSpacing.lg)
         }
         .clipped()
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(campaign.title)
+    }
+
+    private var caption: some View {
+        VStack(alignment: .leading, spacing: AppSpacing.sm) {
+            Button(action: openAdvertiser) {
+                HStack(spacing: 5) {
+                    Text(reel.advertiserName).font(AppFont.section).lineLimit(2)
+                    Image(systemName: "chevron.right").font(.caption2.bold())
+                }
+                .foregroundStyle(.white)
+                .frame(minHeight: 44, alignment: .leading)
+            }
+            .buttonStyle(.plain)
+            if !reel.caption.isEmpty {
+                Text(reel.caption).font(AppFont.secondary).foregroundStyle(.white.opacity(0.9)).lineLimit(3)
+            }
+            if let url = reel.orderUrl {
+                Link(destination: url) {
+                    Label(Copy.text("Shop", "تسوّق", language: model.language), systemImage: "arrow.up.right")
+                        .font(.subheadline.weight(.semibold))
+                        .padding(.horizontal, 15)
+                        .frame(minHeight: 44)
+                        .foregroundStyle(.white)
+                        .background(.white.opacity(0.17), in: Capsule())
+                }
+            }
+        }
+        .multilineTextAlignment(.leading)
+    }
+
+    private var actions: some View {
+        VStack(spacing: 13) {
+            Button(action: openAdvertiser) { ReelAvatar(name: reel.advertiserName, size: 48) }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Copy.text("Open \(reel.advertiserName)’s profile", "افتح ملف \(reel.advertiserName)", language: model.language))
+            Button(action: toggleLike) {
+                ReelAction(icon: reel.liked == true ? "heart.fill" : "heart", count: reel.likeCount ?? 0, active: reel.liked == true)
+            }
+            .buttonStyle(.plain)
+            .disabled(savingLike)
+            .accessibilityLabel(reel.liked == true ? Copy.text("Unlike", "إلغاء الإعجاب", language: model.language) : Copy.text("Like", "إعجاب", language: model.language))
+            .accessibilityValue((reel.likeCount ?? 0).formatted())
+            Button(action: openComments) { ReelAction(icon: "bubble", count: reel.commentCount ?? 0) }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Copy.text("Comments", "التعليقات", language: model.language))
+                .accessibilityValue((reel.commentCount ?? 0).formatted())
+            ShareLink(item: reel.shareURL) { ReelAction(icon: "square.and.arrow.up") }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Copy.text("Share ad", "مشاركة الإعلان", language: model.language))
+        }
+    }
+}
+
+private struct ReelAvatar: View {
+    let name: String
+    let size: CGFloat
+
+    var body: some View {
+        Text(String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(1)).uppercased())
+            .font(.system(size: size * 0.4, weight: .heavy, design: .rounded))
+            .foregroundStyle(.white)
+            .frame(width: size, height: size)
+            .background {
+                Circle().fill(LinearGradient(colors: [Color(red: 0.66, green: 0.36, blue: 0.99), Color(red: 0.35, green: 0.18, blue: 0.78)],
+                                             startPoint: .topLeading, endPoint: .bottomTrailing))
+            }
+            .overlay { Circle().strokeBorder(.white.opacity(0.65), lineWidth: 2) }
+            .accessibilityHidden(true)
+    }
+}
+
+private struct ReelAction: View {
+    let icon: String
+    var count: Int? = nil
+    var active = false
+
+    var body: some View {
+        VStack(spacing: 3) {
+            Image(systemName: icon)
+                .font(.system(size: 21, weight: .semibold))
+                .foregroundStyle(active ? Color(red: 1, green: 0.40, blue: 0.57) : .white)
+                .frame(width: 46, height: 46)
+                .background(.black.opacity(0.38), in: Circle())
+                .overlay { Circle().strokeBorder(.white.opacity(0.2), lineWidth: 1) }
+            if let count {
+                Text(count.formatted(.number.notation(.compactName)))
+                    .font(.caption2.weight(.semibold)).foregroundStyle(.white)
+                    .shadow(color: .black, radius: 2)
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+private struct ReelCommentsView: View {
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    let reel: PublishedReel
+    let onCountChange: (Int) -> Void
+    @State private var comments: [ReelComment] = []
+    @State private var next: String?
+    @State private var text = ""
+    @State private var commentID = UUID()
+    @State private var busy = false
+    @State private var loaded = false
+    @State private var error: String?
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: AppSpacing.md) {
+                    if let error {
+                        Text(error).font(AppFont.caption).foregroundStyle(AppColor.destructive)
+                        if !loaded {
+                            Button(local("Retry", "أعد المحاولة")) { Task { await load() } }.disabled(busy)
+                        }
+                    }
+                    if !loaded && busy { ProgressView().frame(maxWidth: .infinity) }
+                    if loaded && comments.isEmpty {
+                        AppEmptyState(systemImage: "bubble", message: local("Be the first to comment.", "كن أول من يعلّق."))
+                    }
+                    ForEach(comments) { comment in
+                        HStack(alignment: .top, spacing: AppSpacing.sm) {
+                            ReelAvatar(name: comment.author, size: 32)
+                            VStack(alignment: .leading, spacing: 4) {
+                                HStack(spacing: 8) {
+                                    Text(comment.author).font(.subheadline.weight(.semibold))
+                                    if let date = try? Date(comment.createdAt, strategy: .iso8601.year().month().day().time(includingFractionalSeconds: true).timeZone(separator: .colon)) {
+                                        Text(date, style: .relative).font(.caption2).foregroundStyle(AppColor.mutedForeground)
+                                    }
+                                }
+                                Text(comment.body).font(.subheadline).textSelection(.enabled)
+                            }
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.vertical, 4)
+                    }
+                    if let next {
+                        Button(local("Earlier comments", "تعليقات أقدم")) { Task { await load(before: next) } }.disabled(busy)
+                    }
+                }
+                .padding(AppSpacing.lg)
+            }
+            .safeAreaInset(edge: .bottom) { composer }
+            .background(AppColor.background)
+            .navigationTitle(local("Comments", "التعليقات"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button(local("Done", "تم")) { dismiss() } } }
+            .task { await load() }
+        }
+    }
+
+    private var composer: some View {
+        HStack(alignment: .bottom, spacing: AppSpacing.sm) {
+            TextField(local("Write a comment…", "اكتب تعليقاً…"), text: $text, axis: .vertical)
+                .lineLimit(1...3)
+                .padding(.horizontal, AppSpacing.md)
+                .frame(minHeight: 44)
+                .background(AppColor.card, in: RoundedRectangle(cornerRadius: 20))
+                .disabled(busy)
+                .onChange(of: text) { _, _ in commentID = UUID() }
+            Button {
+                Task { await post() }
+            } label: {
+                Image(systemName: "arrow.up").font(.headline.weight(.bold))
+                    .foregroundStyle(.white).frame(width: 44, height: 44)
+                    .background(AppColor.primary, in: Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(local("Post comment", "انشر التعليق"))
+            .disabled(busy || cleanText.isEmpty || cleanText.utf16.count > 500)
+            .opacity(busy || cleanText.isEmpty || cleanText.utf16.count > 500 ? 0.45 : 1)
+        }
+        .padding(.horizontal, AppSpacing.lg)
+        .padding(.vertical, AppSpacing.sm)
+        .background(.regularMaterial)
+    }
+
+    private var cleanText: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    private func load(before: String? = nil) async {
+        guard !busy else { return }
+        busy = true
+        defer { busy = false }
+        do { update(try await model.reelComments(reel.id, before: before), append: before != nil) }
+        catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+    }
+
+    private func post() async {
+        guard !busy else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            update(try await model.postReelComment(reel.id, commentID: commentID, text: cleanText), append: false)
+            text = ""
+            AppHaptic.notify(success: true)
+        } catch { self.error = error.localizedDescription }
+    }
+
+    private func update(_ page: ReelCommentsPayload, append: Bool) {
+        if append {
+            let current = Set(comments.map(\.id))
+            comments.append(contentsOf: page.comments.filter { !current.contains($0.id) })
+        } else { comments = page.comments }
+        next = page.next
+        onCountChange(page.commentCount)
+        loaded = true
+        error = nil
+    }
+
+    private func local(_ en: String, _ ar: String) -> String { Copy.text(en, ar, language: model.language) }
+}
+
+private struct AdvertiserPage: View {
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var profile: AdvertiserPayload?
+    @State private var ads: [PublishedReel] = []
+    @State private var next: String?
+    @State private var showingCatalog = false
+    @State private var loading = false
+    @State private var error: String?
+    let reel: PublishedReel
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: AppSpacing.lg) {
+                    header
+                    if let profile {
+                        Picker(local("Profile section", "قسم الملف"), selection: $showingCatalog) {
+                            Text(local("Ads", "الإعلانات")).tag(false)
+                            Text(local("Catalog", "الكتالوج")).tag(true)
+                        }
+                        .pickerStyle(.segmented)
+                        if showingCatalog { catalog(profile.products) }
+                        else { adGrid }
+                    } else if loading {
+                        ProgressView().frame(maxWidth: .infinity)
+                    }
+                    if let error {
+                        Text(error).font(AppFont.caption).foregroundStyle(AppColor.destructive)
+                        Button(local("Retry", "أعد المحاولة")) {
+                            Task { await load(before: profile == nil ? nil : next) }
+                        }
+                        .disabled(loading)
+                    }
+                }
+                .padding(AppSpacing.lg)
+            }
+            .background(AppColor.background)
+            .navigationTitle(local("Advertiser", "المعلن"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button(local("Close", "إغلاق")) { dismiss() } } }
+            .task { if profile == nil { await load() } }
+        }
+    }
+
+    private var header: some View {
+        let name = profile?.name ?? reel.advertiserName
+        let orderURL = profile == nil ? reel.orderUrl : profile?.orderUrl
+        return VStack(alignment: .leading, spacing: AppSpacing.md) {
+            HStack(alignment: .center, spacing: AppSpacing.md) {
+                ReelAvatar(name: name, size: 68)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(name).font(AppFont.screenTitle)
+                    if let profile {
+                        Text(profile.isIndividual ? local("Creator", "منشئ محتوى") : local("Business", "شركة"))
+                            .font(AppFont.caption).foregroundStyle(AppColor.mutedForeground)
+                    }
+                }
+            }
+            if let url = orderURL {
+                Link(destination: url) {
+                    Label(local("Visit store", "زيارة المتجر"), systemImage: "arrow.up.right")
+                        .font(AppFont.button)
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity, minHeight: 46)
+                        .background(AppColor.primary, in: Capsule())
+                }
+            }
+        }
+        .padding(AppSpacing.lg)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background {
+            RoundedRectangle(cornerRadius: AppRadius.card)
+                .fill(LinearGradient(colors: [AppColor.primary.opacity(0.21), AppColor.card], startPoint: .topLeading, endPoint: .bottomTrailing))
+        }
+    }
+
+    private var adGrid: some View {
+        VStack(alignment: .leading, spacing: AppSpacing.md) {
+            if ads.isEmpty {
+                AppEmptyState(systemImage: "play.rectangle", message: local("No published ads yet.", "لا توجد إعلانات منشورة بعد."))
+            }
+            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: AppSpacing.md) {
+                ForEach(ads) { ad in
+                    NavigationLink {
+                        ReelAdDetail(reel: ad)
+                    } label: {
+                        adTile(ad)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            if let next {
+                AppButton(local("More ads", "المزيد من الإعلانات"), role: .outline, isLoading: loading) {
+                    Task { await load(before: next) }
+                }
+            }
+        }
+    }
+
+    private func adTile(_ ad: PublishedReel) -> some View {
+        ZStack(alignment: .bottomLeading) {
+            if ad.kind == "image" {
+                GeometryReader { geometry in
+                    ReelStill(id: ad.id).frame(width: geometry.size.width, height: geometry.size.height).clipped()
+                }
+            } else {
+                LinearGradient(colors: [AppColor.primary.opacity(0.34), AppColor.card], startPoint: .topTrailing, endPoint: .bottomLeading)
+                Image(systemName: "play.circle.fill").font(.system(size: 35)).foregroundStyle(.white.opacity(0.92))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            LinearGradient(colors: [.clear, .black.opacity(0.86)], startPoint: .center, endPoint: .bottom)
+            Text(ad.caption.isEmpty ? local(ad.kind == "video" ? "Video ad" : "Image ad", ad.kind == "video" ? "إعلان فيديو" : "إعلان مصوّر") : ad.caption)
+                .font(AppFont.caption).foregroundStyle(.white).lineLimit(2)
+                .multilineTextAlignment(.leading).padding(AppSpacing.sm)
+        }
+        .frame(height: 190)
+        .clipShape(RoundedRectangle(cornerRadius: AppRadius.card))
+    }
+
+    private func catalog(_ products: [CatalogProduct]) -> some View {
+        VStack(alignment: .leading, spacing: AppSpacing.sm) {
+            if products.isEmpty {
+                AppEmptyState(systemImage: "bag", message: local("This advertiser hasn’t added products yet.", "لم يُضف المعلن منتجات بعد."))
+            }
+            ForEach(products) { product in
+                HStack(alignment: .top, spacing: AppSpacing.sm) {
+                    Image(systemName: "bag").foregroundStyle(AppColor.primary).padding(9)
+                        .background(AppColor.primary.opacity(0.13), in: RoundedRectangle(cornerRadius: 10))
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text(product.name).font(AppFont.section)
+                        if !product.description.isEmpty {
+                            Text(product.description).font(AppFont.secondary).foregroundStyle(AppColor.mutedForeground)
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(AppSpacing.md)
+                .background(AppColor.card, in: RoundedRectangle(cornerRadius: AppRadius.card))
+            }
+        }
+    }
+
+    private func load(before: String? = nil) async {
+        guard !loading else { return }
+        loading = true
+        defer { loading = false }
+        do {
+            if let before {
+                let page = try await model.publishedReels(advertiser: reel.advertiserId, before: before)
+                let existing = Set(ads.map(\.id))
+                ads.append(contentsOf: page.reels.filter { !existing.contains($0.id) })
+                next = page.next
+            } else {
+                let loaded = try await model.advertiserProfile(reel.advertiserId)
+                profile = loaded
+                ads = loaded.reels
+                next = loaded.next
+            }
+            error = nil
+        } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
+    }
+
+    private func local(_ en: String, _ ar: String) -> String { Copy.text(en, ar, language: model.language) }
+}
+
+private struct ReelAdDetail: View {
+    let reel: PublishedReel
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: AppSpacing.md) {
+                GeometryReader { geometry in
+                    Group {
+                        if reel.kind == "video" { ReelVideo(id: reel.id, playing: true) }
+                        else { ReelStill(id: reel.id) }
+                    }
+                    .frame(width: geometry.size.width, height: geometry.size.height)
+                    .clipped()
+                }
+                .frame(height: 460)
+                .background(.black)
+                .clipShape(RoundedRectangle(cornerRadius: AppRadius.card))
+                if !reel.caption.isEmpty { Text(reel.caption).font(AppFont.secondary) }
+            }
+            .padding(AppSpacing.lg)
+        }
+        .background(AppColor.background)
+        .navigationTitle(reel.advertiserName)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar { ShareLink(item: reel.shareURL) }
     }
 }
 
@@ -753,7 +1184,7 @@ private struct ReelStill: View {
         }
         .task(id: id) {
             do {
-                let data = try await model.creativeData(id)
+                let data = try await model.reelData(id)
                 image = UIImage(data: data)
                 failed = image == nil
             } catch {
@@ -769,6 +1200,7 @@ private struct ReelVideo: View {
     let playing: Bool
     @State private var player: AVPlayer?
     @State private var failed = false
+    @State private var file: URL?
 
     var body: some View {
         ZStack {
@@ -783,17 +1215,21 @@ private struct ReelVideo: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .task(id: id) {
+        .task(id: "\(id)-\(playing)") {
+            guard playing else { return }
+            if let player { player.play(); return }
             do {
-                let data = try await model.creativeData(id)
-                let url = FileManager.default.temporaryDirectory.appendingPathComponent("adpilot-reel-\(id).mp4")
+                let data = try await model.reelData(id)
+                try Task.checkCancellation()
+                let url = FileManager.default.temporaryDirectory.appendingPathComponent("adpilot-reel-\(UUID().uuidString).mp4")
                 try data.write(to: url, options: .atomic)
+                file = url
                 let next = AVPlayer(url: url)
                 next.actionAtItemEnd = .none
                 player = next
                 if playing { next.play() }
             } catch {
-                failed = true
+                if !Task.isCancelled { failed = true }
             }
         }
         .onChange(of: playing) { _, isPlaying in
@@ -803,7 +1239,12 @@ private struct ReelVideo: View {
                 player?.pause()
             }
         }
-        .onDisappear { player?.pause() }
+        .onDisappear {
+            player?.pause()
+            player = nil
+            if let file { try? FileManager.default.removeItem(at: file) }
+            file = nil
+        }
         .onReceive(NotificationCenter.default.publisher(for: .AVPlayerItemDidPlayToEndTime)) { note in
             guard let item = note.object as? AVPlayerItem, item == player?.currentItem else { return }
             player?.seek(to: .zero)

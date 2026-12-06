@@ -23,7 +23,6 @@ final class AppModel: ObservableObject {
     @Published var adsError: String?
     @Published var adsRefreshLimited = false
     @Published var adsRefreshSkipped = false
-    @Published var reelsError: String?
     private var adsRefreshAttempted = false
     private var pendingInstagramState: String?
     private var pendingCustomerInstagram: (businessId: String, state: String)?
@@ -212,37 +211,32 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func finishedCampaigns() async -> [Campaign] {
-        reelsError = nil
-        do {
-            let businesses: BusinessListPayload = try await api.send("GET", "/api/businesses")
-            let campaigns: CampaignListPayload = try await api.send("GET", "/api/campaigns")
-            self.businesses = businesses.businesses
-            self.campaigns = campaigns.campaigns
-            let listed = campaigns.campaigns.filter(Self.hasPlayableCreative)
-            if !listed.isEmpty { return listed }
-            var ready: [Campaign] = []
-            var firstError: String?
-            for item in campaigns.campaigns {
-                do {
-                    let payload: CampaignPayload = try await api.send("GET", "/api/campaigns/\(item.id)")
-                    if Self.hasPlayableCreative(payload.campaign) { ready.append(payload.campaign) }
-                } catch {
-                    if firstError == nil { firstError = error.localizedDescription }
-                }
-            }
-            if ready.isEmpty, let firstError {
-                reelsError = firstError
-            }
-            return ready
-        } catch {
-            reelsError = error.localizedDescription
-            return []
-        }
+    func publishedReels(advertiser: String? = nil, before: String? = nil) async throws -> ReelsPayload {
+        var query: [URLQueryItem] = []
+        if let advertiser { query.append(URLQueryItem(name: "advertiser", value: advertiser)) }
+        if let before { query.append(URLQueryItem(name: "before", value: before)) }
+        return try await api.send("GET", "/api/reels", query: query)
     }
 
-    private static func hasPlayableCreative(_ campaign: Campaign) -> Bool {
-        campaign.creatives.contains { $0.kind == "image" || $0.kind == "video" }
+    func reelData(_ id: String) async throws -> Data {
+        try await api.data("GET", "/api/reels/\(id)/media")
+    }
+
+    func advertiserProfile(_ id: String) async throws -> AdvertiserPayload {
+        try await api.send("GET", "/api/reels/advertisers/\(id)")
+    }
+
+    func setReelLike(_ id: String, liked: Bool) async throws -> ReelLikePayload {
+        try await api.send("PUT", "/api/reels/\(id)/like", body: ["liked": liked])
+    }
+
+    func reelComments(_ id: String, before: String? = nil) async throws -> ReelCommentsPayload {
+        let query = before.map { [URLQueryItem(name: "before", value: $0)] } ?? []
+        return try await api.send("GET", "/api/reels/\(id)/comments", query: query)
+    }
+
+    func postReelComment(_ id: String, commentID: UUID, text: String) async throws -> ReelCommentsPayload {
+        try await api.send("POST", "/api/reels/\(id)/comments", body: ["commentId": commentID.uuidString, "text": text])
     }
 
     func sendCampaign(text: String? = nil, skip: Bool = false, skipRemaining: Bool = false) async {
@@ -812,7 +806,6 @@ final class AppModel: ObservableObject {
         adsRefreshLimited = false
         adsRefreshSkipped = false
         adsRefreshAttempted = false
-        reelsError = nil
         pendingInstagramState = nil
         pendingCustomerInstagram = nil
         tab = 0

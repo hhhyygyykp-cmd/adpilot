@@ -27,6 +27,41 @@ struct Customer: Decodable, Identifiable, Equatable {
     }
 }
 
+struct PublishedReel: Decodable, Identifiable {
+    let id: String
+    let kind: String
+    let caption: String
+    let advertiserId: String
+    let advertiserName: String
+    let orderUrl: URL?
+    var liked: Bool?
+    var likeCount: Int?
+    var commentCount: Int?
+
+    var shareURL: URL { APIEnvironment.baseURL.appendingPathComponent("reels").appendingPathComponent(id) }
+}
+
+struct ReelsPayload: Decodable { let reels: [PublishedReel]; let next: String? }
+struct ReelLikePayload: Decodable { let liked: Bool; let likeCount: Int }
+struct ReelComment: Decodable, Identifiable {
+    let id: String
+    let body: String
+    let author: String
+    let createdAt: String
+}
+struct ReelCommentsPayload: Decodable { let comments: [ReelComment]; let next: String?; let commentCount: Int }
+struct AdvertiserPayload: Decodable {
+    let name: String
+    let isIndividual: Bool
+    let orderUrl: URL?
+    let products: [CatalogProduct]
+    let reels: [PublishedReel]
+    let next: String?
+}
+
+struct CatalogProduct: Decodable, Identifiable { let id: String; let name: String; let description: String }
+struct CatalogPayload: Decodable { let storefrontUrl: String; let products: [CatalogProduct] }
+
 struct AuthPayload: Decodable {
     var customer: Customer
     var token: String?

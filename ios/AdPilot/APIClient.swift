@@ -32,9 +32,10 @@ struct APIClient {
         _ method: String,
         _ path: String,
         body: [String: Any]? = nil,
-        timeout: TimeInterval = 60
+        timeout: TimeInterval = 60,
+        query: [URLQueryItem] = []
     ) async throws -> T {
-        let data = try await data(method, path, body: body, timeout: timeout)
+        let data = try await data(method, path, body: body, timeout: timeout, query: query)
         do {
             return try JSONDecoder().decode(T.self, from: data)
         } catch {
@@ -46,9 +47,10 @@ struct APIClient {
         _ method: String,
         _ path: String,
         body: [String: Any]? = nil,
-        timeout: TimeInterval = 60
+        timeout: TimeInterval = 60,
+        query: [URLQueryItem] = []
     ) async throws -> Data {
-        var request = URLRequest(url: endpoint(path), timeoutInterval: timeout)
+        var request = URLRequest(url: endpoint(path, query: query), timeoutInterval: timeout)
         request.httpMethod = method
         request.cachePolicy = .reloadIgnoringLocalCacheData
         request.setValue("application/json", forHTTPHeaderField: "Accept")
@@ -136,9 +138,10 @@ struct APIClient {
         "AdPilot at \(baseURL.absoluteString) did not return app data."
     }
 
-    private func endpoint(_ path: String) -> URL {
+    private func endpoint(_ path: String, query: [URLQueryItem] = []) -> URL {
         var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false) ?? URLComponents()
         components.path = path.hasPrefix("/") ? path : "/" + path
+        components.queryItems = query.isEmpty ? nil : query
         return components.url ?? baseURL
     }
 

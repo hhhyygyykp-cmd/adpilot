@@ -65,7 +65,7 @@ struct MainTabs: View {
     var body: some View {
         TabView(selection: tab) {
             HomeView().tag(0).tabItem { Label(Copy.text("Home", "الرئيسية", language: model.language), systemImage: "house") }
-            AdsDashboardView().tag(1).tabItem { Label(Copy.text("Ads", "الإعلانات", language: model.language), systemImage: "chart.bar") }
+            AdsDashboardView().tag(1).tabItem { Label(Copy.text("My Ads", "إعلاناتي", language: model.language), systemImage: "chart.bar") }
             ReelsView().tag(2).tabItem { Label(Copy.text("Reels", "ريلز", language: model.language), systemImage: "play.rectangle.on.rectangle") }
             BusinessTab().tag(3).tabItem { Label(Copy.text("Business", "العمل", language: model.language), systemImage: "building.2") }
             if model.customer?.isAdmin == true {
