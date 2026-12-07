@@ -2,6 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   asRecord,
+  assertProductionDatabase,
+  databaseRequiredError,
+  embeddedDatabaseAllowed,
   isCertificateError,
   isoTimestamp,
   isSchemaError,
@@ -102,6 +105,22 @@ test("refused pooled connection tries the direct database url", async () => {
   });
   assert.equal(result, "ok");
   assert.deepEqual(seen, ["postgres://pooler.internal/app", "postgres://db.internal/app"]);
+});
+
+test("the public app refuses a shared embedded database", () => {
+  assert.equal(embeddedDatabaseAllowed({ NODE_ENV: "production" }), false);
+  assert.equal(embeddedDatabaseAllowed({ NODE_ENV: "development" }), true);
+  assert.equal(embeddedDatabaseAllowed({ NODE_ENV: "test" }), true);
+  assert.equal(embeddedDatabaseAllowed({}), false);
+  assert.throws(
+    () => assertProductionDatabase({ NODE_ENV: "production" }),
+    (error) => error.code === "DATABASE_REQUIRED",
+  );
+  assert.doesNotThrow(() =>
+    assertProductionDatabase({ NODE_ENV: "production", DATABASE_URL: "postgres://db.internal/app" }),
+  );
+  assert.doesNotThrow(() => assertProductionDatabase({ NODE_ENV: "development" }));
+  assert.equal(databaseRequiredError().message.includes("postgres://"), false);
 });
 
 test("an unreadable database time does not throw", () => {

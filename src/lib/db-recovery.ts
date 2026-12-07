@@ -28,6 +28,26 @@ export function databaseUrls(env: NodeJS.ProcessEnv = process.env): DatabaseUrls
   };
 }
 
+// A file-backed or in-memory database is only for a developer machine.
+// The public app must not share one process-local database across visitors.
+export function embeddedDatabaseAllowed(env: NodeJS.ProcessEnv = process.env): boolean {
+  const nodeEnv = (env.NODE_ENV ?? "").trim();
+  return nodeEnv === "development" || nodeEnv === "test";
+}
+
+export function databaseRequiredError(): Error {
+  const error = new Error("AdPilot requires its Postgres database.");
+  (error as { code?: string }).code = "DATABASE_REQUIRED";
+  return error;
+}
+
+export function assertProductionDatabase(env: NodeJS.ProcessEnv = process.env): void {
+  if (embeddedDatabaseAllowed(env)) return;
+  const urls = databaseUrls(env);
+  if (urls.primary || urls.direct) return;
+  throw databaseRequiredError();
+}
+
 export function errorCode(error: unknown): string {
   if (!error || typeof error !== "object" || !("code" in error)) return "";
   const code = (error as { code?: unknown }).code;
