@@ -2223,39 +2223,20 @@ struct AccountView: View {
     @EnvironmentObject private var model: AppModel
     @State private var editing = false
     @State private var profiles: [ProfileInstagram] = []
+    @State private var name = ""
+    @State private var loadedName = ""
+    @State private var savingName = false
+    @State private var nameError = ""
     @AppStorage(AppearanceChoice.storageKey) private var appearanceRaw = AppearanceChoice.system.rawValue
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: AppSpacing.lg) {
-                    HStack(spacing: AppSpacing.sm) {
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .fill(AppColor.primary)
-                            .frame(width: 36, height: 36)
-                            .overlay { Text("A").font(.system(size: 18, weight: .bold)).foregroundStyle(.white) }
-                        Text(Copy.text("Ad portal", "بوابة الإعلانات", language: model.language))
-                            .font(.system(size: 20, weight: .semibold))
-                            .foregroundStyle(AppColor.foreground)
-                        Spacer()
-                    }
                     Text(Copy.text("Settings", "الإعدادات", language: model.language))
                         .font(.system(size: 34, weight: .bold))
                         .foregroundStyle(AppColor.foreground)
-                    Text(Copy.text(
-                        "Manage your account and Instagram profiles.",
-                        "أدِر حسابك وملفات إنستغرام.",
-                        language: model.language
-                    ))
-                    .font(AppFont.secondary)
-                    .foregroundStyle(AppColor.mutedForeground)
-                    Button { editing = true } label: {
-                        profileRow(
-                            title: Copy.text("Your account", "حسابك", language: model.language),
-                            subtitle: Copy.text("Edit your account details.", "عدّل تفاصيل حسابك.", language: model.language)
-                        )
-                    }
-                    .buttonStyle(.plain)
+                    personCard
                     appearanceCard
                     VStack(alignment: .leading, spacing: AppSpacing.sm) {
                         Text(Copy.text("Instagram profiles", "ملفات إنستغرام", language: model.language))
@@ -2333,16 +2314,133 @@ struct AccountView: View {
                     .background(AppColor.card)
                     .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(AppColor.border, lineWidth: 1))
+                    Button { editing = true } label: {
+                        profileRow(
+                            title: Copy.text("Your account", "حسابك", language: model.language),
+                            subtitle: Copy.text("Edit your account details.", "عدّل تفاصيل حسابك.", language: model.language)
+                        )
+                    }
+                    .buttonStyle(.plain)
                 }
                 .padding(AppSpacing.lg)
             }
+            .scrollDismissesKeyboard(.interactively)
             .background(AppColor.background.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
             .sheet(isPresented: $editing) { AccountEditor() }
+            .onAppear { adoptSavedName() }
+            .onChange(of: model.customer?.name) { _, _ in
+                if name == loadedName { adoptSavedName() }
+            }
             .task { await reloadProfiles() }
             .onChange(of: model.customerInstagram?.status) { _, _ in
                 Task { await reloadProfiles() }
             }
+        }
+    }
+
+    private var savedName: String {
+        (model.customer?.name ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var trimmedName: String {
+        name.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var nameCanSave: Bool {
+        let next = trimmedName
+        return !savingName && next.count >= 2 && next.count <= 80 && next != savedName
+    }
+
+    private var personCard: some View {
+        VStack(alignment: .leading, spacing: AppSpacing.md) {
+            HStack(spacing: AppSpacing.md) {
+                personMark
+                if !savedName.isEmpty {
+                    Text(savedName)
+                        .font(.system(size: 22, weight: .bold))
+                        .foregroundStyle(AppColor.foreground)
+                        .lineLimit(2)
+                }
+            }
+            .accessibilityElement(children: .combine)
+            AppTextField(
+                label: Copy.text("Your name", "اسمك", language: model.language),
+                text: $name,
+                error: nameError.isEmpty ? nil : nameError
+            )
+            VStack(alignment: .leading, spacing: 4) {
+                Text(Copy.text("Email", "البريد", language: model.language))
+                    .font(AppFont.fieldLabel)
+                    .foregroundStyle(AppColor.foreground)
+                Text(accountEmail)
+                    .font(AppFont.body)
+                    .foregroundStyle(AppColor.foreground)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .textSelection(.enabled)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel(Copy.text("Email", "البريد", language: model.language))
+            .accessibilityValue(accountEmail)
+            AppButton(
+                Copy.text("Save name", "احفظ الاسم", language: model.language),
+                isLoading: savingName,
+                isEnabled: nameCanSave
+            ) {
+                Keyboard.dismiss()
+                Task { await saveName() }
+            }
+        }
+        .padding(AppSpacing.md)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(AppColor.card)
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(AppColor.border, lineWidth: 1))
+    }
+
+    private var accountEmail: String {
+        (model.customer?.email ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var personMark: some View {
+        let initial = savedName.first.map { String($0).uppercased() } ?? ""
+        return ZStack {
+            Circle().fill(AppColor.primary)
+            if initial.isEmpty {
+                Image(systemName: "person.fill")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(AppColor.primaryForeground)
+            } else {
+                Text(initial)
+                    .font(.system(size: 20, weight: .bold))
+                    .foregroundStyle(AppColor.primaryForeground)
+            }
+        }
+        .frame(width: 52, height: 52)
+        .accessibilityHidden(true)
+    }
+
+    private func adoptSavedName() {
+        let incoming = model.customer?.name ?? ""
+        loadedName = incoming
+        name = incoming
+    }
+
+    private func saveName() async {
+        let next = trimmedName
+        guard next.count >= 2, next.count <= 80, next != savedName else { return }
+        savingName = true
+        nameError = ""
+        model.errorMessage = nil
+        await model.saveProfile(name: next)
+        savingName = false
+        if let error = model.errorMessage, !error.isEmpty {
+            nameError = error
+            model.errorMessage = nil
+            AppHaptic.notify(success: false)
+        } else {
+            adoptSavedName()
+            AppHaptic.notify(success: true)
         }
     }
 
