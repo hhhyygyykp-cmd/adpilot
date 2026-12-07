@@ -82,6 +82,8 @@ struct AdsDashboardView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(AppColor.background)
             .navigationTitle(copy("My Ads", "إعلاناتي"))
+            .toolbarBackground(AppColor.background, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
             .refreshable { await model.loadAds(refresh: true) }
             .task(id: model.tab) {
                 guard model.tab == 1 else { return }
