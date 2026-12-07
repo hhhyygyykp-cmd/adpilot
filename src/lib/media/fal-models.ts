@@ -44,20 +44,19 @@ export function modelFor(kind: FalKind): string {
   return FAL_IMAGE_MODEL;
 }
 
-export function testingBudgetUsd(): number {
-  const raw = process.env.FAL_TEST_BUDGET_USD?.trim();
-  if (!raw) return 1;
-  const value = Number(raw);
-  if (!Number.isFinite(value) || value < 0) return 1;
-  return Math.min(value, 100);
+export function generationBudgetLimits(): { customerUsd: number | null; globalUsd: number | null } {
+  if (process.env.FAL_TEST_BUDGET_MODE?.trim() === "unlimited") {
+    return { customerUsd: null, globalUsd: null };
+  }
+  const customerUsd = readBudgetUsd(process.env.FAL_TEST_BUDGET_USD, 1, 100);
+  const globalUsd = readBudgetUsd(process.env.FAL_GLOBAL_BUDGET_USD, customerUsd, 500);
+  return { customerUsd, globalUsd };
 }
 
-export function globalTestingBudgetUsd(): number {
-  const raw = process.env.FAL_GLOBAL_BUDGET_USD?.trim();
-  if (!raw) return testingBudgetUsd();
+function readBudgetUsd(raw: string | undefined, fallback: number, maximum: number): number {
+  if (!raw?.trim()) return fallback;
   const value = Number(raw);
-  if (!Number.isFinite(value) || value < 0) return testingBudgetUsd();
-  return Math.min(value, 500);
+  return Number.isFinite(value) && value >= 0 ? Math.min(value, maximum) : fallback;
 }
 
 export function imageCost(size: ImageSizeName | { width: number; height: number }, count: number): number {

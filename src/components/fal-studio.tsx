@@ -18,7 +18,7 @@ type Job = {
   error: string | null;
 };
 
-type Budget = { limitUsd: number; spentUsd: number; remainingUsd: number };
+type Budget = { limitUsd: number | null; spentUsd: number; remainingUsd: number | null };
 type Payload = { job?: Job; jobs?: Job[]; budget: Budget };
 
 const paths: Record<Kind, string> = {
@@ -114,8 +114,10 @@ function Generator({ kind, initialPrompt }: { kind: Kind; initialPrompt: string 
         <h3 className="text-xs uppercase tracking-[0.18em] text-[var(--gold)]">{t(`studio.${kind}`)}</h3>
         {budget ? (
           <p className="text-xs text-[var(--muted)]">
-            {t("studio.budget")} ${budget.spentUsd.toFixed(3)} / ${budget.limitUsd.toFixed(2)} · $
-            {budget.remainingUsd.toFixed(3)} {t("studio.remaining")}
+            {t("studio.budget")} ${budget.spentUsd.toFixed(3)}
+            {budget.limitUsd !== null && budget.remainingUsd !== null
+              ? ` / $${budget.limitUsd.toFixed(2)} · $${budget.remainingUsd.toFixed(3)} ${t("studio.remaining")}`
+              : null}
           </p>
         ) : null}
       </div>

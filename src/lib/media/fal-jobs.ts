@@ -3,7 +3,7 @@ import "server-only";
 import { newId } from "../crypto";
 import { sql } from "../db";
 import { redactFalMessage } from "./fal-key";
-import { globalTestingBudgetUsd, testingBudgetUsd, type FalKind } from "./fal-models";
+import { generationBudgetLimits, type FalKind } from "./fal-models";
 
 export type FalJobStatus = "queued" | "in_progress" | "completed" | "failed";
 
@@ -43,6 +43,7 @@ export async function reserveFalJob(input: {
   campaignId?: string;
 }): Promise<FalJob | null> {
   const id = newId();
+  const { customerUsd, globalUsd } = generationBudgetLimits();
   const rows = await sql<Row>(
     `with spent as (
        select
@@ -60,8 +61,8 @@ export async function reserveFalJob(input: {
      )
      select $2, $1, $3, $4, $5, $6::jsonb, 'queued', $7, $10
      from spent
-     where spent.customer_total + $7::numeric <= $8::numeric
-       and spent.global_total + $7::numeric <= $9::numeric
+     where ($8::numeric is null or spent.customer_total + $7::numeric <= $8::numeric)
+       and ($9::numeric is null or spent.global_total + $7::numeric <= $9::numeric)
      returning id, kind, model_id, prompt, status, request_id, media_urls, cost_usd, error, created_at`,
     [
       input.customerId,
@@ -71,8 +72,8 @@ export async function reserveFalJob(input: {
       input.prompt,
       JSON.stringify(input.settings),
       input.costUsd,
-      testingBudgetUsd(),
-      globalTestingBudgetUsd(),
+      customerUsd,
+      globalUsd,
       input.campaignId ?? null,
     ],
   );
@@ -136,11 +137,11 @@ export async function falBudget(customerId: string) {
     [customerId],
   );
   const spent = Number(rows[0]?.spent ?? 0);
-  const limit = testingBudgetUsd();
+  const { customerUsd } = generationBudgetLimits();
   return {
-    limitUsd: limit,
+    limitUsd: customerUsd,
     spentUsd: Number(spent.toFixed(6)),
-    remainingUsd: Number(Math.max(0, limit - spent).toFixed(6)),
+    remainingUsd: customerUsd === null ? null : Number(Math.max(0, customerUsd - spent).toFixed(6)),
   };
 }
 
