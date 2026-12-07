@@ -4,7 +4,14 @@ import { mkdir, readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import pg from "pg";
-import { databaseUrls, isFilesystemError, recoverDatabaseQuery } from "./db-recovery";
+import {
+  assertProductionDatabase,
+  databaseRequiredError,
+  databaseUrls,
+  embeddedDatabaseAllowed,
+  isFilesystemError,
+  recoverDatabaseQuery,
+} from "./db-recovery";
 
 type GlobalDb = {
   pools?: Map<string, pg.Pool>;
@@ -28,6 +35,7 @@ export async function sql<T = Record<string, unknown>>(
       migrate: ensureSchema,
     });
   }
+  assertProductionDatabase();
   store.local ??= startLocal().catch((error: unknown) => {
     store.local = undefined;
     throw error;
@@ -90,13 +98,14 @@ async function applySchema(connectionString: string): Promise<void> {
 }
 
 async function startLocal(): Promise<PGlite> {
+  if (!embeddedDatabaseAllowed()) throw databaseRequiredError();
   const dataDir = path.join(process.cwd(), "data", "pglite");
   try {
     await mkdir(dataDir, { recursive: true });
     return await openLocal(new PGlite(dataDir));
   } catch (error) {
-    // The published filesystem is not always writable. An in-memory database still answers the phone.
-    if (!isFilesystemError(error)) throw error;
+    // A local disk can be read-only. That copy stays on the developer machine.
+    if (!isFilesystemError(error) || !embeddedDatabaseAllowed()) throw error;
     return await openLocal(new PGlite());
   }
 }
