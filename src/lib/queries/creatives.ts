@@ -101,11 +101,22 @@ export async function listCreativesForCustomer(
   return map;
 }
 
+const RECOVERED_VIDEO_NOTE = "AdPilot finished editing the saved video. No new video generation was requested.";
+
 export async function importMissingFalVideo(campaign: Campaign): Promise<boolean> {
   if (campaign.creatives.some((item) => item.kind === "video")) return false;
   if (!campaignWantsVideo(campaign)) return false;
   const business = await getBusiness(campaign.customerId, campaign.businessId);
   if (!business) return false;
+  const saved = await readSource(campaign, "video").catch(() => null);
+  if (saved && sniff(saved) === "video/mp4") {
+    try {
+      await finishRecoveredVideo(campaign, business, saved);
+      return true;
+    } catch {
+      return false;
+    }
+  }
   const candidates = await findCompletedFalVideos(campaign.customerId, campaign.id);
   for (const candidate of candidates) {
     const taken = await sql<{ id: string }>(
@@ -116,32 +127,32 @@ export async function importMissingFalVideo(campaign: Campaign): Promise<boolean
     try {
       const buffer = await downloadFalFile(candidate.url);
       if (sniff(buffer) !== "video/mp4") continue;
-      const brand = await loadBrandMedia(campaign.customerId, campaign.businessId);
-      const edited = await composeVideoAd({ footage: buffer, logo: brand.logo, businessName: business.name, accentColor: business.brandColors.accent || business.brandColors.primary, ...selectedCopy(campaign, business) });
       await saveSource(campaign, "video", buffer, "video/mp4");
-      await storeCreative({
-        campaign,
-        media: { buffer: edited, mimeType: "video/mp4", provider: "fal", kind: "video" },
-        prompt: await directedVideoPrompt(campaign, business),
-        filename: `${campaign.productName || "ad"}.mp4`,
-        note: `Paid Kling 2.5 Turbo Pro video from fal, 5s. It had already finished and is now in AdPilot. ${candidate.requestId}`,
-      });
-      await sql(
-        `update campaigns set paid_video_count = greatest(paid_video_count, 1), updated_at = now()
-         where id = $1 and customer_id = $2`,
-        [campaign.id, campaign.customerId],
-      );
-      await finish(
-        campaign,
-        "ready",
-        "The video fal already generated is now in AdPilot. Open this screen to play it. No new video was charged.",
-      );
+      await finishRecoveredVideo(campaign, business, buffer, candidate.requestId);
       return true;
     } catch {
       continue;
     }
   }
   return false;
+}
+
+async function finishRecoveredVideo(campaign: Campaign, business: Business, footage: Buffer, requestId?: string) {
+  const brand = await loadBrandMedia(campaign.customerId, campaign.businessId);
+  const edited = await composeVideoAd({ footage, logo: brand.logo, businessName: business.name, accentColor: business.brandColors.accent || business.brandColors.primary, ...selectedCopy(campaign, business) });
+  await storeCreative({
+    campaign,
+    media: { buffer: edited, mimeType: "video/mp4", provider: "fal", kind: "video" },
+    prompt: await directedVideoPrompt(campaign, business),
+    filename: `${campaign.productName || "ad"}.mp4`,
+    note: requestId ? `${RECOVERED_VIDEO_NOTE} ${requestId}` : RECOVERED_VIDEO_NOTE,
+  });
+  await sql(
+    `update campaigns set paid_video_count = greatest(paid_video_count, 1), updated_at = now()
+     where id = $1 and customer_id = $2`,
+    [campaign.id, campaign.customerId],
+  );
+  await finish(campaign, "ready", RECOVERED_VIDEO_NOTE);
 }
 
 async function saveSource(campaign: Campaign, kind: "image" | "video", buffer: Buffer, mimeType: string) {
@@ -237,6 +248,12 @@ export async function generateCampaignMedia(input: {
   );
 
   try {
+    if (campaign.mediaQuote.canRecoverVideo && !input.regenerateStill && !campaign.creatives.some((item) => item.kind === "video")) {
+      if (await importMissingFalVideo(campaign)) return { status: "ready", note: RECOVERED_VIDEO_NOTE };
+      const note = "AdPilot could not finish editing the saved video. Try again to finish the same clip.";
+      await finish(campaign, "failed", note);
+      return { status: "failed", note };
+    }
     if (campaign.creativeSource === "photo" && !campaign.productPhotoAssetId) {
       throw new Error("This older ad does not have a selected product photo. Create a new ad and select the correct photo.");
     }
@@ -513,7 +530,7 @@ async function generatePaid(input: {
   } catch (error) {
     await releasePaidSlot(campaign, "video");
     const reason = publicFalError(error, "The advertisement edit failed.");
-    const note = `${notes.join(" ")} fal returned a clip, but the title and call-to-action edit failed, so the unfinished clip was not saved. ${reason}`.trim();
+    const note = `${notes.join(" ")} Kling created the clip. AdPilot could not finish the title and call-to-action edit. Try again to edit the saved clip. ${reason}`.trim();
     const status = notes.length > 0 || alreadyHasStill ? "ready" : "failed";
     await finish(campaign, status, note);
     return { status, note };

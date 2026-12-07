@@ -69,6 +69,7 @@ type CampaignRow = {
   created_at: string;
   updated_at: string;
   business_name?: string;
+  has_saved_video?: boolean;
 };
 
 function factsFromRow(row: CampaignRow): CampaignFacts {
@@ -129,6 +130,7 @@ function mapCampaign(row: CampaignRow): Campaign {
       },
       keyConfigured: falKeyConfigured(),
       hasReferencePhoto: row.creative_source === "photo" && Boolean(row.product_photo_asset_id),
+      hasSavedVideo: row.has_saved_video,
     }),
     interpreter: row.interpreter,
     awaiting,
@@ -291,9 +293,17 @@ const CAMPAIGN_LIST_COLUMNS = `c.id, c.customer_id, c.business_id, c.status, c.o
        c.concept_set, c.interpreter, c.generation_status, c.generation_note,
        c.paid_image_count, c.paid_video_count, c.created_at, c.updated_at`;
 
+const SAVED_VIDEO = `(exists (
+       select 1 from campaign_media_sources s
+       where s.campaign_id = c.id and s.customer_id = c.customer_id and s.kind = 'video'
+     ) or exists (
+       select 1 from fal_generations f where f.campaign_id = c.id and f.customer_id = c.customer_id
+         and f.kind = 'video' and f.status = 'completed' and f.request_id is not null
+     )) as has_saved_video`;
+
 export async function listCampaigns(customerId: string): Promise<Campaign[]> {
   const rows = await sql<CampaignRow>(
-    `select ${CAMPAIGN_LIST_COLUMNS}, b.name as business_name
+    `select ${CAMPAIGN_LIST_COLUMNS}, b.name as business_name, ${SAVED_VIDEO}
      from campaigns c
      join businesses b on b.id = c.business_id
      where c.customer_id = $1
@@ -315,7 +325,7 @@ export async function listCampaigns(customerId: string): Promise<Campaign[]> {
 
 export async function getCampaign(customerId: string, id: string) {
   const rows = await sql<CampaignRow>(
-    `select c.*, b.name as business_name
+    `select c.*, b.name as business_name, ${SAVED_VIDEO}
      from campaigns c
      join businesses b on b.id = c.business_id
      where c.id = $1 and c.customer_id = $2

@@ -43,7 +43,7 @@ export async function composeStillAd(input: AdLayout): Promise<Buffer> {
   return sharp(photo).composite(layers).jpeg({ quality: 92 }).toBuffer();
 }
 
-async function renderText(value: string, width: number, height: number, size: number, color: string, bold: boolean) {
+export async function renderText(value: string, width: number, height: number, size: number, color: string, bold: boolean) {
   const clean = value.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim();
   if (!clean) return null;
   if ([...clean].length > 250) throw new Error("Ad text is too long to display clearly. Shorten it and try again.");

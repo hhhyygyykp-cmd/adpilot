@@ -156,6 +156,7 @@ export type MediaQuote = {
   wantsVideo: boolean;
   chargesStill: boolean;
   chargesVideo: boolean;
+  canRecoverVideo: boolean;
   still: MediaQuoteLine;
   video: MediaQuoteLine | null;
   totalUsd: number;

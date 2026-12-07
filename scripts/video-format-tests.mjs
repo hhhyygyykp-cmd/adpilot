@@ -78,6 +78,18 @@ test("image and both briefs still include the formats they name", () => {
   assert.ok(both.totalUsd > both.still.usd);
 });
 
+test("a saved Kling clip can be edited without another video charge", () => {
+  const quote = buildMediaQuote({
+    campaign: { formatPreference: "video", conceptSet: null, paidImageCount: 0, paidVideoCount: 0 },
+    keyConfigured: true,
+    hasSavedVideo: true,
+  });
+  assert.equal(quote.canRecoverVideo, true);
+  assert.equal(quote.chargesVideo, false);
+  assert.equal(quote.video?.label, "Saved video");
+  assert.equal(quote.totalUsd, 0);
+});
+
 test("paid generation does not buy a still for a video-only brief", () => {
   const source = readFileSync(new URL("../src/lib/queries/creatives.ts", import.meta.url), "utf8");
   assert.match(source, /const wantsStill = campaignWantsStill\(campaign\)/);

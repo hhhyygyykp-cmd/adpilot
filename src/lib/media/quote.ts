@@ -31,6 +31,7 @@ export function buildMediaQuote(input: {
   campaign: Pick<Campaign, "formatPreference" | "conceptSet" | "paidImageCount" | "paidVideoCount">;
   keyConfigured: boolean;
   hasReferencePhoto?: boolean;
+  hasSavedVideo?: boolean;
 }): MediaQuote {
   const wantsVideo = campaignWantsVideo(input.campaign);
   const wantsStill = campaignWantsStill(input.campaign);
@@ -39,9 +40,10 @@ export function buildMediaQuote(input: {
   const stillRemaining = Math.max(0, PAID_IMAGE_LIMIT - paidImageCount);
   const videoRemaining = Math.max(0, PAID_VIDEO_LIMIT - paidVideoCount);
   const stillUsd = wantsStill && !input.hasReferencePhoto ? FAL_STILL_USD : 0;
-  const videoUsd = wantsVideo ? (input.hasReferencePhoto ? 0 : FAL_VIDEO_USD_PER_SEC * FAL_VIDEO_SECONDS) : 0;
+  const canRecoverVideo = wantsVideo && Boolean(input.hasSavedVideo) && !input.hasReferencePhoto;
+  const videoUsd = wantsVideo && !input.hasReferencePhoto && !canRecoverVideo ? FAL_VIDEO_USD_PER_SEC * FAL_VIDEO_SECONDS : 0;
   const chargesStill = wantsStill && paidImageCount === 0 && stillRemaining > 0;
-  const chargesVideo = wantsVideo && videoRemaining > 0;
+  const chargesVideo = wantsVideo && !canRecoverVideo && videoRemaining > 0;
   const due = (chargesStill ? stillUsd : 0) + (chargesVideo ? videoUsd : 0);
   return {
     keyConfigured: input.keyConfigured,
@@ -49,6 +51,7 @@ export function buildMediaQuote(input: {
     wantsVideo,
     chargesStill,
     chargesVideo,
+    canRecoverVideo,
     still: {
       provider: "fal",
       model: FAL_STILL_MODEL,
@@ -61,7 +64,7 @@ export function buildMediaQuote(input: {
       ? {
           provider: "fal",
           model: FAL_VIDEO_MODEL_ID,
-          label: input.hasReferencePhoto ? "Edited from your photo" : "Kling 2.5 Turbo Pro",
+          label: input.hasReferencePhoto ? "Edited from your photo" : canRecoverVideo ? "Saved video" : "Kling 2.5 Turbo Pro",
           usd: videoUsd,
           seconds: FAL_VIDEO_SECONDS,
           remaining: videoRemaining,

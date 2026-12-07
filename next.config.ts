@@ -2,10 +2,11 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   cacheComponents: false,
-  serverExternalPackages: ["@electric-sql/pglite"],
-  // Sharp loads these by path at runtime; keep them in the server file trace.
+  serverExternalPackages: ["@electric-sql/pglite", "ffmpeg-static"],
+  // The media renderer loads these by path at runtime.
   outputFileTracingIncludes: {
     "/*": ["./assets/fonts/**/*"],
+    "/api/campaigns/**/*": ["./node_modules/ffmpeg-static/ffmpeg"],
   },
   turbopack: {
     rules: {
