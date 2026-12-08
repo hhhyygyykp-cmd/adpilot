@@ -41,24 +41,9 @@ type Row = {
   created_at: string;
 };
 
-async function creativeDirection(campaign: Campaign, business: Business): Promise<string> {
-  const notes = advertisingThisBusiness({ prompt: campaign.originalPrompt, productName: campaign.productName, business })
+async function creativeStyle(campaign: Campaign, business: Business): Promise<string> {
+  return advertisingThisBusiness({ prompt: campaign.originalPrompt, productName: campaign.productName, business })
     ? await savedInstagramCreativeNotes(campaign.customerId, campaign.businessId) : "";
-  const product = campaign.productName?.trim();
-  const guard = product
-    ? `The product in this ad is ${product}. Do not replace it with a product from an older campaign.`
-    : "Use only the product named in this brief. Do not copy a product from an older campaign.";
-  return [notes, guard].filter(Boolean).join(" ");
-}
-
-async function directedImagePrompt(campaign: Campaign, business: Business): Promise<string> {
-  const brief = campaign.originalPrompt.match(/^Ad brief:\s*(.+)$/im)?.[1] ?? campaign.originalPrompt.split("\n")[0];
-  const request = `Create a polished advertising photograph with ${campaign.productName || "the customer's requested product"} as the clear, prominent hero. Show the actual product clearly, not a crowd or unrelated activity. Customer's creative brief: ${brief.slice(0, 400)}. Follow any explicitly requested scene or people. Do not render typography or writing; AdPilot adds exact text separately.`;
-  return [request, buildImagePrompt(campaign, business), await creativeDirection(campaign, business)].filter(Boolean).join(" ");
-}
-
-async function directedVideoPrompt(campaign: Campaign, business: Business): Promise<string> {
-  return [await directedImagePrompt(campaign, business), buildVideoPrompt(campaign, business)].filter(Boolean).join(" ");
 }
 
 function mapCreative(row: Row): CampaignCreative {
@@ -143,7 +128,7 @@ async function finishRecoveredVideo(campaign: Campaign, business: Business, foot
   await storeCreative({
     campaign,
     media: { buffer: edited, mimeType: "video/mp4", provider: "fal", kind: "video" },
-    prompt: await directedVideoPrompt(campaign, business),
+    prompt: buildVideoPrompt(campaign, business, await creativeStyle(campaign, business)),
     filename: `${campaign.productName || "ad"}.mp4`,
     note: requestId ? `${RECOVERED_VIDEO_NOTE} ${requestId}` : RECOVERED_VIDEO_NOTE,
   });
@@ -236,8 +221,9 @@ export async function generateCampaignMedia(input: {
   regenerateStill?: boolean;
 }): Promise<{ status: GenerationStatus; note: string }> {
   const campaign = input.campaign;
-  const prompt = await directedImagePrompt(campaign, input.business);
-  const videoPrompt = await directedVideoPrompt(campaign, input.business);
+  const visualStyle = await creativeStyle(campaign, input.business);
+  const prompt = buildImagePrompt(campaign, input.business, visualStyle);
+  const videoPrompt = buildVideoPrompt(campaign, input.business, visualStyle);
   const wantsVideo = input.wantVideo || campaignWantsVideo(campaign);
   const keyReady = falKeyConfigured();
 
@@ -540,7 +526,7 @@ async function generatePaid(input: {
     media: { buffer: edited, mimeType: "video/mp4", provider: "fal", kind: "video" },
     prompt: videoPrompt,
     filename: `${campaign.productName || "ad"}.mp4`,
-    note: `Finished Reel. Motion: Kling 2.5 Turbo Pro, 5s, 9:16 (${quote.video ? formatUsd(quote.video.usd) : ""}). Title card, lower third, and call to action edited in AdPilot.`,
+    note: `Finished Reel. Motion: Kling 2.5 Turbo Pro, 5s, 9:16 (${quote.video ? formatUsd(quote.video.usd) : ""}). AdPilot added the headline and call to action over the footage.`,
   });
   notes.push(`Finished video: Kling motion plus title, offer, and call to action (${quote.video ? formatUsd(quote.video.usd) : ""}).`);
   const note = notes.join(" ");

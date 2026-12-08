@@ -4,12 +4,15 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import ffmpeg from "ffmpeg-static";
 import sharp, { type OverlayOptions } from "sharp";
-import { renderText, type AdLayout } from "./compose-still";
+import { adAccent, isArabic, renderText, type AdLayout } from "./compose-still";
 
 const WIDTH = 1080;
 const HEIGHT = 1920;
 const REEL_SIZE = `${WIDTH}:${HEIGHT}`;
 const REEL_CANVAS = `${WIDTH}x${HEIGHT}`;
+const LEFT = 88;
+const RIGHT = WIDTH - 148;
+const COPY_WIDTH = RIGHT - LEFT;
 
 type VideoLayout = Omit<AdLayout, "photo"> & { footage: Buffer };
 
@@ -19,16 +22,13 @@ export async function composeVideoAd(input: VideoLayout): Promise<Buffer> {
   try {
     const isVideo = input.footage.toString("ascii", 4, 8) === "ftyp";
     const source = path.join(dir, isVideo ? "footage.mp4" : "photo.jpg");
-    const intro = path.join(dir, "intro.png");
-    const overlay = path.join(dir, "overlay.png");
-    const outro = path.join(dir, "outro.png");
+    const headline = path.join(dir, "headline.png");
+    const end = path.join(dir, "end.png");
     const output = path.join(dir, "ad.mp4");
-    const accent = /^#[0-9a-f]{6}$/i.test(input.accentColor ?? "") ? input.accentColor! : "#e6c27a";
     await Promise.all([
       writeFile(source, input.footage),
-      renderCard(input.businessName, input.headline, "#ffffff", 64, intro),
-      renderOverlay(input, accent, overlay),
-      renderCard(input.businessName, input.cta, accent, 58, outro),
+      renderOverlay(input, "opening", headline),
+      renderOverlay(input, "closing", end),
     ]);
 
     const scaling = `scale=${REEL_SIZE}:force_original_aspect_ratio=increase,crop=${REEL_SIZE}`;
@@ -36,19 +36,18 @@ export async function composeVideoAd(input: VideoLayout): Promise<Buffer> {
       ? "fps=30"
       : `zoompan=z='min(zoom+0.0012,1.08)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=150:s=${REEL_CANVAS}:fps=30`;
     const filter = [
-      `[0:v]${scaling},${motion},trim=duration=5,setpts=PTS-STARTPTS,setsar=1[move]`,
-      "[move][2:v]overlay=0:0:repeatlast=1,format=yuv420p[mid]",
-      "[1:v]trim=duration=1.4,setpts=PTS-STARTPTS,setsar=1,format=yuv420p[start]",
-      "[3:v]trim=duration=1.8,setpts=PTS-STARTPTS,setsar=1,format=yuv420p[end]",
-      "[start][mid][end]concat=n=3:v=1:a=0[v]",
+      `[0:v]${scaling},${motion},trim=duration=5,setpts=PTS-STARTPTS,setsar=1,tpad=stop_mode=clone:stop_duration=1.4[move]`,
+      "[1:v]loop=loop=-1:size=1:start=0,setpts=N/(30*TB),format=rgba,fade=t=in:st=0.10:d=0.30:alpha=1,fade=t=out:st=2.55:d=0.35:alpha=1[headline]",
+      "[2:v]loop=loop=-1:size=1:start=0,setpts=N/(30*TB),format=rgba,fade=t=in:st=4.45:d=0.45:alpha=1[end]",
+      "[move][headline]overlay=shortest=1[opening]",
+      "[opening][end]overlay=shortest=1,format=yuv420p[v]",
     ].join(";");
     await runFfmpeg(ffmpeg, [
       "-y", "-protocol_whitelist", "file,pipe", "-i", source,
-      "-loop", "1", "-framerate", "30", "-i", intro,
-      "-i", overlay,
-      "-loop", "1", "-framerate", "30", "-i", outro,
+      "-framerate", "30", "-i", headline,
+      "-framerate", "30", "-i", end,
       "-filter_complex_threads", "2", "-filter_complex", filter, "-map", "[v]",
-      "-c:v", "libx264", "-preset", "veryfast", "-threads", "2", "-pix_fmt", "yuv420p",
+      "-c:v", "libx264", "-preset", "veryfast", "-crf", "19", "-threads", "2", "-pix_fmt", "yuv420p",
       "-movflags", "+faststart", output,
     ]);
     return await readFile(output);
@@ -57,35 +56,38 @@ export async function composeVideoAd(input: VideoLayout): Promise<Buffer> {
   }
 }
 
-async function renderCard(name: string, heading: string, nameColor: string, size: number, output: string) {
-  const layers: OverlayOptions[] = [];
-  await addText(layers, name, 730, 940, 90, 42, nameColor);
-  await addText(layers, heading, 910, 940, 230, size, "#ffffff");
-  await sharp({ create: { width: WIDTH, height: HEIGHT, channels: 3, background: "#120e0b" } })
-    .composite(layers).png().toFile(output);
-}
-
-async function renderOverlay(input: VideoLayout, accent: string, output: string) {
-  const transparent = { r: 0, g: 0, b: 0, alpha: 0 };
-  const panel = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${WIDTH}" height="${HEIGHT}"><rect x="0" y="1460" width="${WIDTH}" height="460" fill="#000000" fill-opacity=".58"/><rect x="64" y="1760" width="952" height="96" rx="16" fill="${accent}"/></svg>`);
-  const layers: OverlayOptions[] = [{ input: panel, top: 0, left: 0 }];
-  if (input.logo) {
-    const logo = await sharp(input.logo).resize(140, 140, { fit: "contain", background: transparent }).png().toBuffer();
-    layers.push({ input: logo, top: 48, left: 48 });
+async function renderOverlay(input: VideoLayout, phase: "opening" | "closing", output: string) {
+  const closing = phase === "closing";
+  const accent = adAccent(input.accentColor);
+  const rtl = isArabic(input.headline || input.cta);
+  const leading = (width: number, offset = 0) => rtl ? RIGHT - width - offset : LEFT + offset;
+  const scrim = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${WIDTH}" height="${HEIGHT}">
+    <defs><linearGradient id="scrim" x2="0" y2="1">
+      <stop offset="0" stop-color="#070b12" stop-opacity="${closing ? ".50" : "0"}"/>
+      <stop offset=".42" stop-color="#070b12" stop-opacity="${closing ? ".17" : "0"}"/>
+      <stop offset=".58" stop-color="#070b12" stop-opacity="${closing ? ".52" : ".10"}"/>
+      <stop offset=".80" stop-color="#070b12" stop-opacity="${closing ? ".91" : ".84"}"/>
+      <stop offset="1" stop-color="#070b12" stop-opacity=".94"/>
+    </linearGradient></defs>
+    <rect width="${WIDTH}" height="${HEIGHT}" fill="url(#scrim)"/>
+    <rect x="${leading(72)}" y="${closing ? 1265 : 1208}" width="72" height="6" rx="3" fill="${accent}"/>
+  </svg>`);
+  const layers: OverlayOptions[] = [{ input: scrim, top: 0, left: 0 }];
+  if (closing && input.logo) {
+    const logo = await sharp(input.logo).resize(92, 92, { fit: "contain", background: "transparent" }).png().toBuffer();
+    layers.push({ input: logo, top: 174, left: leading(92) });
   }
-  await addText(layers, input.offer ?? "", 1505, 952, 70, 32, accent, 64);
-  await addText(layers, input.headline, 1585, 952, 92, 52, "#ffffff", 64);
-  await addText(layers, input.supportingCopy, 1686, 952, 62, 28, "#f3ead7", 64);
-  await addText(layers, input.cta, 1784, 850, 52, 34, "#1a140c");
-  await sharp({ create: { width: WIDTH, height: HEIGHT, channels: 4, background: transparent } })
+  const [name, headline, secondary] = await Promise.all([
+    closing ? renderText(input.businessName, COPY_WIDTH - (input.logo ? 112 : 0), 58, 32, "#ffffff", true) : null,
+    renderText(closing ? input.cta : input.headline, COPY_WIDTH, 170, closing ? 74 : 82, "#ffffff", true),
+    renderText(closing ? input.offer ?? "" : input.supportingCopy, COPY_WIDTH, 100, 36, "#eef2f6", false),
+  ]);
+  if (name) layers.push({ input: name.buffer, top: 220 - Math.floor(name.height / 2), left: leading(name.width, input.logo ? 112 : 0) });
+  const top = (closing ? 1265 : 1208) + 42;
+  if (headline) layers.push({ input: headline.buffer, top, left: leading(headline.width) });
+  if (secondary) layers.push({ input: secondary.buffer, top: top + (headline?.height ?? 0) + 20, left: leading(secondary.width) });
+  await sharp({ create: { width: WIDTH, height: HEIGHT, channels: 4, background: "transparent" } })
     .composite(layers).png().toFile(output);
-}
-
-async function addText(
-  layers: OverlayOptions[], text: string, top: number, width: number, height: number, size: number, color: string, left?: number,
-) {
-  const layer = await renderText(text, width, height, size, color, true);
-  if (layer) layers.push({ input: layer.buffer, top, left: left ?? Math.floor((WIDTH - layer.width) / 2) });
 }
 
 function runFfmpeg(binary: string, args: string[]): Promise<void> {

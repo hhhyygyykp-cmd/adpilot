@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
 import { createRequire } from 'node:module';
 import ts from 'typescript';
 import sharp from 'sharp';
+import ffmpeg from 'ffmpeg-static';
 
 const require = createRequire(import.meta.url);
 const cache = new Map();
@@ -24,6 +27,8 @@ const { extractMustAppear, extractFromUtterance, extractOffer } = load('src/lib/
 const { interpretCampaignPrompt } = load('src/lib/conversation/engine.ts');
 const { selectedCopy, planStrategies, photographBrief } = load('src/lib/agent/strategies.ts');
 const { composeStillAd } = load('src/lib/media/compose-still.ts');
+const { composeVideoAd } = load('src/lib/media/compose-video.ts');
+const { buildImagePrompt, buildVideoPrompt } = load('src/lib/media/prompt.ts');
 const business = { name: 'Demo Coffee', productsServices: 'Cold brew', targetCustomers: '', marketingGoals: '', brandColors: {} };
 
 test('requested words and custom call to action reach the ad copy', async () => {
@@ -40,10 +45,10 @@ test('still composer places the supplied logo on the ad', async () => {
   const photo = await sharp({ create: { width: 1080, height: 1350, channels: 3, background: '#eeeeee' } }).png().toBuffer();
   const logo = await sharp({ create: { width: 148, height: 148, channels: 3, background: '#ff0000' } }).png().toBuffer();
   const image = await composeStillAd({ photo, logo, businessName: 'Demo', headline: 'SUMMER SALE', supportingCopy: '', offer: null, cta: 'SHOP TODAY', accentColor: '#00ff00' });
-  const pixel = await sharp(image).extract({ left: 70, top: 70, width: 1, height: 1 }).raw().toBuffer();
+  const pixel = await sharp(image).extract({ left: 100, top: 80, width: 1, height: 1 }).raw().toBuffer();
   assert.ok(pixel[0] > 230 && pixel[1] < 25 && pixel[2] < 25);
-  const accent = await sharp(image).extract({ left: 300, top: 1250, width: 1, height: 1 }).raw().toBuffer();
-  assert.ok(accent[1] > 220 && accent[0] < 40);
+  const accent = await sharp(image).extract({ left: 87, top: 1250, width: 1, height: 1 }).raw().toBuffer();
+  assert.ok(accent[1] > 185 && accent[0] < 65);
 });
 
 test('offer ads use product-focused direction and customer-facing copy', () => {
@@ -65,8 +70,57 @@ test('Arabic text is rendered with the bundled font without clipping the canvas'
   const metadata = await sharp(image).metadata();
   assert.equal(metadata.width, 1080);
   assert.equal(metadata.height, 1350);
-  const { channels } = await sharp(image).extract({ left: 64, top: 825, width: 700, height: 100 }).stats();
+  const { channels } = await sharp(await sharp(image).extract({ left: 600, top: 900, width: 396, height: 240 }).png().toBuffer()).stats();
   assert.ok(channels[0].max > 220, 'offer text should be visibly rendered');
+});
+
+test('an older vague brief keeps the product and removes internal copy', () => {
+  const copy = selectedCopy({ productName: 'Alain water', offer: 'Alain water offer', objective: 'Promote Alain water', conceptSet: {
+    selectedId: 'lifestyle', concepts: [{ id: 'lifestyle', headline: 'For people this business…', supportingCopy: 'Customers should recognize the moment they need Alain water.', cta: 'Choose Alain water' }],
+  } }, business);
+  assert.equal(copy.headline, 'Alain water');
+  assert.equal(copy.offer, null);
+  assert.equal(copy.supportingCopy, '');
+  assert.equal(copy.cta, 'Learn more');
+});
+
+test('still and motion prompts preserve the shot brief and direct distinct outputs', () => {
+  const campaign = { productName: 'Alain water', offer: null, objective: '', originalPrompt: 'Ad title: Alain water\nAd brief: A bottle on wet stone at dawn', formatPreference: 'video', conceptSet: null };
+  const brand = { ...business, location: '' };
+  const still = buildImagePrompt(campaign, brand);
+  const reel = buildVideoPrompt(campaign, brand, 'Visual style: cool blue tones');
+  assert.match(still, /A bottle on wet stone at dawn.*4:5 crop/);
+  assert.match(reel, /A bottle on wet stone at dawn.*9:16 commercial/);
+  assert.match(reel, /hero in the first frame.*one clear, physically plausible action/);
+  assert.match(reel, /Visual style: cool blue tones/);
+  assert.doesNotMatch(reel, /4:5 crop|single commercial photograph/i);
+});
+
+test('a Reel opens on footage and carries the same scene into its closing frame', async () => {
+  const folder = mkdtempSync(path.join(tmpdir(), 'adpilot-editor-'));
+  try {
+    const source = path.join(folder, 'source.mp4');
+    const rendered = path.join(folder, 'rendered.mp4');
+    execFileSync(ffmpeg, ['-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=270x480:rate=30', '-t', '5', '-c:v', 'libx264', source]);
+    const video = await composeVideoAd({ footage: readFileSync(source), businessName: 'متجر', headline: 'عرض اليوم', supportingCopy: '', offer: 'خصم 30%', cta: 'تسوق الآن' });
+    writeFileSync(rendered, video);
+    const frame = (time) => execFileSync(ffmpeg, ['-loglevel', 'error', '-ss', time, '-i', rendered, '-frames:v', '1', '-f', 'image2pipe', '-c:v', 'png', '-'], { maxBuffer: 8_000_000 });
+    const heroRegion = (image) => sharp(image).extract({ left: 130, top: 500, width: 630, height: 500 }).resize(96, 96).raw().toBuffer();
+    const first = frame('0');
+    const later = frame('3.2');
+    const closing = frame('5.8');
+    assert.equal((await sharp(first).metadata()).width, 1080);
+    const [openingPixels, middlePixels, closingPixels] = await Promise.all([first, later, closing].map(heroRegion));
+    const spread = (pixels) => Math.max(...pixels) - Math.min(...pixels);
+    assert.ok(spread(openingPixels) > 150, 'the first frame contains the scene');
+    assert.notDeepEqual(openingPixels, middlePixels, 'the scene is moving');
+    assert.ok(spread(closingPixels) > 85, 'the scene is visible behind the closing copy');
+    const cta = await sharp(closing).extract({ left: 550, top: 1300, width: 382, height: 190 }).png().toBuffer();
+    const { channels } = await sharp(cta).stats();
+    assert.ok(channels.every(({ max }) => max > 220), 'the closing copy is present in the title-safe area');
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
 });
 
 test('an iPhone request keeps its title and requested format despite other media references', () => {

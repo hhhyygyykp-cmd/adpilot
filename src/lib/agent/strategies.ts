@@ -29,7 +29,7 @@ export function planStrategies(input: {
   const subject = subjectOf(input.facts, input.business, input.prompt ?? "");
   const audience = audienceOf(input.facts, input.business);
   const place = input.business.location.trim();
-  const offer = verifiedOffer(input.facts.offer);
+  const offer = verifiedOffer(input.facts.offer, subject);
   const objective = input.facts.objective?.trim() || `Promote ${subject}`;
   const earlier = relevantEarlier(input.history ?? [], subject);
   const performance = input.performanceOnFile === true;
@@ -45,7 +45,7 @@ export function planStrategies(input: {
     hook: `See ${subject} before you decide.`,
     headline: clip(subject, 42),
     supportingCopy: clip(advertisingThisBusiness({ prompt: input.prompt ?? "", productName: input.facts.productName, business: input.business }) ? input.business.description.trim() || `${input.business.name} offers ${subject}.` : `${input.business.name}: ${subject}.`, 110),
-    visualConcept: `A truthful photograph of ${subject} as ${input.business.name} actually delivers it${where}. The work or product fills the frame and the background stays quiet.${avoid} No text, no letters, no numbers, no logo, no watermark.`,
+    visualConcept: `Make ${subject} the clear hero${where}. Pick one detail that makes the product or work recognizable and show it clearly. Use a purposeful close or medium shot, directional light, believable textures and a quiet setting.${avoid}`,
     benefit: `${audience} can judge ${subject} from the thing itself.`,
     cta,
     format: formatFor("appetite", input.facts.formatPreference),
@@ -55,9 +55,9 @@ export function planStrategies(input: {
     id: "lifestyle",
     title: "The customer's moment",
     hook: `${clip(audience, 48)} already know this moment.`,
-    headline: clip(`For ${shortAudience(audience)}`, 42),
-    supportingCopy: clip(`${audience} should recognize the moment they need ${subject}.`, 110),
-    visualConcept: `A photograph with ${subject} clearly visible and prominent, alongside one person from ${audience} at the moment they need it. No crowd, no meeting, no poster.${avoid} No text, no letters, no numbers, no logo, no watermark.`,
+    headline: clip(subject, 42),
+    supportingCopy: "",
+    visualConcept: `Show ${subject} in one recognizable moment for ${audience}. Frame one believable action with the product or service clearly visible in the foreground. Use natural gestures and light motivated by the setting.${avoid}`,
     benefit: `${audience} should feel the picture is about their situation, not a generic stock scene.`,
     cta,
     format: formatFor("lifestyle", input.facts.formatPreference),
@@ -68,10 +68,8 @@ export function planStrategies(input: {
     title: offer ? "The verified offer" : "The next step",
     hook: offer ? `${offer} is the only price in this ad.` : "One clear next step. No invented discount.",
     headline: clip(decisionHeadline(objective, subject), 42),
-    supportingCopy: offer
-      ? clip(`Verified offer: ${offer}. Nothing else is added.`, 110)
-      : clip(`No verified price is on file, so the ad does not invent one.`, 110),
-    visualConcept: `Premium product advertising photograph. Make ${subject} the clear hero, large and fully visible, with a clean, uncluttered setting and professional lighting. Do not show people unless the customer requests them.${avoid} No text, letters, numbers, screens with writing, logo, or watermark.`,
+    supportingCopy: "",
+    visualConcept: `Make ${subject} the clear hero. Frame the full product or the result of the service with clean edges, a restrained palette and controlled highlights. Leave quiet space for the offer to be added later. Include people only when the brief calls for them.${avoid}`,
     benefit: offer
       ? `${audience} see ${offer} and a single way to act.`
       : `${audience} know the next step without a made-up price.`,
@@ -116,7 +114,7 @@ export function photographBrief(campaign: Pick<Campaign, "productName" | "offer"
   return plan.strategies.find((item) => item.id === lane)?.visualConcept ?? plan.strategies[0].visualConcept;
 }
 
-export function selectedCopy(campaign: Pick<Campaign, "productName" | "offer" | "conceptSet"> & Partial<Pick<Campaign, "mustAppear" | "originalPrompt">>, business: Business): {
+export function selectedCopy(campaign: Pick<Campaign, "productName" | "offer" | "conceptSet"> & Partial<Pick<Campaign, "mustAppear" | "originalPrompt" | "objective">>, business: Business): {
   headline: string;
   supportingCopy: string;
   offer: string | null;
@@ -128,14 +126,21 @@ export function selectedCopy(campaign: Pick<Campaign, "productName" | "offer" | 
   const requestedCta = campaign.originalPrompt?.match(/^Call to action:\s*(.+)$/im)?.[1]?.trim();
   const oldProducts = business.productsServices.split(/[,;\n]/).map((item) => item.trim()).filter((item) => item.length >= 3 && !campaign.productName?.toLowerCase().includes(item.toLowerCase()));
   const mentionsOtherProduct = (value: string) => oldProducts.some((item) => value.toLowerCase().includes(item.toLowerCase()));
-  const headline = selected?.headline || selected?.hook || campaign.productName || business.name;
+  const subject = campaign.productName || business.name;
+  const headline = selected?.headline || selected?.hook || subject;
   const supporting = selected?.supportingCopy || "";
-  const internalCopy = /\b(?:verified offer|nothing else is added|no verified price|does not invent|no earlier campaign|do not invent)\b/i;
+  const internalCopy = /\b(?:verified offer|nothing else is added|no verified price|does not invent|no earlier campaign|do not invent|should recognize the moment)\b/i;
+  const genericAudienceHeadline = /^For (?:people|customers)\b/i.test(headline);
+  const offer = verifiedOffer(campaign.offer, subject);
+  const cta = selected?.cta;
+  const genericCta = !cta || /^Choose\s/i.test(cta) || (!offer && /^Get this offer$/i.test(cta));
+  const finalHeadline = text || (mentionsOtherProduct(headline) || genericAudienceHeadline ? subject : headline);
+  const repeatsHeadline = copyKey(supporting) === copyKey(finalHeadline) || copyKey(supporting) === copyKey(`${business.name} ${finalHeadline}`);
   return {
-    headline: text || (mentionsOtherProduct(headline) ? campaign.productName || business.name : headline),
-    supportingCopy: mentionsOtherProduct(supporting) || internalCopy.test(supporting) ? "" : clip(supporting, 80),
-    offer: verifiedOffer(campaign.offer),
-    cta: requestedCta || selected?.cta || `Choose ${campaign.productName || business.name}`,
+    headline: finalHeadline,
+    supportingCopy: repeatsHeadline || mentionsOtherProduct(supporting) || internalCopy.test(supporting) ? "" : clip(supporting, 80),
+    offer,
+    cta: requestedCta || (genericCta ? actionLine(campaign.objective || "", subject, business.name, offer) : cta),
   };
 }
 
@@ -157,13 +162,14 @@ function audienceOf(facts: CampaignFacts, business: Business): string {
   return facts.audienceNote?.trim() || business.targetCustomers.trim() || "the people this business already serves";
 }
 
-function shortAudience(audience: string): string {
-  return clip(audience.replace(/^the\s+/i, ""), 28);
+function copyKey(value: string): string {
+  return value.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 }
 
-function verifiedOffer(offer: string | null): string | null {
+function verifiedOffer(offer: string | null, subject: string): string | null {
   const text = offer?.trim() ?? "";
-  if (!text || /^(none|n\/a|no offer|skip)$/i.test(text)) return null;
+  const key = copyKey(text);
+  if (!text || /^(none|n\/a|no offer|skip)$/i.test(text) || ["offer", "special offer", copyKey(`${subject} offer`), copyKey(`offer on ${subject}`), "عرض", copyKey(`عرض ${subject}`)].includes(key)) return null;
   return text;
 }
 
@@ -181,8 +187,9 @@ function actionLine(objective: string, subject: string, business: string, offer:
   if (/\bbook(?:ing)?\b|appoint|حجز/.test(text)) return `Book ${clip(subject, 22)}`;
   if (/inquir|lead|استفسار/.test(text)) return `Ask about ${clip(subject, 18)}`;
   if (/visit|footfall|زيار/.test(text)) return `Visit ${clip(business, 18)}`;
-  if (/aware|وعي/.test(text)) return `See ${clip(subject, 24)}`;
-  return offer ? `Get this offer` : `Choose ${clip(subject, 18)}`;
+  const arabic = /\p{Script=Arabic}/u.test(`${subject} ${objective}`);
+  if (offer) return arabic ? "اكتشف العرض" : "Explore the offer";
+  return arabic ? "اعرف المزيد" : "Learn more";
 }
 
 function decisionHeadline(objective: string, subject: string): string {
