@@ -270,6 +270,7 @@ export type Campaign = {
   conceptSet: ConceptSet | null;
   creatives: CampaignCreative[];
   publications: CampaignPublication[];
+  suggestedCaption?: string;
   generationStatus: GenerationStatus;
   generationNote: string;
   paidImageCount: number;

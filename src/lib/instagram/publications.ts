@@ -1,6 +1,5 @@
 import "server-only";
 
-import { selectedCopy } from "../agent/strategies";
 import { audit } from "../audit";
 import { newId } from "../crypto";
 import { asRecord, isoTimestamp } from "../db-recovery";
@@ -15,6 +14,7 @@ import type {
 } from "../types";
 import { fetchMediaInsights, fetchPublishedMedia, publicInstagramError } from "./meta";
 import { readLiveConnection } from "./connection";
+import { draftInstagramCaption } from "./caption";
 
 type PublicationRow = {
   id: string;
@@ -93,14 +93,6 @@ export function mapPublication(row: PublicationRow): CampaignPublication {
   };
 }
 
-export function defaultCaption(campaign: Campaign, business: Business): string {
-  const copy = selectedCopy(campaign, business);
-  return [copy.headline, copy.supportingCopy, copy.offer, copy.cta]
-    .filter(Boolean)
-    .join("\n\n")
-    .slice(0, 2200);
-}
-
 function parseRequestedAt(value: unknown): string | null {
   if (typeof value !== "string" || !value.trim()) return null;
   const date = new Date(value);
@@ -150,7 +142,7 @@ export async function approveCreative(input: {
   caption?: string;
   requestedAt?: unknown;
 }): Promise<CampaignPublication | { error: string; status: number }> {
-  const caption = (input.caption?.trim() || defaultCaption(input.campaign, input.business)).slice(0, 2200);
+  const caption = (input.caption?.trim() || draftInstagramCaption(input.campaign, input.business)).slice(0, 2200);
   const requestedAt = parseRequestedAt(input.requestedAt);
   const existing = await sql<PublicationRow>(
     `select * from instagram_publications where creative_id = $1 limit 1`,

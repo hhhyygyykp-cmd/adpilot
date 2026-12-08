@@ -18,6 +18,7 @@ import {
   summaryPrompt,
 } from "../conversation/engine";
 import { maybeRefreshInsights, listPublicationsForCustomer } from "../instagram/publications";
+import { draftInstagramCaption } from "../instagram/caption";
 import { importMissingFalVideo, listCreatives, listCreativesForCustomer } from "./creatives";
 import { redactFalMessage } from "../media/fal-key";
 import { buildMediaQuote, falKeyConfigured } from "../media/quote";
@@ -69,6 +70,10 @@ type CampaignRow = {
   created_at: string;
   updated_at: string;
   business_name?: string;
+  caption_category?: string;
+  caption_description?: string;
+  caption_products_services?: string;
+  caption_language?: Language;
   has_saved_video?: boolean;
 };
 
@@ -101,7 +106,7 @@ function mapCampaign(row: CampaignRow): Campaign {
         : null;
   const paidImageCount = Number(row.paid_image_count ?? 0);
   const paidVideoCount = Number(row.paid_video_count ?? 0);
-  return {
+  const campaign: Campaign = {
     id: row.id,
     customerId: row.customer_id,
     businessId: row.business_id,
@@ -137,6 +142,16 @@ function mapCampaign(row: CampaignRow): Campaign {
     createdAt: isoTimestamp(row.created_at) ?? new Date(0).toISOString(),
     updatedAt: isoTimestamp(row.updated_at) ?? new Date(0).toISOString(),
   };
+  if (campaign.status === "confirmed" && row.business_name && row.caption_language) {
+    campaign.suggestedCaption = draftInstagramCaption(campaign, {
+      name: row.business_name,
+      category: row.caption_category ?? "",
+      description: row.caption_description ?? "",
+      productsServices: row.caption_products_services ?? "",
+      preferredLanguage: row.caption_language,
+    });
+  }
+  return campaign;
 }
 
 async function persist(row: {
@@ -191,9 +206,13 @@ async function persist(row: {
   return loadCampaign(row.customerId, row.id);
 }
 
+const CAPTION_BUSINESS_COLUMNS = `b.name as business_name, b.category as caption_category,
+    b.description as caption_description, b.products_services as caption_products_services,
+    b.preferred_language as caption_language`;
+
 async function loadCampaign(customerId: string, id: string): Promise<Campaign> {
   const rows = await sql<CampaignRow>(
-    `select c.*, b.name as business_name
+    `select c.*, ${CAPTION_BUSINESS_COLUMNS}
      from campaigns c
      join businesses b on b.id = c.business_id
      where c.id = $1 and c.customer_id = $2
@@ -325,7 +344,7 @@ export async function listCampaigns(customerId: string): Promise<Campaign[]> {
 
 export async function getCampaign(customerId: string, id: string) {
   const rows = await sql<CampaignRow>(
-    `select c.*, b.name as business_name, ${SAVED_VIDEO}
+    `select c.*, ${CAPTION_BUSINESS_COLUMNS}, ${SAVED_VIDEO}
      from campaigns c
      join businesses b on b.id = c.business_id
      where c.id = $1 and c.customer_id = $2

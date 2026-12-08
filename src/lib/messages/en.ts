@@ -96,6 +96,7 @@ export const en = {
     declined: "Not authorized",
     pending: "Approved — in the agency queue",
     caption: "Caption",
+    instagramCaption: "Instagram caption",
     requestedDate: "Requested date",
     approve: "Approve this advertisement",
     approved: "Approved for the agency Instagram account",

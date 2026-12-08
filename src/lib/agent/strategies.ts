@@ -44,7 +44,9 @@ export function planStrategies(input: {
     title: "Show the work",
     hook: `See ${subject} before you decide.`,
     headline: clip(subject, 42),
-    supportingCopy: clip(advertisingThisBusiness({ prompt: input.prompt ?? "", productName: input.facts.productName, business: input.business }) ? input.business.description.trim() || `${input.business.name} offers ${subject}.` : `${input.business.name}: ${subject}.`, 110),
+    supportingCopy: advertisingThisBusiness({ prompt: input.prompt ?? "", productName: input.facts.productName, business: input.business })
+      ? clip(businessDetail(input.business, subject), 110)
+      : "",
     visualConcept: `Make ${subject} the clear hero${where}. Pick one detail that makes the product or work recognizable and show it clearly. Use a purposeful close or medium shot, directional light, believable textures and a quiet setting.${avoid}`,
     benefit: `${audience} can judge ${subject} from the thing itself.`,
     cta,
@@ -114,7 +116,7 @@ export function photographBrief(campaign: Pick<Campaign, "productName" | "offer"
   return plan.strategies.find((item) => item.id === lane)?.visualConcept ?? plan.strategies[0].visualConcept;
 }
 
-export function selectedCopy(campaign: Pick<Campaign, "productName" | "offer" | "conceptSet"> & Partial<Pick<Campaign, "mustAppear" | "originalPrompt" | "objective">>, business: Business): {
+export function selectedCopy(campaign: Pick<Campaign, "productName" | "offer" | "conceptSet"> & Partial<Pick<Campaign, "mustAppear" | "originalPrompt" | "objective">>, business: Pick<Business, "name" | "category" | "productsServices">): {
   headline: string;
   supportingCopy: string;
   offer: string | null;
@@ -133,14 +135,19 @@ export function selectedCopy(campaign: Pick<Campaign, "productName" | "offer" | 
   const genericAudienceHeadline = /^For (?:people|customers)\b/i.test(headline);
   const offer = verifiedOffer(campaign.offer, subject);
   const cta = selected?.cta;
-  const genericCta = !cta || /^Choose\s/i.test(cta) || (!offer && /^Get this offer$/i.test(cta));
+  const genericCta = !cta || /^(?:Choose\s|Learn more$|اعرف المزيد$)/i.test(cta) || (!offer && /^Get this offer$/i.test(cta));
   const finalHeadline = text || (mentionsOtherProduct(headline) || genericAudienceHeadline ? subject : headline);
-  const repeatsHeadline = copyKey(supporting) === copyKey(finalHeadline) || copyKey(supporting) === copyKey(`${business.name} ${finalHeadline}`);
+  const repeatsHeadline = repeatedAdCopy(supporting, business.name, subject, finalHeadline);
+  let action = genericCta ? actionLine(campaign.objective || "", subject, business.name, offer) : cta;
+  if (promotedService(campaign.productName, business)) {
+    if (action === "Learn more") action = "Explore services";
+    if (action === "اعرف المزيد") action = "تعرّف على الخدمات";
+  }
   return {
     headline: finalHeadline,
     supportingCopy: repeatsHeadline || mentionsOtherProduct(supporting) || internalCopy.test(supporting) ? "" : clip(supporting, 80),
     offer,
-    cta: requestedCta || (genericCta ? actionLine(campaign.objective || "", subject, business.name, offer) : cta),
+    cta: requestedCta || action,
   };
 }
 
@@ -162,8 +169,30 @@ function audienceOf(facts: CampaignFacts, business: Business): string {
   return facts.audienceNote?.trim() || business.targetCustomers.trim() || "the people this business already serves";
 }
 
-function copyKey(value: string): string {
+export function copyKey(value: string): string {
   return value.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+}
+
+function repeatedAdCopy(value: string, brand: string, subject: string, headline: string): boolean {
+  const key = copyKey(value);
+  return [brand, subject, headline, `${brand} ${subject}`, `${brand} ${headline}`, `${brand} offers ${subject}`, `${brand} offers ${headline}`, `${brand} offers ${brand}`, `${brand} يقدم ${subject}`, `${brand} تقدم ${subject}`].some((line) => copyKey(line) === key);
+}
+
+export function businessDetail(business: Pick<Business, "name" | "description">, subject: string): string {
+  const description = business.description.trim();
+  if (repeatedAdCopy(description, business.name, subject, subject)) return "";
+  return description;
+}
+
+export function promotedService(productName: string | null, business: Pick<Business, "name" | "category">): "beauty" | "other" | null {
+  const subject = productName?.trim() || business.name;
+  const isBusiness = copyKey(subject) === copyKey(business.name);
+  const context = isBusiness ? `${business.name} ${business.category}` : subject;
+  // A service business can also advertise a specific retail product.
+  if (!isBusiness && /\b(?:bottle|cream|serum|oil|shampoo|cleanser|spray|kit|product)\b|كريم|زيت|شامبو/i.test(subject)) return null;
+  if (/\b(?:spa|salon|barber(?:shop)?|facials?|massages?|manicures?|pedicures?|haircuts?)\b|سبا|صالون|تدليك|مساج/i.test(context)) return "beauty";
+  if (/\b(?:service|consultation|appointment|repair|clinic|laundry|cleaning|workshop|tutoring|agency)\b|خدمات|عيادة|استشارة|تنظيف|صيانة/i.test(context)) return "other";
+  return null;
 }
 
 function verifiedOffer(offer: string | null, subject: string): string | null {

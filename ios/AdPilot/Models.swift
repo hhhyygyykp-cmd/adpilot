@@ -248,6 +248,7 @@ struct Campaign: Decodable, Identifiable {
     var conceptSet: ConceptSet?
     var creatives: [Creative]
     var publications: [Publication]
+    var suggestedCaption: String?
     var generationStatus: String
     var generationNote: String
     var mediaQuote: MediaQuote?
@@ -270,6 +271,7 @@ struct Campaign: Decodable, Identifiable {
         conceptSet = try? c.decode(ConceptSet.self, forKey: .conceptSet)
         creatives = (try? c.decode([Creative].self, forKey: .creatives)) ?? []
         publications = (try? c.decode([Publication].self, forKey: .publications)) ?? []
+        suggestedCaption = try c.decodeIfPresent(String.self, forKey: .suggestedCaption)
         generationStatus = c.str(.generationStatus)
         generationNote = c.str(.generationNote)
         mediaQuote = try? c.decode(MediaQuote.self, forKey: .mediaQuote)
@@ -279,7 +281,7 @@ struct Campaign: Decodable, Identifiable {
 
     enum CodingKeys: String, CodingKey {
         case id, businessId, businessName, status, originalPrompt, creativeSource, productPhotoAssetId, productName, offer, objective
-        case conversation, conceptSet, creatives, publications, generationStatus, generationNote, mediaQuote, awaiting, updatedAt
+        case conversation, conceptSet, creatives, publications, suggestedCaption, generationStatus, generationNote, mediaQuote, awaiting, updatedAt
     }
 
     var title: String {

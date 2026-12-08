@@ -98,6 +98,7 @@ export const ar: typeof en = {
     declined: "غير مفوض",
     pending: "موافق عليه — في قائمة الوكالة",
     caption: "التعليق",
+    instagramCaption: "تعليق إنستغرام",
     requestedDate: "التاريخ المطلوب",
     approve: "الموافقة على هذا الإعلان",
     approved: "تمت الموافقة لحساب إنستغرام الخاص بالوكالة",

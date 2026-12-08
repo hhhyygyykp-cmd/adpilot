@@ -1,4 +1,4 @@
-import { photographBrief } from "../agent/strategies";
+import { photographBrief, promotedService } from "../agent/strategies";
 import type { Business, Campaign } from "../types";
 
 export function buildImagePrompt(campaign: Campaign, business: Business, visualStyle = ""): string {
@@ -18,11 +18,15 @@ export function buildVideoPrompt(campaign: Campaign, business: Business, visualS
 function buildPrompt(campaign: Campaign, business: Business, visualStyle: string, shot: string): string {
   const brief = campaign.originalPrompt.match(/^Ad brief:\s*(.+)$/im)?.[1] ?? campaign.originalPrompt.split("\n")[0];
   const subject = campaign.productName?.trim() || business.name;
+  const isService = promotedService(campaign.productName, business);
+  const direction = isService
+    ? "Show the service experience in a believable setting. Give the viewer one recognizable moment or detail of the service. Avoid turning the business name into a product or inventing branded packaging or signage."
+    : photographBrief(campaign, business);
   return [
     `Advertised subject: ${subject.slice(0, 100)}. Follow the customer's creative brief: ${brief.slice(0, 250)}.`,
     shot,
     "Leave ad copy for post-production. Avoid invented labels, extra products and watermarks.",
+    direction,
     visualStyle.slice(0, 170),
-    photographBrief(campaign, business),
   ].filter(Boolean).join(" ").slice(0, 1200).trimEnd();
 }

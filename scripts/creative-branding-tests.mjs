@@ -29,6 +29,7 @@ const { selectedCopy, planStrategies, photographBrief } = load('src/lib/agent/st
 const { composeStillAd } = load('src/lib/media/compose-still.ts');
 const { composeVideoAd } = load('src/lib/media/compose-video.ts');
 const { buildImagePrompt, buildVideoPrompt } = load('src/lib/media/prompt.ts');
+const { draftInstagramCaption } = load('src/lib/instagram/caption.ts');
 const business = { name: 'Demo Coffee', productsServices: 'Cold brew', targetCustomers: '', marketingGoals: '', brandColors: {} };
 
 test('requested words and custom call to action reach the ad copy', async () => {
@@ -94,6 +95,38 @@ test('still and motion prompts preserve the shot brief and direct distinct outpu
   assert.match(reel, /hero in the first frame.*one clear, physically plausible action/);
   assert.match(reel, /Visual style: cool blue tones/);
   assert.doesNotMatch(reel, /4:5 crop|single commercial photograph/i);
+});
+
+test('a spa campaign gets public-facing caption copy and service-focused imagery', () => {
+  const brand = { ...business, name: 'Belle Beauty Spa', category: 'Spa', location: '', description: 'Belle Beauty Spa offers Belle Beauty Spa.', productsServices: 'Manicures, facials', preferredLanguage: 'en' };
+  const campaign = {
+    productName: 'Belle beauty spa', offer: null, objective: 'Promote Belle Beauty Spa', formatPreference: 'image',
+    originalPrompt: 'Ad brief: Introduce the spa. Internal production budget $500.',
+    conceptSet: { selectedId: 'appetite', concepts: [{ id: 'appetite', headline: 'Belle Beauty Spa', supportingCopy: 'Belle Beauty Spa offers Belle Beauty Spa.', cta: 'Learn more' }] },
+  };
+  const caption = draftInstagramCaption(campaign, brand);
+  assert.match(caption, /^Make time for a little care at Belle Beauty Spa\./);
+  assert.match(caption, /Explore Manicures and facials\./);
+  assert.match(caption, /available services and appointments/);
+  assert.doesNotMatch(caption, /offers Belle Beauty Spa|Internal|\$500|Learn more/);
+  const copy = selectedCopy(campaign, brand);
+  assert.equal(copy.supportingCopy, '');
+  assert.equal(copy.cta, 'Explore services');
+  assert.match(buildImagePrompt(campaign, brand), /Show the service experience.*inventing branded packaging/);
+  const serum = { ...campaign, productName: 'Vitamin C serum', originalPrompt: 'Ad brief: A bottle of Vitamin C serum in morning light.' };
+  assert.doesNotMatch(buildImagePrompt(serum, brand), /Show the service experience/);
+});
+
+test('captions preserve real offer details and a requested action without borrowing profile facts', () => {
+  const brand = { ...business, category: 'Cafe', description: 'Fresh coffee and pastries', preferredLanguage: 'en' };
+  const campaign = { productName: 'Silver laptop', offer: '30% off through Sunday', objective: 'Get orders', originalPrompt: 'Call to action: Ask about pickup', conceptSet: null };
+  const caption = draftInstagramCaption(campaign, brand);
+  assert.match(caption, /30% off through Sunday/);
+  assert.match(caption, /Ask about pickup$/);
+  assert.doesNotMatch(caption, /coffee|pastries|Demo Coffee/i);
+  const arabic = draftInstagramCaption({ ...campaign, productName: 'سبا بيل', offer: null, originalPrompt: 'سبا بيل' }, { ...brand, name: 'سبا بيل', category: 'سبا', description: '', productsServices: '', preferredLanguage: 'ar' });
+  assert.match(arabic, /لحظة عناية.*سبا بيل/);
+  assert.match(arabic, /المواعيد المتاحة/);
 });
 
 test('a Reel opens on footage and carries the same scene into its closing frame', async () => {

@@ -131,7 +131,8 @@ function CreativeBlock({
 }) {
   const { t } = useSession();
   const publication = campaign.publications.find((item) => item.creativeId === creative.id);
-  const [caption, setCaption] = useState(publication?.caption ?? "");
+  const [editedCaption, setEditedCaption] = useState<string>();
+  const caption = editedCaption ?? campaign.suggestedCaption ?? "";
   const [requestedAt, setRequestedAt] = useState(
     publication?.requestedAt ? publication.requestedAt.slice(0, 16) : "",
   );
@@ -199,11 +200,12 @@ function CreativeBlock({
         >
           <p className="text-sm text-[var(--muted)]">{t("ads.approveHint")}</p>
           <label className="block text-sm">
-            {t("ads.caption")}
+            {t("ads.instagramCaption")}
             <textarea
               value={caption}
-              onChange={(event) => setCaption(event.target.value)}
+              onChange={(event) => setEditedCaption(event.target.value)}
               rows={4}
+              maxLength={2200}
               className="mt-2 w-full rounded-2xl border border-[var(--line)] bg-black/20 px-4 py-3"
             />
           </label>

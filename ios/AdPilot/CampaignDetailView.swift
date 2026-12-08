@@ -5,7 +5,7 @@ struct CampaignDetailView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @State private var answer = ""
-    @State private var caption = ""
+    @State private var captions: [String: String] = [:]
     @State private var pendingApproval: Creative?
     @State private var pendingWithdrawal: Publication?
     @State private var confirmSpend = false
@@ -79,7 +79,8 @@ struct CampaignDetailView: View {
                 get: { pendingApproval != nil }, set: { if !$0 { pendingApproval = nil } }
             )) {
                 Button(copy("Send for review", "إرسال للمراجعة")) {
-                    guard let creative = pendingApproval else { return }
+                    guard let creative = pendingApproval, let campaign = model.campaign else { return }
+                    let caption = captions[creative.id] ?? campaign.suggestedCaption ?? ""
                     pendingApproval = nil
                     Task { await model.approveCreative(id: creative.id, caption: caption, requestedAt: nil) }
                 }
@@ -268,7 +269,12 @@ struct CampaignDetailView: View {
                         Text(copy("This is a local preview. Generate a finished ad before sending it for review.", "هذه معاينة محلية. أنشئ إعلاناً نهائياً قبل إرساله للمراجعة."))
                             .font(AppFont.caption).foregroundStyle(AppColor.mutedForeground)
                     } else {
-                        TextField(copy("Caption (optional)", "التعليق (اختياري)"), text: $caption, axis: .vertical).textFieldStyle(.roundedBorder)
+                        Text(copy("Instagram caption", "تعليق إنستغرام")).font(AppFont.secondary)
+                        TextField(copy("Instagram caption", "تعليق إنستغرام"), text: Binding(
+                            get: { captions[creative.id] ?? campaign.suggestedCaption ?? "" },
+                            set: { captions[creative.id] = String($0.prefix(2200)) }
+                        ), axis: .vertical)
+                        .textFieldStyle(.roundedBorder)
                         AppButton(copy("Approve and send for review", "الموافقة والإرسال للمراجعة"), isEnabled: !model.busy) { pendingApproval = creative }
                     }
                 }
