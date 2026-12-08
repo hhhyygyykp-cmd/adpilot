@@ -1,5 +1,26 @@
 import SwiftUI
 
+/// Device appearance. System leaves the phone setting in charge.
+enum AppearanceChoice: String {
+    static let storageKey = "adpilot.appearance"
+
+    case light
+    case dark
+    case system
+
+    var colorScheme: ColorScheme? {
+        switch self {
+        case .light: return .light
+        case .dark: return .dark
+        case .system: return nil
+        }
+    }
+
+    static func stored(_ raw: String) -> AppearanceChoice {
+        AppearanceChoice(rawValue: raw) ?? .system
+    }
+}
+
 @main
 struct AdPilotApp: App {
     @StateObject private var model = AppModel()
@@ -10,7 +31,6 @@ struct AdPilotApp: App {
                 .environmentObject(model)
                 .environment(\.layoutDirection, model.language == "ar" ? .rightToLeft : .leftToRight)
                 .tint(AppColor.primary)
-                .preferredColorScheme(.dark)
                 .background(AppColor.background)
                 .task { await model.restore() }
                 .onOpenURL { url in
@@ -22,6 +42,7 @@ struct AdPilotApp: App {
 
 struct RootView: View {
     @EnvironmentObject private var model: AppModel
+    @AppStorage(AppearanceChoice.storageKey) private var appearance = AppearanceChoice.system.rawValue
     @State private var toastText: String?
 
     var body: some View {
@@ -33,6 +54,7 @@ struct RootView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .preferredColorScheme(AppearanceChoice.stored(appearance).colorScheme)
         .background(AppColor.background.ignoresSafeArea())
         .overlay(alignment: .top) {
             if let toastText, model.customer != nil, model.tab != 4 {
@@ -71,7 +93,7 @@ struct MainTabs: View {
             if model.customer?.isAdmin == true {
                 AgencyQueueView().tag(5).tabItem { Label(Copy.text("Queue", "القائمة", language: model.language), systemImage: "tray.full") }
             }
-            AccountView().tag(4).tabItem { Label(Copy.text("Profile", "الملف", language: model.language), systemImage: "person") }
+            AccountView().tag(4).tabItem { Label(Copy.text("Settings", "الإعدادات", language: model.language), systemImage: "gearshape") }
         }
         .toolbarBackground(AppColor.background, for: .tabBar)
         .toolbarBackground(.visible, for: .tabBar)

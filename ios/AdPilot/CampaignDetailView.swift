@@ -50,6 +50,8 @@ struct CampaignDetailView: View {
             .background(AppColor.background)
             .navigationTitle(copy("Your ad", "إعلانك"))
             .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(AppColor.background, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
             .task(id: "\(model.campaign?.id ?? "")-\(model.campaign?.generationStatus ?? "")-\(model.busy)") {
                 while !Task.isCancelled && !model.busy && model.campaign?.generationStatus == "generating" {
                     do { try await Task.sleep(nanoseconds: 4_000_000_000) } catch { break }
@@ -99,6 +101,7 @@ struct CampaignDetailView: View {
                 Button(copy("Cancel", "إلغاء"), role: .cancel) { pendingWithdrawal = nil }
             }
         }
+        .presentationBackground(AppColor.background)
     }
 
     private func overview(_ campaign: Campaign) -> some View {
@@ -298,21 +301,29 @@ struct AllAdsView: View {
             List {
                 if model.campaigns.isEmpty {
                     Text(Copy.text("No ads yet.", "لا إعلانات بعد.", language: model.language))
+                        .foregroundStyle(AppColor.mutedForeground)
+                        .listRowBackground(AppColor.background)
                 } else {
                     ForEach(model.campaigns) { campaign in
                         Button { onSelect(campaign.id) } label: {
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(campaign.displayName).font(AppFont.secondary)
+                                Text(campaign.displayName).font(AppFont.secondary).foregroundStyle(AppColor.foreground)
                                 Text(status(campaign)).font(AppFont.caption).foregroundStyle(AppColor.mutedForeground)
                             }
                         }
+                        .listRowBackground(AppColor.card)
                     }
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(AppColor.background)
             .navigationTitle(Copy.text("All ads", "كل الإعلانات", language: model.language))
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button(Copy.text("Close", "إغلاق", language: model.language)) { dismiss() } } }
+            .toolbarBackground(AppColor.background, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
             .refreshable { await model.refreshLists() }
         }
+        .presentationBackground(AppColor.background)
     }
 
     private func status(_ campaign: Campaign) -> String {
