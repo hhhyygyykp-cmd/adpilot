@@ -57,6 +57,11 @@ export type ContentCalendar = {
   imageQuotaNote: string;
   videoQuotaNote: string;
   generatesMedia: false;
+  proposedImageCount: number;
+  proposedVideoCount: number;
+  purchasedEntitlement: null;
+  generationQuota: { imageRemaining: number; videoRemaining: number; limitsPlanning: false };
+  consumedGeneration: { image: number; video: number };
   entries: CalendarEntry[];
 };
 
@@ -172,10 +177,10 @@ export function validateBrief(
 export function validateStrategies(
   raw: unknown,
   evidence: string,
-): { ok: true; strategies: [StrategyDraft, StrategyDraft, StrategyDraft]; recommendedIndex: number } | { ok: false; error: string } {
+): { ok: true; strategies: StrategyDraft[]; recommendedIndex: number } | { ok: false; error: string } {
   const data = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : null;
   const rows = Array.isArray(data?.strategies) ? data.strategies : Array.isArray(raw) ? raw : null;
-  if (!rows || rows.length !== 3) return { ok: false, error: "Exactly three strategies are required." };
+  if (!rows || rows.length < 1 || rows.length > 3) return { ok: false, error: "Provide one, two, or three strategies. Do not pad the list." };
   const strategies = rows.map((row) => {
     const item = row && typeof row === "object" ? (row as Record<string, unknown>) : {};
     const format = item.format === "video" ? "video" : "image";
@@ -194,17 +199,17 @@ export function validateStrategies(
     return { ok: false, error: "Each strategy needs a title and visual direction." };
   }
   const titles = new Set(strategies.map((item) => item.title.toLowerCase()));
-  if (titles.size < 3) return { ok: false, error: "The three strategies must be different." };
+  if (titles.size < strategies.length) return { ok: false, error: "Each strategy must be different." };
   const problems = unsupportedClaims(strategies.map((item) => Object.values(item).join(" ")).join("\n"), evidence);
   if (problems.length) return { ok: false, error: `Unsupported claim: ${problems[0]}` };
   const recommended = Number(data?.recommendedIndex);
-  const recommendedIndex = recommended === 1 || recommended === 2 ? recommended : 0;
-  return { ok: true, strategies: strategies as [StrategyDraft, StrategyDraft, StrategyDraft], recommendedIndex };
+  const recommendedIndex = Number.isInteger(recommended) && recommended >= 0 && recommended < strategies.length ? recommended : 0;
+  return { ok: true, strategies, recommendedIndex };
 }
 
 export function validateCalendar(
   raw: unknown,
-  input: { strategyTitles: string[]; evidence: string; imageRemaining: number; videoRemaining: number },
+  input: { strategyTitles: string[]; evidence: string; imageRemaining: number; videoRemaining: number; consumedImage?: number; consumedVideo?: number },
 ): { ok: true; calendar: ContentCalendar } | { ok: false; error: string } {
   if (!raw || typeof raw !== "object") return { ok: false, error: "Calendar must be an object." };
   const data = raw as Record<string, unknown>;
@@ -218,8 +223,8 @@ export function validateCalendar(
   }
   const frequency = text(data.frequency, 80) || "";
   if (!frequency) return { ok: false, error: "Frequency is required." };
-  if (!Array.isArray(data.entries) || data.entries.length < 1 || data.entries.length > 12) {
-    return { ok: false, error: "A calendar needs 1 to 12 entries." };
+  if (!Array.isArray(data.entries) || data.entries.length < 1 || data.entries.length > 31) {
+    return { ok: false, error: "A proposed calendar needs 1 to 31 entries. This does not buy the ads." };
   }
   const entries: CalendarEntry[] = [];
   for (const row of data.entries) {
@@ -251,18 +256,20 @@ export function validateCalendar(
   }
   const images = entries.filter((item) => item.format === "image").length;
   const videos = entries.filter((item) => item.format === "video").length;
-  if (images > input.imageRemaining || videos > input.videoRemaining) {
-    return { ok: false, error: "The calendar asks for more image or video slots than the remaining campaign quota. Nothing was generated." };
-  }
   return {
     ok: true,
     calendar: {
       strategyTitle,
       durationDays,
       frequency,
-      imageQuotaNote: `${images} image entries planned. Remaining paid stills before this plan: ${input.imageRemaining}. Creating a calendar does not generate media.`,
-      videoQuotaNote: `${videos} video entries planned. Remaining paid videos before this plan: ${input.videoRemaining}. Creating a calendar does not generate media.`,
+      imageQuotaNote: `${images} image entries proposed. Paid stills remaining for actual generation: ${input.imageRemaining}. A proposal is not a purchase.`,
+      videoQuotaNote: `${videos} video entries proposed. Paid videos remaining for actual generation: ${input.videoRemaining}. A proposal is not a purchase.`,
       generatesMedia: false,
+      proposedImageCount: images,
+      proposedVideoCount: videos,
+      purchasedEntitlement: null,
+      generationQuota: { imageRemaining: input.imageRemaining, videoRemaining: input.videoRemaining, limitsPlanning: false },
+      consumedGeneration: { image: input.consumedImage ?? 0, video: input.consumedVideo ?? 0 },
       entries,
     },
   };

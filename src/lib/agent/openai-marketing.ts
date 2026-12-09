@@ -2,8 +2,7 @@ import "server-only";
 
 import { logProviderEvent, safeProviderReason } from "./diagnostics";
 import type { MarketingModel, ModelRequest, ModelResponse } from "./marketing-core";
-
-type ResponseItem = { type?: string; name?: string; arguments?: string; call_id?: string };
+import { parseResponsesBody } from "./responses-parse";
 
 export function createOpenAiMarketingModel(apiKey: string): MarketingModel {
   return {
@@ -36,20 +35,26 @@ export function createOpenAiMarketingModel(apiKey: string): MarketingModel {
           logProviderEvent({ operation: "responses", model: request.model, ok: false, status, durationMs: Date.now() - started, reason: "provider_error" });
           throw new Error("provider_error");
         }
-        const body = (await response.json()) as { output?: ResponseItem[]; output_text?: string };
-        const output = body.output ?? [];
-        const toolCalls = output
-          .filter((item) => item.type === "function_call" && item.name && item.call_id)
-          .map((item) => ({ callId: item.call_id || "", name: item.name || "", arguments: item.arguments || "{}" }));
+        const parsed = parseResponsesBody(await response.json());
         logProviderEvent({
           operation: "responses",
           model: request.model,
           ok: true,
           status,
           durationMs: Date.now() - started,
-          reason: toolCalls.length ? "tool_calls" : "message",
+          reason: parsed.toolCalls.length ? "tool_calls" : "message",
         });
-        return { outputText: body.output_text || "", toolCalls };
+        if (parsed.usage.inputTokens !== null || parsed.usage.outputTokens !== null) {
+          logProviderEvent({
+            operation: "responses_usage",
+            model: request.model,
+            ok: true,
+            status,
+            durationMs: Date.now() - started,
+            reason: `input:${parsed.usage.inputTokens ?? 0},output:${parsed.usage.outputTokens ?? 0}`,
+          });
+        }
+        return { outputText: parsed.outputText, toolCalls: parsed.toolCalls };
       } catch (error) {
         if (status === null) {
           logProviderEvent({

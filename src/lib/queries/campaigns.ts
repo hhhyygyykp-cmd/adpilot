@@ -309,7 +309,7 @@ async function readyPlan(input: {
     brief.audienceNote = run.brief.audience;
     brief.mustAppear = run.brief.headline;
   }
-  const conversation = run.concepts.concepts.length >= 3
+  const conversation = run.concepts.concepts.length >= 1
     ? [
         ...input.conversation,
         summaryPrompt(input.language),
@@ -441,7 +441,7 @@ export async function startCampaign(input: {
   concepts = ready.concepts;
   nextConversation = ready.conversation;
   nextInterpreter = ready.interpreter;
-  if (ready.concepts.concepts.length >= 3) status = "brief_ready";
+  if (ready.concepts.concepts.length >= 1) status = "brief_ready";
   await sql(
     `insert into campaigns (
        id, customer_id, business_id, status, original_prompt,
@@ -524,7 +524,7 @@ export async function continueCampaign(input: {
     return persist({
       id: input.campaign.id,
       customerId: input.campaign.customerId,
-      status: ready.concepts.concepts.length >= 3 ? "brief_ready" : "drafting",
+      status: ready.concepts.concepts.length >= 1 ? "brief_ready" : "drafting",
       originalPrompt: input.campaign.originalPrompt,
       facts,
       conversation: ready.conversation,
@@ -553,7 +553,7 @@ export async function continueCampaign(input: {
     return persist({
       id: input.campaign.id,
       customerId: input.campaign.customerId,
-      status: ready.concepts.concepts.length >= 3 ? "brief_ready" : "drafting",
+      status: ready.concepts.concepts.length >= 1 ? "brief_ready" : "drafting",
       originalPrompt: input.campaign.originalPrompt,
       facts,
       conversation: ready.conversation,
@@ -616,7 +616,7 @@ export async function continueCampaign(input: {
   return persist({
     id: input.campaign.id,
     customerId: input.campaign.customerId,
-    status: ready.concepts.concepts.length >= 3 ? "brief_ready" : "drafting",
+    status: ready.concepts.concepts.length >= 1 ? "brief_ready" : "drafting",
     originalPrompt: input.campaign.originalPrompt,
     facts: nextFacts,
     conversation: ready.conversation,
@@ -637,7 +637,7 @@ export async function chooseConcept(input: {
     return { error: "Concepts can be chosen while the brief is ready", status: 409 };
   }
   const set = input.campaign.conceptSet;
-  if (!set || set.concepts.length < 3) {
+  if (!set || set.concepts.length < 1) {
     return { error: "Concepts are not ready yet", status: 409 };
   }
   const chosenBy: "customer" | "ai" = input.useRecommended ? "ai" : "customer";

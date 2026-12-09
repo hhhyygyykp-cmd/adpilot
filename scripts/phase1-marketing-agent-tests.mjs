@@ -13,7 +13,8 @@ registerHooks({
 
 const { executeMarketingTool, knownFacts, MARKETING_INSTRUCTIONS, runMarketingTurn } = await import("../src/lib/agent/marketing-core.ts");
 const { sanitizeLogText, safeProviderReason } = await import("../src/lib/agent/diagnostics.ts");
-const { marketingRuntime, selectMarketingModel } = await import("../src/lib/agent/runtime.ts");
+const { conversationDailyLimit, marketingRuntime, paidMediaAccess, selectMarketingModel } = await import("../src/lib/agent/runtime.ts");
+const { parseResponsesBody } = await import("../src/lib/agent/responses-parse.ts");
 
 function snapshot(overrides = {}) {
   return {
@@ -90,15 +91,19 @@ test("model selection stays on the configured model and does not invent gpt-5.4-
   assert.equal(selectMarketingModel({ OPENAI_MODEL: "gpt-4o-mini" }), "gpt-4o-mini");
   assert.equal(selectMarketingModel({ OPENAI_AGENT_MODEL: "gpt-4o-mini", OPENAI_MODEL: "other" }), "gpt-4o-mini");
   assert.equal(selectMarketingModel({ OPENAI_MODEL: "  " }), "gpt-4o-mini");
-  const blocked = marketingRuntime({}, false);
+  assert.equal(conversationDailyLimit({}), 40);
+  assert.equal(conversationDailyLimit({ OPENAI_CONVERSATION_DAILY_LIMIT: "1000" }), 200);
+  const blocked = marketingRuntime({});
   assert.equal(blocked.available, false);
   assert.equal(blocked.reason, "missing_api_key");
-  const unapproved = marketingRuntime({ OPENAI_API_KEY: "present" }, false);
-  assert.equal(unapproved.reason, "paid_generation_not_approved");
-  const ready = marketingRuntime({ OPENAI_API_KEY: "present", OPENAI_MODEL: "gpt-4o-mini" }, true);
-  assert.equal(ready.available, true);
-  assert.equal(ready.model, "gpt-4o-mini");
-  assert.equal(ready.transport, "openai-responses");
+  const chat = marketingRuntime({ OPENAI_API_KEY: "present" });
+  assert.equal(chat.available, true);
+  assert.equal(chat.transport, "openai-responses");
+  const media = paidMediaAccess(false);
+  assert.equal(media.image, false);
+  assert.equal(media.video, false);
+  assert.equal(media.subscriptionEntitlement, null);
+  assert.equal(paidMediaAccess(true).image, true);
 });
 
 test("provider logs never keep a secret", () => {
@@ -237,11 +242,24 @@ test("quota blocks extra paid slots and a calendar does not spend", async () => 
   assert.equal(paid.ok, false);
   const calendar = await executeMarketingTool("generate_content_calendar", {
     strategyTitle: "Gym proof",
-    durationDays: 14,
-    frequency: "once a week",
-    entries: [{ date: "2026-12-16", products: ["Evening class"], objective: "More memberships", format: "image", concept: "Gym proof", copyDirection: "Name the class", visualDirection: "Evening class in the gym", requiredAssets: ["logo-1"] }],
+    durationDays: 30,
+    frequency: "every day",
+    entries: Array.from({ length: 30 }, (_, index) => ({
+      date: `2026-12-${String(index + 1).padStart(2, "0")}`,
+      products: ["Evening class"],
+      objective: "More memberships",
+      format: "image",
+      concept: "Gym proof",
+      copyDirection: "Name the class",
+      visualDirection: "Evening class in the gym",
+      requiredAssets: ["logo-1"],
+    })),
   }, ctx);
-  assert.equal(calendar.ok, false);
+  assert.equal(calendar.ok, true);
+  assert.equal(calendar.data.calendar.proposedImageCount, 30);
+  assert.equal(calendar.data.calendar.purchasedEntitlement, null);
+  assert.equal(calendar.data.calendar.generationQuota.limitsPlanning, false);
+  assert.equal(calendar.data.paidMediaPurchased, false);
   const open = { ...ctx, snapshot: snapshot({ paidImageCount: 0, paidVideoCount: 0 }) };
   const planned = await executeMarketingTool("generate_content_calendar", {
     strategyTitle: "Gym proof",
@@ -309,7 +327,40 @@ test("strategies differ by business and are not the old food template", async ()
   }
 });
 
-test("an unapproved account does not receive invented strategies", async () => {
+test("one strategy is enough for a single ad, and a broken model reply is not replaced", async () => {
+  const one = strategies("Gym").slice(0, 1);
+  const ctx = {
+    surface: "business", campaignId: null, language: "en", customerText: "One ad for the gym", snapshot: snapshot(), writes: memoryWrites().writes,
+    memory: { brief: null, strategies: null, calendar: null, recommendedIndex: 0 },
+  };
+  const saved = await executeMarketingTool("generate_marketing_strategy", { strategies: one, recommendedIndex: 0 }, ctx);
+  assert.equal(saved.ok, true);
+  assert.equal(saved.data.strategies.length, 1);
+  const broken = await runMarketingTurn({
+    runtime, model: model(async () => ({ outputText: "Sure {not json" })),
+    surface: "business", campaignId: null, language: "en", customerText: "What do you think?", history: [],
+    snapshot: snapshot(), writes: memoryWrites().writes,
+  });
+  assert.equal(broken.mode, "model");
+  assert.equal(broken.strategies, null);
+  assert.match(broken.reply, /not json/);
+  const parsed = parseResponsesBody({
+    output_text: "",
+    output: [
+      { type: "function_call", name: "get_business_profile", arguments: "{" },
+      { type: "function_call", name: "get_recent_products", call_id: "call-1", arguments: "{\"query\":\"class\"}" },
+      { type: "message", content: [{ text: "Evening class." }] },
+    ],
+    usage: { input_tokens: 12, output_tokens: 4 },
+  });
+  assert.equal(parsed.droppedCalls, 1);
+  assert.equal(parsed.toolCalls.length, 1);
+  assert.equal(parsed.toolCalls[0].arguments, "{\"query\":\"class\"}");
+  assert.equal(parsed.usage.inputTokens, 12);
+  assert.match(parsed.outputText, /Evening class/);
+});
+
+test("a blocked runtime does not invent strategies", async () => {
   const result = await runMarketingTurn({
     runtime: { available: false, model: "gpt-4o-mini", reason: "paid_generation_not_approved" },
     model: model(async () => { throw new Error("should not be called"); }),
