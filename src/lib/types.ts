@@ -80,7 +80,7 @@ export type CampaignFacts = {
   audienceNote: string | null;
 };
 
-export type GenerationStatus = "not_started" | "generating" | "ready" | "failed";
+export type GenerationStatus = "not_started" | "generating" | "ready" | "failed" | "review_required";
 
 export type InterpretedBrief = CampaignFacts & {
   businessName: string;
