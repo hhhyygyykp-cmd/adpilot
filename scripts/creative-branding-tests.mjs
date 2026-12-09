@@ -26,7 +26,7 @@ function load(file) {
 const { extractMustAppear, extractFromUtterance, extractOffer } = load('src/lib/conversation/extract.ts');
 const { interpretCampaignPrompt } = load('src/lib/conversation/engine.ts');
 const { selectedCopy, planStrategies, photographBrief } = load('src/lib/agent/strategies.ts');
-const { composeStillAd, composePanelAd, packImagePanels } = load('src/lib/media/compose-still.ts');
+const { composeStillAd, composeProductPhotoAd, composePanelAd, packImagePanels } = load('src/lib/media/compose-still.ts');
 const { composeVideoAd } = load('src/lib/media/compose-video.ts');
 const { buildImagePrompt, buildPanelPrompt, buildVideoPrompt } = load('src/lib/media/prompt.ts');
 const { imagePanels } = load('src/lib/media/image-layout.ts');
@@ -69,6 +69,38 @@ test('still composer places the supplied logo on the ad', async () => {
   assert.ok(accent[1] > 185 && accent[0] < 65);
 });
 
+test('product-photo layouts preserve both sides of the original frame', async () => {
+  const photo = await sharp({
+    create: { width: 800, height: 340, channels: 3, background: '#fafafa' },
+  }).composite([
+    { input: { create: { width: 80, height: 340, channels: 3, background: '#f02922' } }, left: 0, top: 0 },
+    { input: { create: { width: 80, height: 340, channels: 3, background: '#1543ee' } }, left: 720, top: 0 },
+  ]).png().toBuffer();
+  const layout = { businessName: 'Demo', headline: 'Our actual packaging', supportingCopy: 'The signature edition.', offer: null, cta: 'Shop the edition' };
+  const still = await composeProductPhotoAd({ photo, ...layout });
+  const checkEdges = async (image, left, right, top) => {
+    const pixel = (x) => sharp(image).extract({ left: x, top, width: 1, height: 1 }).raw().toBuffer();
+    const [red, blue] = await Promise.all([pixel(left), pixel(right)]);
+    assert.ok(red[0] > 200 && red[2] < 65, `red package edge was lost: ${red}`);
+    assert.ok(blue[2] > 195 && blue[0] < 65, `blue package edge was lost: ${blue}`);
+  };
+  const { width, height } = await sharp(still).metadata();
+  assert.deepEqual([width, height], [1080, 1350]);
+  await checkEdges(still, 125, 955, 500);
+
+  const dir = mkdtempSync(path.join(tmpdir(), 'adpilot-product-reel-'));
+  try {
+    const output = path.join(dir, 'photo.mp4');
+    writeFileSync(output, await composeVideoAd({ footage: photo, ...layout }));
+    for (const time of ['0.6', '5.7']) {
+      const frame = execFileSync(ffmpeg, ['-loglevel', 'error', '-ss', time, '-i', output, '-frames:v', '1', '-f', 'image2pipe', '-c:v', 'png', '-'], { maxBuffer: 8_000_000 });
+      await checkEdges(frame, 140, 940, 660);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('offer ads use product-focused direction and customer-facing copy', () => {
   const clothing = { ...business, name: 'Hi', category: 'clothes', productsServices: 'hoodies', description: '', location: '' };
   const facts = { productName: 'MacBook', offer: '30% off', objective: 'Promote MacBook', formatPreference: 'image', audienceNote: null };
@@ -103,11 +135,12 @@ test('an older vague brief keeps the product and removes internal copy', () => {
 });
 
 test('still and motion prompts preserve the shot brief and direct distinct outputs', () => {
-  const campaign = { productName: 'Alain water', offer: null, objective: '', originalPrompt: 'Ad title: Alain water\nAd brief: A bottle on wet stone at dawn', formatPreference: 'video', conceptSet: null };
+  const campaign = { productName: 'Alain water', offer: null, objective: '', originalPrompt: 'Ad title: Alain water\nAd brief: A bottle on wet stone at dawn\nProduct details: 500 ml bottle with a deep blue cap', formatPreference: 'video', conceptSet: null };
   const brand = { ...business, location: '' };
   const still = buildImagePrompt(campaign, brand);
   const reel = buildVideoPrompt(campaign, brand, 'Visual style: cool blue tones');
   assert.match(still, /A bottle on wet stone at dawn.*4:5 crop/);
+  assert.match(still, /500 ml bottle with a deep blue cap/);
   assert.match(reel, /A bottle on wet stone at dawn.*9:16 commercial/);
   assert.match(reel, /hero in the first frame.*one clear, physically plausible action/);
   assert.match(reel, /Visual style: cool blue tones/);

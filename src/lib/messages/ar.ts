@@ -41,7 +41,7 @@ export const ar: typeof en = {
   },
   home: {
     headline: "ماذا تريد أن تعلن اليوم؟",
-    placeholder: "صف المنتج والعرض وما تريد أن يحققه الإعلان…",
+    placeholder: "اذكر اسم المنتج أو الخدمة وتفاصيلها والعرض وهدف الإعلان…",
     create: "إنشاء إعلان",
     noBusiness: "أضف ملف عمل أولاً. يستخدمه أدبايلوت تلقائياً عند إنشاء الإعلان.",
     addBusiness: "إضافة عمل",
@@ -52,6 +52,13 @@ export const ar: typeof en = {
   },
   create: {
     title: "إنشاء إعلان",
+    briefLabel: "صف إعلانك",
+    productPhoto: "صورة المنتج",
+    productPhotoHint: "اختر صورة حقيقية للحفاظ على شكل المنتج وتغليفه وملصقه.",
+    noProductPhoto: "لم تُحدد صورة",
+    uploadProductPhoto: "رفع صورة",
+    selectedProductPhoto: "صورة المنتج المحددة",
+    photosUnavailable: "تعذّر تحميل الصور المحفوظة. يمكنك رفع صورة جديدة.",
     skip: "تخطي",
     send: "إرسال",
     placeholder: "اكتب إجابتك…",
@@ -321,6 +328,9 @@ export const ar: typeof en = {
   media: {
     title: "الإعلان المُولَّد",
     generate: "توليد صورة",
+    generateFromPhoto: "إنشاء إعلان من الصورة",
+    workingPhoto: "جارٍ إنشاء الإعلان من الصورة…",
+    photoNote: "يستخدم أدبايلوت صورتك المحددة دون رسوم من fal.ai.",
     generatePaid: "فوّض وولّد عبر fal",
     newImage: "إنشاء صورة مختلفة",
     uploadArtwork: "رفع تصميم جاهز",

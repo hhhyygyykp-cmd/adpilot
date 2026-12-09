@@ -39,7 +39,7 @@ export const en = {
   },
   home: {
     headline: "What would you like to advertise today?",
-    placeholder: "Describe the product, offer, and what you want the ad to achieve…",
+    placeholder: "Name the specific product or service and describe its details, offer, and ad goal…",
     create: "Create Advertisement",
     noBusiness: "Add a business profile first. AdPilot uses it automatically when you create an ad.",
     addBusiness: "Add a business",
@@ -50,6 +50,13 @@ export const en = {
   },
   create: {
     title: "Create Ad",
+    briefLabel: "Describe your ad",
+    productPhoto: "Product photo",
+    productPhotoHint: "Choose a real photo to keep the exact product, packaging, and label.",
+    noProductPhoto: "No photo selected",
+    uploadProductPhoto: "Upload a photo",
+    selectedProductPhoto: "Selected product photo",
+    photosUnavailable: "Saved photos could not load. You can still upload a photo.",
     skip: "Skip",
     send: "Send",
     placeholder: "Type your answer…",
@@ -319,6 +326,9 @@ export const en = {
   media: {
     title: "Generated ad",
     generate: "Generate image",
+    generateFromPhoto: "Create ad from photo",
+    workingPhoto: "Creating ad from photo…",
+    photoNote: "AdPilot uses your selected photo. There is no fal.ai charge.",
     generatePaid: "Authorize and generate with fal",
     newImage: "Create a different image",
     uploadArtwork: "Upload finished artwork",

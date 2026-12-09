@@ -70,6 +70,51 @@ export async function composePanelAd(input: AdLayout): Promise<Buffer> {
   return sharp({ create: { width: WIDTH, height: HEIGHT, channels: 3, background: ink } }).composite(layers).jpeg({ quality: 94 }).toBuffer();
 }
 
+export function fitProductPhoto(photo: Buffer, width: number, height: number) {
+  return sharp(photo).rotate().resize({ width, height, fit: "inside" }).png().toBuffer({ resolveWithObject: true });
+}
+
+export async function composeProductPhotoAd(input: AdLayout): Promise<Buffer> {
+  const ink = "#171411";
+  const paper = "#faf2e4";
+  const rtl = isArabic(input.headline);
+  const leading = (width: number, offset = 0) => rtl ? WIDTH - MARGIN - offset - width : MARGIN + offset;
+  const logoSize = 58;
+  const brandName = input.businessName.trim().toLowerCase() !== input.headline.trim().toLowerCase()
+    ? input.businessName : "";
+  const photoTop = 154;
+  const photoHeight = 704;
+  const [photo, logo, brand, headline, details, action] = await Promise.all([
+    fitProductPhoto(input.photo, COLUMN, photoHeight),
+    input.logo ? sharp(input.logo).rotate().resize(logoSize, logoSize, { fit: "contain", background: "transparent" }).png().toBuffer() : null,
+    renderText(brandName, COLUMN - (input.logo ? 80 : 0), 46, 31, paper, true),
+    renderText(input.headline, COLUMN, 165, 85, paper, false, true),
+    renderText([input.offer, input.supportingCopy].filter(Boolean).join(" · "), COLUMN, 92, 34, "#ded3c4", false),
+    renderText(input.cta, COLUMN - 29, 50, 32, paper, true),
+  ]);
+  const layers: OverlayOptions[] = [{
+    input: photo.data,
+    top: photoTop + Math.floor((photoHeight - photo.info.height) / 2),
+    left: Math.floor((WIDTH - photo.info.width) / 2),
+  }];
+  if (logo) layers.push({ input: logo, top: 52, left: leading(logoSize) });
+  if (brand) layers.push({ input: brand.buffer, top: 81 - Math.floor(brand.height / 2), left: leading(brand.width, logo ? 80 : 0) });
+
+  let top = 925;
+  if (headline) {
+    layers.push({ input: headline.buffer, top, left: leading(headline.width) });
+    top += headline.height + 22;
+  }
+  if (details) layers.push({ input: details.buffer, top, left: leading(details.width) });
+  if (action) {
+    const rule = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="6" height="42"><rect width="6" height="42" rx="3" fill="${adAccent(input.accentColor)}"/></svg>`);
+    layers.push({ input: rule, top: 1240, left: leading(6) });
+    layers.push({ input: action.buffer, top: 1261 - Math.floor(action.height / 2), left: leading(action.width, 29) });
+  }
+  return sharp({ create: { width: WIDTH, height: HEIGHT, channels: 3, background: ink } }).composite(layers)
+    .jpeg({ quality: 95, chromaSubsampling: "4:4:4" }).toBuffer();
+}
+
 /** Composite real text using bundled fonts; image models are not reliable typesetters. */
 export async function composeStillAd(input: AdLayout): Promise<Buffer> {
   const photo = await sharp(input.photo).rotate().resize(WIDTH, HEIGHT, { fit: "cover", position: "attention" }).toBuffer();
@@ -94,7 +139,7 @@ export async function composeStillAd(input: AdLayout): Promise<Buffer> {
   const [name, offer, headline, support, cta] = await Promise.all([
     renderText(input.businessName, input.logo ? COLUMN - 122 : COLUMN, 58, 29, "#ffffff", true),
     renderText(input.offer ?? "", COLUMN, 90, 47, "#ffffff", true),
-    renderText(input.headline, COLUMN, 174, 83, "#ffffff", true),
+    renderText(input.headline, COLUMN, 174, 88, "#ffffff", false, true),
     renderText(input.supportingCopy, COLUMN, 76, 33, "#e5e7eb", false),
     renderText(input.cta, COLUMN - 32, 56, 34, "#ffffff", true),
   ]);

@@ -30,6 +30,7 @@ export function MediaCard({
   const images = campaign.creatives.filter((item) => item.kind === "image");
   const videos = campaign.creatives.filter((item) => item.kind === "video");
   const quote = campaign.mediaQuote;
+  const usesProductPhoto = Boolean(campaign.productPhotoAssetId);
   if (campaign.status !== "confirmed") return null;
   const total = `$${quote.totalUsd.toFixed(3)}`;
   const canBuyStill = quote.chargesStill && quote.still.remaining > 0;
@@ -58,32 +59,36 @@ export function MediaCard({
           />
         </label>
       ) : null}
-      <div className="mt-3 rounded-2xl border border-[var(--line)] p-4 text-sm leading-6">
-        <p className="text-xs uppercase tracking-[0.16em] text-[var(--gold)]">{t("media.estimate")}</p>
-        {quote.chargesStill || images.length > 0 ? (
-          <p className="mt-2">
-            {t("media.stillLine")} {quote.still.label} · {quote.still.model} · ${quote.still.usd.toFixed(3)} ·{" "}
-            {quote.still.remaining}/{quote.still.limit} {t("media.left")}
+      {usesProductPhoto ? (
+        <p className="mt-3 text-sm text-[var(--muted)]">{t("media.photoNote")}</p>
+      ) : (
+        <div className="mt-3 rounded-2xl border border-[var(--line)] p-4 text-sm leading-6">
+          <p className="text-xs uppercase tracking-[0.16em] text-[var(--gold)]">{t("media.estimate")}</p>
+          {quote.chargesStill || images.length > 0 ? (
+            <p className="mt-2">
+              {t("media.stillLine")} {quote.still.label} · {quote.still.model} · ${quote.still.usd.toFixed(3)} ·{" "}
+              {quote.still.remaining}/{quote.still.limit} {t("media.left")}
+            </p>
+          ) : null}
+          {quote.video ? (
+            <p className="mt-1">
+              {t("media.videoLine")} {quote.video.label} · {quote.video.model} · {quote.video.seconds}s · $
+              {quote.video.usd.toFixed(3)} · {quote.video.remaining}/{quote.video.limit} {t("media.left")}
+            </p>
+          ) : (
+            <p className="mt-1 text-[var(--muted)]">{t("media.noVideo")}</p>
+          )}
+          <p className="mt-2 font-medium">
+            {t("media.total")} {total}
           </p>
-        ) : null}
-        {quote.video ? (
-          <p className="mt-1">
-            {t("media.videoLine")} {quote.video.label} · {quote.video.model} · {quote.video.seconds}s · $
-            {quote.video.usd.toFixed(3)} · {quote.video.remaining}/{quote.video.limit} {t("media.left")}
-          </p>
-        ) : (
-          <p className="mt-1 text-[var(--muted)]">{t("media.noVideo")}</p>
-        )}
-        <p className="mt-2 font-medium">
-          {t("media.total")} {total}
-        </p>
-        {quote.waitingForKey ? <p className="mt-2 text-[var(--gold-deep)]">{t("media.waitingKey")}</p> : null}
-      </div>
+          {quote.waitingForKey ? <p className="mt-2 text-[var(--gold-deep)]">{t("media.waitingKey")}</p> : null}
+        </div>
+      )}
       {campaign.generationNote ? (
         <p className="mt-3 text-sm leading-6 text-[var(--muted)]">{campaign.generationNote}</p>
-      ) : (
+      ) : !usesProductPhoto ? (
         <p className="mt-3 text-sm text-[var(--muted)]">{t("media.freeNote")}</p>
-      )}
+      ) : null}
       {images.map((item) => (
         <CreativeBlock
           key={item.id}
@@ -102,7 +107,14 @@ export function MediaCard({
           onWithdraw={onWithdraw}
         />
       ))}
-      {onGenerate ? (
+      {onGenerate && usesProductPhoto ? (
+        <button type="button" disabled={busy}
+          onClick={() => onGenerate({ authorizePaid: false, video: quote.wantsVideo })}
+          className="mt-4 rounded-full bg-[var(--gold)] px-5 py-2.5 text-sm font-medium text-[var(--ink)] disabled:opacity-40"
+        >
+          {busy ? t("media.workingPhoto") : t("media.generateFromPhoto")}
+        </button>
+      ) : onGenerate ? (
         <div className="mt-4 space-y-3">
           <label className="flex items-start gap-3 text-sm leading-6">
             <input

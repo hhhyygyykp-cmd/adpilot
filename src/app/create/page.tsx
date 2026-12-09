@@ -1,8 +1,10 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useCallback, useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
+import { CampaignStartForm } from "@/components/campaign-start-form";
 import { BriefCard } from "@/components/brief-card";
 import { FalStudio } from "@/components/fal-studio";
 import { ChatThread } from "@/components/chat-thread";
@@ -16,17 +18,12 @@ function CreateAd() {
   const params = useSearchParams();
   const router = useRouter();
   const id = params.get("id");
-  const [campaign, setCampaign] = useState<Campaign | null>(null);
+  const [loaded, setCampaign] = useState<Campaign | null>(null);
+  const campaign = loaded?.id === id ? loaded : null;
   const [businesses, setBusinesses] = useState<Business[]>([]);
-  const [prompt, setPrompt] = useState("");
   const [error, setError] = useState("");
-  const [loading, setLoading] = useState(Boolean(id));
+  const [loadFailure, setLoadFailure] = useState<{ id: string; message: string } | null>(null);
   const [generating, setGenerating] = useState(false);
-
-  const load = useCallback(async (campaignId: string) => {
-    const data = await api<{ campaign: Campaign }>(`/api/campaigns/${campaignId}`);
-    setCampaign(data.campaign);
-  }, []);
 
   useEffect(() => {
     api<{ businesses: Business[] }>("/api/businesses")
@@ -35,57 +32,35 @@ function CreateAd() {
   }, []);
 
   useEffect(() => {
-    if (!id) {
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
-    load(id)
-      .catch((err: Error) => setError(err.message))
-      .finally(() => setLoading(false));
-  }, [id, load]);
+    if (!id) return;
+    const controller = new AbortController();
+    api<{ campaign: Campaign }>(`/api/campaigns/${id}`, { signal: controller.signal })
+      .then((data) => setCampaign(data.campaign))
+      .catch((err: Error) => {
+        if (!controller.signal.aborted) setLoadFailure({ id, message: err.message });
+      });
+    return () => controller.abort();
+  }, [id]);
 
   const active = businesses.find((item) => item.isActive) ?? businesses[0];
-
-  async function start(event: React.FormEvent) {
-    event.preventDefault();
-    if (!active) return;
-    setError("");
-    try {
-      const data = await api<{ campaign: Campaign }>("/api/campaigns", {
-        method: "POST",
-        body: JSON.stringify({ prompt, businessId: active.id }),
-      });
-      router.replace(`/create?id=${data.campaign.id}`);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : t("common.error"));
-    }
-  }
+  const loadError = loadFailure?.id === id ? loadFailure.message : "";
+  const loading = Boolean(id && !campaign && !loadError);
 
   return (
     <Shell>
       <p className="text-xs uppercase tracking-[0.22em] text-[var(--gold)]">{t("create.title")}</p>
       <p className="mt-2 text-sm text-[var(--muted)]">{t("create.refreshSafe")}</p>
       <p className="mt-2 text-xs text-[var(--muted)]">{t("create.openaiNotice")}</p>
-      {error ? <p className="mt-4 text-sm text-[var(--danger)]">{error}</p> : null}
+      {error || loadError ? <p className="mt-4 text-sm text-[var(--danger)]">{error || loadError}</p> : null}
       {loading ? <p className="mt-8 text-[var(--muted)]">{t("common.loading")}</p> : null}
       {!loading && !campaign ? (
         active ? (
-          <form onSubmit={start} className="panel mt-8 rounded-3xl p-6">
-            <textarea
-              value={prompt}
-              onChange={(event) => setPrompt(event.target.value)}
-              placeholder={t("home.placeholder")}
-              rows={5}
-              className="w-full resize-none bg-transparent text-lg outline-none"
-            />
-            <button
-              type="submit"
-              className="mt-4 rounded-full bg-[var(--gold)] px-6 py-3 text-sm text-[var(--ink)]"
-            >
-              {t("home.create")}
-            </button>
-          </form>
+          <CampaignStartForm
+            key={active.id}
+            businessId={active.id}
+            onStart={(created) => router.replace(`/create?id=${created.id}`)}
+            className="panel mt-8 rounded-3xl p-6"
+          />
         ) : (
           <div className="mt-8">
             <p>{t("create.needBusiness")}</p>
@@ -94,6 +69,12 @@ function CreateAd() {
             </Link>
           </div>
         )
+      ) : null}
+      {campaign?.productPhotoAssetId ? (
+        <div className="mt-4 flex items-center gap-3 text-sm text-[var(--muted)]">
+          <Image src={`/api/assets/${campaign.productPhotoAssetId}`} alt="" width={48} height={48} unoptimized className="size-12 rounded-md border border-[var(--line)] object-contain" />
+          {t("create.selectedProductPhoto")}
+        </div>
       ) : null}
       {campaign ? (
         <div className="mt-8 grid items-start gap-6 lg:grid-cols-2">
@@ -151,6 +132,7 @@ function CreateAd() {
               onGenerate={
                 campaign.status === "confirmed"
                   ? async (body) => {
+                      setError("");
                       setGenerating(true);
                       try {
                         const data = await api<{ campaign: Campaign }>(
@@ -158,6 +140,8 @@ function CreateAd() {
                           { method: "POST", body: JSON.stringify(body ?? {}) },
                         );
                         setCampaign(data.campaign);
+                      } catch (err) {
+                        setError(err instanceof Error ? err.message : t("common.error"));
                       } finally {
                         setGenerating(false);
                       }

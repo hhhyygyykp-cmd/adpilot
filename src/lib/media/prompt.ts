@@ -24,17 +24,20 @@ export function buildPanelPrompt(scene: string, visualStyle: string, panel: 1 | 
 }
 
 function buildPrompt(campaign: Campaign, business: Business, visualStyle: string, shot: string): string {
-  const brief = campaign.originalPrompt.match(/^Ad brief:\s*(.+)$/im)?.[1] ?? campaign.originalPrompt.split("\n")[0];
+  const brief = (campaign.originalPrompt.match(/^Ad brief:[ \t]*(.+)$/im)?.[1] ?? campaign.originalPrompt)
+    .replace(/\s+/g, " ").trim();
   const subject = campaign.productName?.trim() || business.name;
+  const productDetails = campaign.originalPrompt.match(/^Product details:[ \t]*(.+)$/im)?.[1]?.trim();
   const isService = promotedService(campaign.productName, business);
   const direction = isService
     ? "Show the service experience in a believable setting. Give the viewer one recognizable moment or detail of the service. Avoid turning the business name into a product or inventing branded packaging or signage."
     : photographBrief(campaign, business);
   return [
-    `Advertised subject: ${subject.slice(0, 100)}. Follow the customer's creative brief: ${brief.slice(0, 250)}.`,
+    `Advertised subject: ${subject.slice(0, 100)}. Follow the customer's creative brief: ${brief.slice(0, 400)}.`,
+    productDetails ? `Product details supplied by the customer: ${productDetails.slice(0, 200)}.` : "",
     shot,
-    "Leave ad copy for post-production. Avoid invented labels, extra products and watermarks.",
+    "Carry the exact specified variant, form, color, material and silhouette into the shot. Make the distinguishing detail readable. Keep one hero subject. Leave copy to the layout; avoid extra products, fictional labels or logos, and watermarks.",
     direction,
     visualStyle.slice(0, 170),
-  ].filter(Boolean).join(" ").slice(0, 1200).trimEnd();
+  ].filter(Boolean).join(" ").slice(0, 1550).trimEnd();
 }

@@ -6,7 +6,7 @@ import { parseJson, sql } from "../db";
 import { selectedCopy } from "../agent/strategies";
 import { advertisingThisBusiness } from "../agent/context";
 import { loadBrandMedia, realProductRequired, type BrandMedia } from "../media/brand-assets";
-import { composePanelAd, composeStillAd, isPanelSource, packImagePanels } from "../media/compose-still";
+import { composePanelAd, composeProductPhotoAd, composeStillAd, isPanelSource, packImagePanels } from "../media/compose-still";
 import { imagePanels } from "../media/image-layout";
 import { composeVideoAd } from "../media/compose-video";
 import { downloadFalFile, falGenerateStill, falGenerateVideo } from "../media/fal";
@@ -267,7 +267,7 @@ export async function generateCampaignMedia(input: {
      where id = $1 and customer_id = $2
        and (not $3::boolean or generation_status <> 'generating' or updated_at < now() - interval '15 minutes')
      returning id`,
-    [campaign.id, campaign.customerId, Boolean(imagePanels(campaign.originalPrompt))],
+    [campaign.id, campaign.customerId, Boolean(campaign.productPhotoAssetId || imagePanels(campaign.originalPrompt))],
   );
   if (started.length === 0) return { status: "generating", note: "This ad is already being edited." };
 
@@ -378,29 +378,27 @@ async function generateReferenceAd(input: {
   const copy = selectedCopy(input.campaign, input.business);
   const photo = input.brand.product;
   if (!photo) throw new Error("The product photograph disappeared.");
-  const still = await composeStillAd({
-    photo,
+  const layout = {
     logo: input.brand.logo,
     businessName: input.business.name,
     accentColor: input.business.brandColors.accent || input.business.brandColors.primary,
     ...copy,
-  });
-  await storeCreative({
-    campaign: input.campaign,
-    media: { buffer: still, mimeType: "image/jpeg", provider: "customer-photo", kind: "image" },
-    prompt: "Customer product photograph with the marketing layout.",
-    filename: `${input.campaign.productName || "ad"}.jpg`,
-    note: "Finished ad from your product photograph. No substitute product was generated.",
-  });
-  const notes = ["Finished ad from your product photograph. No substitute product was generated."];
-  if (input.wantsVideo) {
-    const video = await composeVideoAd({
-      footage: photo,
-      logo: input.brand.logo,
-      businessName: input.business.name,
-      accentColor: input.business.brandColors.accent || input.business.brandColors.primary,
-      ...copy,
+  };
+  const notes: string[] = [];
+  if (campaignWantsStill(input.campaign)) {
+    const still = await composeProductPhotoAd({ photo, ...layout });
+    const note = "Finished still using your selected product photograph.";
+    await storeCreative({
+      campaign: input.campaign,
+      media: { buffer: still, mimeType: "image/jpeg", provider: "customer-photo", kind: "image" },
+      prompt: "Customer product photograph with the marketing layout.",
+      filename: `${input.campaign.productName || "ad"}.jpg`,
+      note,
     });
+    notes.push(note);
+  }
+  if (input.wantsVideo) {
+    const video = await composeVideoAd({ footage: photo, ...layout });
     await storeCreative({
       campaign: input.campaign,
       media: { buffer: video, mimeType: "video/mp4", provider: "customer-photo", kind: "video" },

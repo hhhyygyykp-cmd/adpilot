@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { CampaignStartForm } from "@/components/campaign-start-form";
 import { LanguageToggle } from "@/components/language-toggle";
 import { Mark, Shell } from "@/components/shell";
 import { useSession } from "@/components/providers";
@@ -46,11 +47,9 @@ function Landing() {
 function StudioHome() {
   const { t } = useSession();
   const router = useRouter();
-  const [prompt, setPrompt] = useState("");
   const [businesses, setBusinesses] = useState<Business[]>([]);
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
   const active = businesses.find((item) => item.isActive) ?? businesses[0];
 
   useEffect(() => {
@@ -64,27 +63,6 @@ function StudioHome() {
       })
       .catch((err: Error) => setError(err.message));
   }, []);
-
-  async function createAd(event: React.FormEvent) {
-    event.preventDefault();
-    if (!active) {
-      router.push("/business");
-      return;
-    }
-    setBusy(true);
-    setError("");
-    try {
-      const data = await api<{ campaign: Campaign }>("/api/campaigns", {
-        method: "POST",
-        body: JSON.stringify({ prompt, businessId: active.id }),
-      });
-      router.push(`/create?id=${data.campaign.id}`);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : t("common.error"));
-    } finally {
-      setBusy(false);
-    }
-  }
 
   return (
     <Shell>
@@ -100,24 +78,12 @@ function StudioHome() {
           {t("home.addBusiness")}
         </Link>
       ) : (
-        <form onSubmit={createAd} className="panel mt-10 rounded-3xl p-5 md:p-7">
-          <textarea
-            value={prompt}
-            onChange={(event) => setPrompt(event.target.value)}
-            placeholder={t("home.placeholder")}
-            rows={5}
-            className="w-full resize-none bg-transparent text-lg outline-none placeholder:text-[var(--muted)]"
-          />
-          <div className="mt-4 flex justify-end">
-            <button
-              type="submit"
-              disabled={busy || prompt.trim().length < 3}
-              className="rounded-full bg-[var(--gold)] px-6 py-3 text-sm font-medium text-[var(--ink)] disabled:opacity-40"
-            >
-              {t("home.create")}
-            </button>
-          </div>
-        </form>
+        <CampaignStartForm
+          key={active.id}
+          businessId={active.id}
+          onStart={(campaign) => router.push(`/create?id=${campaign.id}`)}
+          className="panel mt-10 rounded-3xl p-5 md:p-7"
+        />
       )}
       {error ? <p className="mt-4 text-sm text-[var(--danger)]">{error}</p> : null}
       <section className="mt-14">

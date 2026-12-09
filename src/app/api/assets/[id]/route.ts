@@ -13,12 +13,14 @@ export async function GET(request: Request, ctx: { params: Promise<{ id: string 
   if (!asset) return errorJson("File not found", 404);
   try {
     const buffer = await readUpload(asset.storage_key);
+    const filename = encodeURIComponent(asset.original_name.toWellFormed())
+      .replace(/['()*]/g, (char) => `%${char.charCodeAt(0).toString(16)}`);
     return new Response(new Uint8Array(buffer), {
       headers: {
         "content-type": asset.mime_type,
         "cache-control": "private, max-age=3600",
         "x-content-type-options": "nosniff",
-        "content-disposition": `inline; filename="${asset.original_name.replace(/"/g, "")}"`,
+        "content-disposition": `inline; filename*=UTF-8''${filename}`,
       },
     });
   } catch {

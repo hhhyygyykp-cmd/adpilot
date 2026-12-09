@@ -14,9 +14,12 @@ const a=await ok('/api/auth/register','POST',{name:'Test',email:`asset-${Date.no
 const business=(await ok('/api/businesses','POST',{})).business;
 await ok(`/api/businesses/${business.id}/conversation`,'POST',{text:'Clothing Store'});
 await ok(`/api/businesses/${business.id}`,'PATCH',{productsServices:'hoodies',description:'Soft hoodies',marketingGoals:'Promote hoodies'});
-async function upload(color) { const data=await sharp({create:{width:40,height:40,channels:3,background:color}}).png().toBuffer(); const form=new FormData(); form.set('kind','product_photo'); form.set('file',new Blob([data],{type:'image/png'}),'product.png'); return (await ok(`/api/businesses/${business.id}/assets`,'POST',form)).assetId; }
+async function upload(color, filename = 'product.png') { const data=await sharp({create:{width:40,height:40,channels:3,background:color}}).png().toBuffer(); const form=new FormData(); form.set('kind','product_photo'); form.set('file',new Blob([data],{type:'image/png'}),filename); return (await ok(`/api/businesses/${business.id}/assets`,'POST',form)).assetId; }
 const hoodie=await upload('#ff0000');
-const laptop=await upload('#00ff00');
+const laptop=await upload('#00ff00', 'المنتج.png');
+const preview=await fetch(`${BASE}/api/assets/${laptop}`,{headers:{authorization:`Bearer ${token}`}});
+assert.equal(preview.status,200);
+assert.equal(preview.headers.get('content-type'),'image/png');
 const screenshotPrompt='Ad title: Hi\nAd brief: 30% offer on macbook\nRequested format: image';
 const screenshotCampaign=(await ok('/api/campaigns','POST',{businessId:business.id,prompt:screenshotPrompt})).campaign;
 assert.equal(screenshotCampaign.productName.toLowerCase(),'macbook');
@@ -49,6 +52,9 @@ const pixel=await sharp(bytes).extract({left:500,top:400,width:1,height:1}).raw(
 assert.ok(pixel[0]>200 && pixel[1]<50,`Selected red photo should be used; got ${pixel}`);
 let second=await campaign({productPhotoAssetId:laptop});
 assert.equal(second.productPhotoAssetId,laptop);
+const video = await campaign({ productPhotoAssetId: laptop, prompt: prompt.replace('Requested format: image', 'Requested format: video') });
+const generatedVideo = (await ok(`/api/campaigns/${video.id}/generate`,'POST',{authorizePaid:false})).campaign;
+assert.deepEqual(generatedVideo.creatives.map(({kind,provider}) => [kind,provider]), [['video','customer-photo']]);
 const bad=await request('/api/campaigns','POST',{businessId:business.id,prompt,productPhotoAssetId:'invalid'}); assert.equal(bad.status,400);
 const another = (await ok('/api/businesses','POST',{})).business;
 await ok(`/api/businesses/${another.id}/conversation`,'POST',{text:'Other Business'});
