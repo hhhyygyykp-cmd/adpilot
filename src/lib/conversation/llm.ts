@@ -95,6 +95,11 @@ class OpenAiLlmProvider implements LlmProvider {
   }
 }
 
+/**
+ * Fact extraction only. Marketing plans are made by the shared agent in
+ * `src/lib/agent/marketing-server.ts`. This provider has no `plan()` method;
+ * the old orchestrator call was removed.
+ */
 export async function campaignLlmProvider(customerId: string): Promise<LlmProvider> {
   const openai = new OpenAiLlmProvider();
   if (openai.isConfigured() && await hasPaidGenerationApproval(customerId)) return openai;

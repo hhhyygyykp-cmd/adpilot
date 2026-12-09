@@ -239,52 +239,12 @@ function hooksFor(
   product: string,
   offer: string | null,
   brand: string,
-  category: ReturnType<typeof detectCategory>,
+  _category: ReturnType<typeof detectCategory>,
 ): string[] {
+  void frameworkId;
   const priced = offer ? `${product} · ${offer}` : product;
   const withBrand = (line: string) => (brand ? `${brand} — ${line}` : line);
-  if (category === "fragrance") {
-    return [
-      `The bottle. ${product}.`,
-      offer ? `${product} · ${offer}` : product,
-      `Discover ${product}`,
-    ];
-  }
-  switch (frameworkId) {
-    case "offer_positioning":
-      return [
-        offer ? `${product} for ${offer}` : priced,
-        offer ? withBrand(`${product} at ${offer}`) : withBrand(product),
-        offer ? `Today: ${product}, ${offer}` : product,
-      ];
-    case "direct_response":
-      return [
-        `Order the ${product}`,
-        offer ? `${product} is ${offer}. Order now.` : `Get the ${product}`,
-        withBrand(product),
-      ];
-    case "emotional_hooks":
-      return [
-        `The ${product}, hot off the press`,
-        brand ? `${brand} built this ${product} to be eaten, not admired` : `The ${product}, ready to eat`,
-        offer ? `${product} — ${offer}` : product,
-      ];
-    case "product_demo":
-      return [
-        `Watch the ${product} come together`,
-        `This is the ${product}`,
-        offer ? `${product}, ${offer}` : product,
-      ];
-    case "pas":
-    case "problem_solution":
-      return [
-        `When lunch has to be the ${product}`,
-        `${product} — the straightforward fix`,
-        offer ? `${product} for ${offer}` : product,
-      ];
-    default:
-      return [priced, withBrand(product), offer ? `${product} · ${offer}` : product];
-  }
+  return [priced, withBrand(product), offer ? `${product} · ${offer}` : product];
 }
 
 function ctaFor(facts: CampaignFacts, product: string): string {
@@ -309,12 +269,11 @@ function directionFor(
   category: ReturnType<typeof detectCategory>,
 ): string {
   const logo = (business.assetCounts?.logo ?? 0) > 0 ? "Keep the uploaded logo visible." : "No logo is on file yet.";
+  void category;
   const photos =
     (business.assetCounts?.productPhoto ?? 0) > 0
-      ? category === "fragrance"
-        ? "Use the uploaded product photographs; keep the named bottle in frame."
-        : "Use the uploaded product photographs; do not replace the food."
-      : "No product photographs are on file; any later visual must still show the named product.";
+      ? "Use the uploaded product photographs. Do not replace the named product."
+      : "No product photographs are on file. A later visual must still show the named product.";
   const price = offer
     ? `The verified price is ${offer}. Keep it in the caption, not painted into the photograph.`
     : "No verified price is on file.";
