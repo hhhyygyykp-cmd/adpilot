@@ -1,6 +1,6 @@
 # Real product benchmark results
 
-No advertisements were produced.
+The two fixture photographs are saved. They are AI-generated fictional products, not customer assets. No advertisements were produced. Paid calls were not authorized.
 
 | Check | Result |
 | --- | --- |

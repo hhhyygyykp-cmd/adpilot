@@ -65,14 +65,44 @@ console.log(JSON.stringify({
   })),
 }, null, 2));
 
+const openAi = {
+  model: "gpt-4o-mini",
+  source: "https://developers.openai.com/api/docs/models/gpt-4o-mini",
+  inputUsdPerMillion: 0.15,
+  outputUsdPerMillion: 0.6,
+  maxOutputTokens: 16384,
+};
+function openAiCeiling(inputTokens, outputTokens) {
+  return Number(((inputTokens / 1_000_000) * openAi.inputUsdPerMillion + (outputTokens / 1_000_000) * openAi.outputUsdPerMillion).toFixed(6));
+}
+const openAiQuote = {
+  ...openAi,
+  note: "Ceilings use the published standard text rates and the model's published max output. They are not an invoice.",
+  lines: [
+    { label: "Arabic marketing turn, up to 4 model calls", usd: Number((4 * openAiCeiling(8000, 16384)).toFixed(4)) },
+    { label: "Two creative-director calls, output capped at 2048", usd: Number((2 * openAiCeiling(8000, 2048)).toFixed(4)) },
+    { label: "Two visual reviews, output capped at 2048", usd: Number((2 * openAiCeiling(8000, 2048)).toFixed(4)) },
+  ],
+};
+openAiQuote.totalUsd = Number(openAiQuote.lines.reduce((sum, line) => sum + line.usd, 0).toFixed(4));
+console.log(JSON.stringify({ openAiQuote, imageEstimateUsd: plan.estimatedUsd, combinedCeilingUsd: Number((plan.estimatedUsd + openAiQuote.totalUsd).toFixed(4)), budgetCapUsd: 2 }, null, 2));
+
 if (!plan.liveAllowed) {
-  console.error("Blocked before any provider call.");
+  console.error("Blocked before any provider call. Paid generation waits for an explicit budget authorization.");
+  process.exit(2);
+}
+if (process.env.ADPILOT_BENCHMARK_BUDGET_AUTHORIZED !== "1") {
+  console.error("Blocked: set ADPILOT_BENCHMARK_BUDGET_AUTHORIZED=1 only after accepting the printed ceiling.");
   process.exit(2);
 }
 
 const { runCreativeProduction } = await import("../src/lib/creative/pipeline.ts");
 const { createOpenAiDirector } = await import("../src/lib/creative/openai-director.ts");
 const { createOpenAiVisualReviewer } = await import("../src/lib/creative/visual-review.ts");
+const { composeStillAd } = await import("../src/lib/media/compose-still.ts");
+const { runMarketingTurn } = await import("../src/lib/agent/marketing-core.ts");
+const { parseResponsesBody } = await import("../src/lib/agent/responses-parse.ts");
+const { marketingRuntime } = await import("../src/lib/agent/runtime.ts");
 const { readFalKey } = await import("../src/lib/media/fal-key.ts");
 const { fal } = await import("@fal-ai/client");
 const outputDir = path.resolve("benchmarks/creative/output");
@@ -91,6 +121,85 @@ const fetchImpl = async (url, init) => {
 const apiKey = process.env.OPENAI_API_KEY.trim();
 const director = createOpenAiDirector({ apiKey, fetchImpl });
 const reviewer = createOpenAiVisualReviewer({ apiKey, fetchImpl });
+
+const { SpendingLedger } = await import("../src/lib/creative/benchmark-ledger.ts");
+const preflight = new SpendingLedger(Number(process.env.ADPILOT_BENCHMARK_MAX_USD || "2"));
+const agentReservation = preflight.reserve({ id: "perfume", label: "Arabic marketing turn", maximumUsd: Number((4 * openAiCeiling(8000, 16384)).toFixed(4)) });
+if (!agentReservation.ok) {
+  console.error(agentReservation.error);
+  process.exit(2);
+}
+const perfume = plan.cases.find((item) => item.id === "perfume");
+const agentMemory = { brief: null, strategies: null, calendar: null };
+const agentTurn = perfume ? await runMarketingTurn({
+  runtime: marketingRuntime(process.env),
+  model: {
+    async complete(request) {
+      const response = await fetchImpl("https://api.openai.com/v1/responses", {
+        method: "POST",
+        signal: AbortSignal.timeout(20000),
+        headers: { authorization: `Bearer ${apiKey}`, "content-type": "application/json" },
+        body: JSON.stringify({
+          model: request.model,
+          reasoning: { effort: "low" },
+          instructions: request.instructions,
+          input: request.input,
+          tools: request.tools.map((tool) => ({ type: "function", name: tool.name, description: tool.description, parameters: tool.parameters })),
+        }),
+      });
+      if (!response.ok) throw new Error("Marketing agent request failed.");
+      const parsed = parseResponsesBody(await response.json());
+      return { outputText: parsed.outputText, toolCalls: parsed.toolCalls };
+    },
+  },
+  surface: "business",
+  campaignId: null,
+  language: "ar",
+  customerText: "بدي إعلان فخم لعطر Amber Oud، الهدف التعريف بالمنتج، بدون خصومات.",
+  history: [],
+  snapshot: {
+    customerId: "benchmark",
+    businessId: "veloris",
+    name: perfume.businessName,
+    category: "Luxury fragrances",
+    description: "Fictional fixture. Eau de Parfum, 100 ml, amber-colored liquid, rectangular glass bottle, crystal cap.",
+    productsServices: "Amber Oud",
+    targetCustomers: perfume.audience,
+    location: "UAE",
+    website: "",
+    brandPersonality: "Luxury",
+    marketingGoals: perfume.objective,
+    brandColors: perfume.brandColors ?? {},
+    assets: [],
+    products: [{ id: "amber-oud", name: "Amber Oud", description: "Eau de Parfum, 100 ml, amber-colored liquid, rectangular glass bottle, crystal cap.", createdAt: "2026-12-09T00:00:00.000Z" }],
+    campaigns: [],
+    paidImageCount: 0,
+    paidVideoCount: 0,
+    imageLimit: 3,
+    videoLimit: 2,
+    paidGenerationApproved: false,
+    draftFacts: { productName: "Amber Oud", offer: null, objective: perfume.objective, audience: perfume.audience, format: "image" },
+  },
+  writes: {
+    createDraft: async () => ({ id: "benchmark-draft", created: true }),
+    updateDraft: async () => ({ ok: true }),
+    savePlan: async (_id, plan) => { agentMemory.brief = plan.brief; agentMemory.strategies = plan.strategies; agentMemory.calendar = plan.calendar; },
+  },
+}) : null;
+if (!agentTurn) preflight.reconcile(agentReservation.reservationId, { measuredUsd: null, note: "Agent turn did not run. Reservation kept because a charge was not confirmed unpaid." });
+else preflight.reconcile(agentReservation.reservationId, {
+  measuredUsd: null,
+  inputTokens: usage.reduce((sum, call) => sum + (call.inputTokens ?? 0), 0) || null,
+  outputTokens: usage.reduce((sum, call) => sum + (call.outputTokens ?? 0), 0) || null,
+  note: "Token counts only. OpenAI did not return a dollar amount, so this ceiling is not an invoice.",
+});
+await writeFile(path.join(outputDir, "perfume-agent.json"), JSON.stringify({
+  customerText: "بدي إعلان فخم لعطر Amber Oud، الهدف التعريف بالمنتج، بدون خصومات.",
+  reply: agentTurn?.reply ?? null,
+  brief: agentMemory.brief,
+  strategies: agentMemory.strategies,
+  note: "In-memory fixture turn. No customer campaign row was written.",
+}, null, 2));
 
 const comparison = await runControlledComparison({
   plan,
@@ -115,7 +224,17 @@ const comparison = await runControlledComparison({
         });
         const url = result.data?.images?.[0]?.url;
         if (!url) throw new Error("Legacy still returned no image.");
-        bytes = Buffer.from(await (await fetch(url)).arrayBuffer());
+        const source = Buffer.from(await (await fetch(url)).arrayBuffer());
+        bytes = await composeStillAd({
+          photo: source,
+          logo: null,
+          businessName: item.businessName,
+          headline: item.headline,
+          supportingCopy: "",
+          offer: null,
+          cta: item.cta,
+          accentColor: item.brandColors?.accent,
+        });
         modelId = "fal-ai/flux/schnell";
       } else {
         const sniffed = reference[0] === 0xff ? "image/jpeg" : "image/png";

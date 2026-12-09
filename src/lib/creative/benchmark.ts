@@ -185,7 +185,12 @@ export async function runControlledComparison(input: {
       }
       const image = await input.produce(item, pipeline, reference);
       if (image.error) {
-        for (const reservationId of reservationIds) ledger.release(reservationId, image.error);
+        for (const reservationId of reservationIds) {
+          ledger.reconcile(reservationId, {
+            measuredUsd: null,
+            note: `${image.error} Reservation kept because it is not confirmed that the provider did not charge.`,
+          });
+        }
       } else {
         ledger.reconcile(reservationIds[0], {
           measuredUsd: image.measuredUsd,
