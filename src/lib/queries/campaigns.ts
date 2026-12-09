@@ -2,7 +2,8 @@ import "server-only";
 
 import { conceptIntro, emptyConceptSet, isConceptSet } from "../agent/concepts";
 import { relevantHistory } from "../agent/context";
-import { emptyPlan, planSummary, reuseFromHistory, runMarketingAgent } from "../agent/orchestrator";
+import { emptyPlan, planSummary, reuseFromHistory } from "../agent/orchestrator";
+import { runCampaignMarketingTurn } from "../agent/marketing-server";
 import {
   applyFieldAnswer,
   ask,
@@ -269,6 +270,7 @@ export async function listCampaignHistory(
 async function readyPlan(input: {
   customerId: string;
   business: Business;
+  campaignId: string;
   facts: CampaignFacts;
   prompt: string;
   history: HistoryItem[];
@@ -276,6 +278,8 @@ async function readyPlan(input: {
   historyNote?: string;
   language: Language;
   conversation: ChatMessage[];
+  paidImageCount: number;
+  paidVideoCount: number;
 }): Promise<{
   brief: InterpretedBrief;
   plan: MarketingPlan;
@@ -283,22 +287,36 @@ async function readyPlan(input: {
   conversation: ChatMessage[];
   interpreter: string;
 }> {
-  const run = await runMarketingAgent({
-    customerId: input.customerId,
+  const run = await runCampaignMarketingTurn({
     business: input.business,
-    facts: input.facts,
-    prompt: input.prompt,
-    history: input.history,
-    reusedFromHistory: input.reused,
-    historyNote: input.historyNote,
+    campaignId: input.campaignId,
+    text: input.prompt,
+    language: input.language,
+    history: input.conversation.map((item) => ({ role: item.role, text: item.text })),
+    facts: {
+      productName: input.facts.productName,
+      offer: input.facts.offer,
+      objective: input.facts.objective,
+      audience: input.facts.audienceNote,
+      format: input.facts.formatPreference,
+    },
+    paidImageCount: input.paidImageCount,
+    paidVideoCount: input.paidVideoCount,
   });
   const brief = buildBrief(input.business, input.facts, input.prompt, run.plan.orchestrator);
-  const conversation = [
-    ...input.conversation,
-    summaryPrompt(input.language),
-    message("agent", planSummary(input.language, run.plan, input.business.name)),
-    message("agent", conceptIntro(input.language, run.concepts)),
-  ];
+  if (run.brief) {
+    brief.offer = run.brief.verifiedOffer;
+    brief.audienceNote = run.brief.audience;
+    brief.mustAppear = run.brief.headline;
+  }
+  const conversation = run.concepts.concepts.length >= 3
+    ? [
+        ...input.conversation,
+        summaryPrompt(input.language),
+        message("agent", planSummary(input.language, run.plan, input.business.name)),
+        message("agent", conceptIntro(input.language, run.concepts)),
+      ]
+    : [...input.conversation, message("agent", run.reply)];
   return {
     brief,
     plan: run.plan,
@@ -394,7 +412,7 @@ export async function startCampaign(input: {
     greeting(input.language, input.business.name || "your business", historyLine, input.prompt),
     message("customer", input.prompt),
   ];
-  const missing = nextMissing(briefingFields(input.prompt), facts as unknown as Record<string, unknown>);
+  const id = newId();
   let status: CampaignStatus = "drafting";
   let brief: InterpretedBrief | Record<string, never> = {};
   let plan: MarketingPlan | Record<string, never> = emptyPlan(
@@ -404,28 +422,26 @@ export async function startCampaign(input: {
   let concepts: ConceptSet | Record<string, never> = emptyConceptSet();
   let nextConversation = conversation;
   let nextInterpreter = interpreter;
-  if (missing) {
-    nextConversation = [...conversation, ask(missing, input.language)];
-  } else {
-    status = "brief_ready";
-    const ready = await readyPlan({
-      customerId: input.customerId,
-      business: input.business,
-      facts,
-      prompt: input.prompt,
-      history,
-      reused,
-      historyNote,
-      language: input.language,
-      conversation,
-    });
-    brief = ready.brief;
-    plan = ready.plan;
-    concepts = ready.concepts;
-    nextConversation = ready.conversation;
-    nextInterpreter = ready.interpreter;
-  }
-  const id = newId();
+  const ready = await readyPlan({
+    customerId: input.customerId,
+    business: input.business,
+    campaignId: id,
+    facts,
+    prompt: input.prompt,
+    history,
+    reused,
+    historyNote,
+    language: input.language,
+    conversation,
+    paidImageCount: 0,
+    paidVideoCount: 0,
+  });
+  brief = ready.brief;
+  plan = ready.plan;
+  concepts = ready.concepts;
+  nextConversation = ready.conversation;
+  nextInterpreter = ready.interpreter;
+  if (ready.concepts.concepts.length >= 3) status = "brief_ready";
   await sql(
     `insert into campaigns (
        id, customer_id, business_id, status, original_prompt,
@@ -494,6 +510,7 @@ export async function continueCampaign(input: {
     const ready = await readyPlan({
       customerId: input.campaign.customerId,
       business: input.business,
+      campaignId: input.campaign.id,
       facts,
       prompt: input.campaign.originalPrompt,
       history,
@@ -501,11 +518,13 @@ export async function continueCampaign(input: {
       historyNote: input.campaign.marketingPlan?.historyNote,
       language: input.language,
       conversation,
+      paidImageCount: input.campaign.paidImageCount,
+      paidVideoCount: input.campaign.paidVideoCount,
     });
     return persist({
       id: input.campaign.id,
       customerId: input.campaign.customerId,
-      status: "brief_ready",
+      status: ready.concepts.concepts.length >= 3 ? "brief_ready" : "drafting",
       originalPrompt: input.campaign.originalPrompt,
       facts,
       conversation: ready.conversation,
@@ -520,6 +539,7 @@ export async function continueCampaign(input: {
     const ready = await readyPlan({
       customerId: input.campaign.customerId,
       business: input.business,
+      campaignId: input.campaign.id,
       facts,
       prompt: input.campaign.originalPrompt,
       history,
@@ -527,11 +547,13 @@ export async function continueCampaign(input: {
       historyNote: input.campaign.marketingPlan?.historyNote,
       language: input.language,
       conversation,
+      paidImageCount: input.campaign.paidImageCount,
+      paidVideoCount: input.campaign.paidVideoCount,
     });
     return persist({
       id: input.campaign.id,
       customerId: input.campaign.customerId,
-      status: "brief_ready",
+      status: ready.concepts.concepts.length >= 3 ? "brief_ready" : "drafting",
       originalPrompt: input.campaign.originalPrompt,
       facts,
       conversation: ready.conversation,
@@ -577,37 +599,24 @@ export async function continueCampaign(input: {
     nextFacts = applyFieldAnswer(facts, field, userText);
   }
 
-  const remaining = nextMissing(briefingFields(input.campaign.originalPrompt), nextFacts as unknown as Record<string, unknown>);
-  if (remaining) {
-    conversation.push(ask(remaining, input.language));
-    return persist({
-      id: input.campaign.id,
-      customerId: input.campaign.customerId,
-      status: "drafting",
-      originalPrompt: input.campaign.originalPrompt,
-      facts: nextFacts,
-      conversation,
-      brief: {},
-      plan: {},
-      interpreter: input.campaign.interpreter,
-    });
-  }
-
   const ready = await readyPlan({
     customerId: input.campaign.customerId,
     business: input.business,
+    campaignId: input.campaign.id,
     facts: nextFacts,
-    prompt: input.campaign.originalPrompt,
+    prompt: userText || input.campaign.originalPrompt,
     history,
     reused: input.campaign.marketingPlan?.reusedFromHistory ?? [],
     historyNote: input.campaign.marketingPlan?.historyNote,
     language: input.language,
     conversation,
+    paidImageCount: input.campaign.paidImageCount,
+    paidVideoCount: input.campaign.paidVideoCount,
   });
   return persist({
     id: input.campaign.id,
     customerId: input.campaign.customerId,
-    status: "brief_ready",
+    status: ready.concepts.concepts.length >= 3 ? "brief_ready" : "drafting",
     originalPrompt: input.campaign.originalPrompt,
     facts: nextFacts,
     conversation: ready.conversation,
@@ -693,7 +702,7 @@ export async function confirmCampaign(customerId: string, campaign: Campaign, bu
     return { error: "Pick a concept before confirming", status: 409 as const };
   }
   const history = await listCampaignHistory(customerId, business.id, campaign.id);
-  const ready = campaign.marketingPlan?.framework
+  const ready = campaign.marketingPlan?.framework || campaign.marketingPlan?.creativeBrief
     ? {
         brief: buildBrief(business, facts, campaign.originalPrompt, campaign.interpreter),
         plan: campaign.marketingPlan,
@@ -703,12 +712,15 @@ export async function confirmCampaign(customerId: string, campaign: Campaign, bu
     : await readyPlan({
         customerId,
         business,
+        campaignId: campaign.id,
         facts,
         prompt: campaign.originalPrompt,
         history,
         reused: campaign.marketingPlan?.reusedFromHistory ?? [],
         language: "en",
         conversation: campaign.conversation,
+        paidImageCount: campaign.paidImageCount,
+        paidVideoCount: campaign.paidVideoCount,
       }).then((row) => ({
         brief: row.brief,
         plan: row.plan,

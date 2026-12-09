@@ -5,7 +5,7 @@ import type {
   MarketingConcept,
   MarketingPlan,
 } from "../types";
-import { planStrategies } from "./strategies";
+import type { ConceptLane } from "../types";
 
 export function emptyConceptSet(): ConceptSet {
   return {
@@ -22,16 +22,14 @@ export function proposeConcepts(input: {
   facts: CampaignFacts;
   plan: MarketingPlan;
   prompt?: string;
+  strategies?: Array<{ id: ConceptLane; title: string; hook: string; headline: string; supportingCopy: string; benefit: string; visualConcept: string; format: "image" | "video"; cta: string }>;
 }): ConceptSet {
-  const performanceOnFile = input.plan.measuredInsights.some((item) => item.available);
-  const planned = planStrategies({
-    business: input.business,
-    facts: input.facts,
-    prompt: input.prompt,
-    history: input.plan.history,
-    performanceOnFile,
-  });
-  const concepts: MarketingConcept[] = planned.strategies.map((strategy) => ({
+  void input.business;
+  void input.facts;
+  void input.prompt;
+  const planned = input.strategies;
+  if (!planned || planned.length < 3) return emptyConceptSet();
+  const concepts: MarketingConcept[] = planned.map((strategy) => ({
     id: strategy.id,
     lane: strategy.id,
     title: strategy.title,
@@ -44,8 +42,8 @@ export function proposeConcepts(input: {
     recommendedFormat: strategy.format,
     cta: strategy.cta,
   }));
-  const recommendedId = planned.recommendedId;
-  const recommendationReason = planned.reason;
+  const recommendedId = planned[0].id;
+  const recommendationReason = input.plan.framework?.reason || "Proposed from the saved brief.";
 
   return {
     concepts,
