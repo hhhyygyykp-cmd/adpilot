@@ -10,19 +10,7 @@ import {
   isSchemaError,
   publicDatabaseError,
   recoverDatabaseQuery,
-  relaxedSslUrl,
 } from "../src/lib/db-recovery.ts";
-
-test("relaxed TLS url keeps the authority and drops certificate files", () => {
-  const url = relaxedSslUrl(
-    "postgres://user:pw@db.internal:5432/app?sslmode=verify-ca&sslrootcert=%2Fsecrets%2Fca.crt",
-  );
-  assert.match(url, /^postgres:\/\/user:pw@db\.internal:5432\/app\?/);
-  assert.match(url, /sslmode=no-verify/);
-  assert.equal(url.includes("sslrootcert"), false);
-  assert.equal(url.includes("verify-ca"), false);
-  assert.equal(url.includes("/secrets/"), false);
-});
 
 test("schema error migrates once and retries the same database", async () => {
   const seen = [];
@@ -45,48 +33,27 @@ test("schema error migrates once and retries the same database", async () => {
   assert.equal(isSchemaError(missing), true);
 });
 
-test("certificate failure retries without verifying the platform certificate", async () => {
+test("a certificate error is not retried without verification", async () => {
   const seen = [];
   const cert = Object.assign(new Error("self signed certificate in certificate chain"), {
     code: "SELF_SIGNED_CERT_IN_CHAIN",
   });
   assert.equal(isCertificateError(cert), true);
-  const result = await recoverDatabaseQuery({
-    urls: { primary: "postgres://db.internal/app?sslmode=require", direct: "" },
-    async run(url) {
-      seen.push(url);
-      if (seen.length === 1) throw cert;
-      return "ok";
-    },
-    async migrate() {
-      throw new Error("migrate should not run");
-    },
-  });
-  assert.equal(result, "ok");
-  assert.match(seen[1], /sslmode=no-verify/);
-  assert.equal(seen[1].includes("db.internal"), true);
-});
-
-test("a missing certificate file retries without that file", async () => {
-  const seen = [];
-  const missing = Object.assign(new Error("ENOENT: no such file or directory, open '/var/ca.crt'"), {
-    code: "ENOENT",
-  });
-  const result = await recoverDatabaseQuery({
-    urls: { primary: "postgres://db.internal/app?sslmode=verify-ca&sslrootcert=%2Fvar%2Fca.crt", direct: "" },
-    async run(url) {
-      seen.push(url);
-      if (seen.length === 1) throw missing;
-      return "ok";
-    },
-    async migrate() {
-      throw new Error("migrate should not run");
-    },
-  });
-  assert.equal(result, "ok");
-  assert.equal(seen[1].includes("sslrootcert"), false);
-  assert.match(seen[1], /sslmode=no-verify/);
-  assert.equal(seen[1].includes("/var/ca.crt"), false);
+  await assert.rejects(
+    () =>
+      recoverDatabaseQuery({
+        urls: { primary: "postgres://db.internal/app?sslmode=verify-full", direct: "" },
+        async run(url) {
+          seen.push(url);
+          throw cert;
+        },
+        async migrate() {
+          throw new Error("migrate should not run");
+        },
+      }),
+    (error) => error === cert,
+  );
+  assert.deepEqual(seen, ["postgres://db.internal/app?sslmode=verify-full"]);
 });
 
 test("refused pooled connection tries the direct database url", async () => {
