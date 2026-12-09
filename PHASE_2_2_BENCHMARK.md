@@ -6,6 +6,8 @@ No provider was called. `OPENAI_API_KEY`, `FAL_KEY`, and `ADPILOT_ALLOW_PAID_IMA
 
 ## Runner
 
+Phase 2.3 removed the synthetic cards from this runner. See `PHASE_2_3_BENCHMARK_INTEGRITY.md`. The checks below are what 2.2 validated before that change.
+
 `scripts/creative-benchmark.mjs` writes five synthetic reference PNGs, then `planBenchmark` checks, for every case:
 
 - The reference file exists and sniffs as JPEG, PNG, or WebP.
