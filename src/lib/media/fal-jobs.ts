@@ -2,6 +2,7 @@ import "server-only";
 
 import { newId } from "../crypto";
 import { sql } from "../db";
+import { PaidGenerationApprovalRequired } from "../paid-generation";
 import { redactFalMessage } from "./fal-key";
 import { generationBudgetLimits, type FalKind } from "./fal-models";
 
@@ -44,8 +45,12 @@ export async function reserveFalJob(input: {
 }): Promise<FalJob | null> {
   const id = newId();
   const { customerUsd, globalUsd } = generationBudgetLimits();
-  const rows = await sql<Row>(
-    `with spent as (
+  const rows = await sql<(Row | { id: null }) & { approved: boolean }>(
+    `with customer_access as (
+       select paid_generation_approved from customers where id = $1 for share
+     ), approval as (
+       select exists (select 1 from customer_access where paid_generation_approved) as approved
+     ), spent as (
        select
          coalesce((
            select sum(cost_usd) from fal_generations
@@ -55,15 +60,18 @@ export async function reserveFalJob(input: {
            select sum(cost_usd) from fal_generations
            where status in ('queued', 'in_progress', 'completed')
          ), 0)::numeric as global_total
+     ), reservation as (
+       insert into fal_generations (
+         id, customer_id, kind, model_id, prompt, settings, status, cost_usd, campaign_id
+       )
+       select $2, $1, $3, $4, $5, $6::jsonb, 'queued', $7, $10
+       from approval, spent
+       where approval.approved
+         and ($8::numeric is null or spent.customer_total + $7::numeric <= $8::numeric)
+         and ($9::numeric is null or spent.global_total + $7::numeric <= $9::numeric)
+       returning id, kind, model_id, prompt, status, request_id, media_urls, cost_usd, error, created_at
      )
-     insert into fal_generations (
-       id, customer_id, kind, model_id, prompt, settings, status, cost_usd, campaign_id
-     )
-     select $2, $1, $3, $4, $5, $6::jsonb, 'queued', $7, $10
-     from spent
-     where ($8::numeric is null or spent.customer_total + $7::numeric <= $8::numeric)
-       and ($9::numeric is null or spent.global_total + $7::numeric <= $9::numeric)
-     returning id, kind, model_id, prompt, status, request_id, media_urls, cost_usd, error, created_at`,
+     select approval.approved, reservation.* from approval left join reservation on true`,
     [
       input.customerId,
       id,
@@ -77,7 +85,9 @@ export async function reserveFalJob(input: {
       input.campaignId ?? null,
     ],
   );
-  return rows[0] ? mapJob(rows[0]) : null;
+  const row = rows[0];
+  if (!row?.approved) throw new PaidGenerationApprovalRequired();
+  return row.id ? mapJob(row) : null;
 }
 
 export async function attachFalRequest(id: string, requestId: string) {

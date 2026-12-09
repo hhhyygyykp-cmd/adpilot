@@ -25,7 +25,8 @@ export function MediaCard({
   onWithdraw?: (publicationId: string) => Promise<void>;
   busy?: boolean;
 }) {
-  const { t } = useSession();
+  const { t, customer } = useSession();
+  const paidApproved = customer?.paidGenerationApproved === true;
   const [authorized, setAuthorized] = useState(false);
   const images = campaign.creatives.filter((item) => item.kind === "image");
   const videos = campaign.creatives.filter((item) => item.kind === "video");
@@ -35,8 +36,8 @@ export function MediaCard({
   const total = `$${quote.totalUsd.toFixed(3)}`;
   const canBuyStill = quote.chargesStill && quote.still.remaining > 0;
   const canBuyVideo = Boolean(quote.video && quote.video.remaining > 0);
-  const canPay = authorized && (canBuyStill || canBuyVideo || images.length > 0 || videos.length > 0);
-  const canRegenerate = quote.keyConfigured && quote.still.usd > 0 && quote.still.remaining > 0
+  const canPay = paidApproved && authorized && (canBuyStill || canBuyVideo || images.length > 0 || videos.length > 0);
+  const canRegenerate = paidApproved && quote.keyConfigured && quote.still.usd > 0 && quote.still.remaining > 0
     && campaign.creativeSource === "generated" && images.some((image) => image.provider === "fal");
 
   return (
@@ -116,10 +117,12 @@ export function MediaCard({
         </button>
       ) : onGenerate ? (
         <div className="mt-4 space-y-3">
+          {!paidApproved ? <p className="text-sm text-[var(--gold)]">{t("media.paidApprovalRequired")}</p> : null}
           <label className="flex items-start gap-3 text-sm leading-6">
             <input
               type="checkbox"
-              checked={authorized}
+              disabled={!paidApproved}
+              checked={authorized && paidApproved}
               onChange={(event) => setAuthorized(event.target.checked)}
               className="mt-1"
             />

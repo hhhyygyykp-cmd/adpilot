@@ -1,8 +1,7 @@
-import { findValidInvite, redeemInvite } from "@/lib/admin";
+import { isAdminEmail } from "@/lib/admin";
 import { audit } from "@/lib/audit";
 import { accountTypeOrNull, createCustomer, createSession, findCustomerByEmail, validEmail, validPassword } from "@/lib/auth";
 import type { AccountType } from "@/lib/types";
-import { sha256 } from "@/lib/crypto";
 import { publicDatabaseError } from "@/lib/db-recovery";
 import { errorJson, isBrowserRequest, json, readJson, sameOrigin, setLangCookie } from "@/lib/http";
 import { isLanguage } from "@/lib/i18n";
@@ -35,7 +34,6 @@ async function register(request: Request) {
     name?: string;
     language?: string;
     accountType?: string | null;
-    inviteToken?: string;
   }>(request);
   if (!body) return errorJson("Invalid request");
   const email = (body.email ?? "").trim().toLowerCase();
@@ -52,16 +50,9 @@ async function register(request: Request) {
   if (!validPassword(password)) return errorJson("Password must be at least 8 characters");
   if (name.length < 2 || name.length > 80) return errorJson("Enter your name");
   if (await findCustomerByEmail(email)) return errorJson("An account with this email already exists", 409);
-
-  let inviteId: string | null = null;
-  if (body.inviteToken) {
-    const invite = await findValidInvite(email, sha256(body.inviteToken));
-    if (!invite) return errorJson("This invitation is invalid or expired", 400);
-    inviteId = invite.id;
-  }
+  if (isAdminEmail(email)) return errorJson("This email is unavailable for registration", 403);
 
   const customer = await createCustomer({ email, password, name, language, accountType });
-  if (inviteId) await redeemInvite(inviteId);
   const session = await createSession(request, customer.id);
   await setLangCookie(request, language);
   await audit({
@@ -69,7 +60,6 @@ async function register(request: Request) {
     action: "auth.register",
     entityType: "customer",
     entityId: customer.id,
-    metadata: { invited: Boolean(inviteId) },
   });
   return json(
     {

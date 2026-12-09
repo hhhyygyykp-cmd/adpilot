@@ -1,5 +1,7 @@
 import "server-only";
 
+import { hasPaidGenerationApproval } from "../paid-generation";
+
 import { parseJson, sql } from "../db";
 import { rateLimit } from "../rate-limit";
 import { getCampaign, listCampaignHistory, startCampaign } from "../queries/campaigns";
@@ -280,7 +282,7 @@ export async function runMarketingChat(input: {
     };
   }
   const key = process.env.OPENAI_API_KEY?.trim();
-  if (key) {
+  if (key && await hasPaidGenerationApproval(input.customerId)) {
     const live = await runWithResponsesApi({ ...input, key });
     if (live) return live;
   }

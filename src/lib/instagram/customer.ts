@@ -1,5 +1,7 @@
 import "server-only";
 
+import { hasPaidGenerationApproval } from "../paid-generation";
+
 import { decryptSecret, encryptSecret, newId, randomToken } from "../crypto";
 import { parseJson, sql } from "../db";
 import { audit } from "../audit";
@@ -796,7 +798,7 @@ async function inferBusiness(
   const preliminary = media.length < 5;
   const heuristic = heuristicInsights(business, profile, media, preliminary);
   const key = process.env.OPENAI_API_KEY?.trim();
-  if (!key) return { ...heuristic, visionUsed: false };
+  if (!key || !await hasPaidGenerationApproval(business.customerId)) return { ...heuristic, visionUsed: false };
   try {
     const visionUsed = visionUrls.length > 0;
     const userParts: Array<Record<string, unknown>> = [

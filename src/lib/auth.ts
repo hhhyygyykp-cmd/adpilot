@@ -23,6 +23,7 @@ type CustomerRow = {
   name: string;
   preferred_language: Language;
   account_type: AccountType;
+  paid_generation_approved: boolean;
   created_at: string;
 };
 
@@ -33,14 +34,15 @@ type SessionRow = {
   expires_at: string;
 };
 
-export async function mapCustomer(row: CustomerRow): Promise<Customer> {
+function mapCustomer(row: CustomerRow): Customer {
   return {
     id: row.id,
     email: row.email,
     name: row.name,
     preferredLanguage: row.preferred_language,
     accountType: row.account_type === "individual" ? "individual" : "company",
-    isAdmin: await isAdminEmail(row.email),
+    isAdmin: isAdminEmail(row.email),
+    paidGenerationApproved: row.paid_generation_approved,
     createdAt: new Date(row.created_at).toISOString(),
   };
 }
@@ -61,7 +63,7 @@ export async function createCustomer(input: {
   const rows = await sql<CustomerRow>(
     `insert into customers (id, email, password_hash, name, preferred_language, account_type)
      values ($1, $2, $3, $4, $5, $6)
-     returning id, email, name, preferred_language, account_type, created_at`,
+     returning id, email, name, preferred_language, account_type, paid_generation_approved, created_at`,
     [id, input.email.toLowerCase(), passwordHash, input.name, input.language, input.accountType],
   );
   return mapCustomer(rows[0]);
@@ -69,7 +71,7 @@ export async function createCustomer(input: {
 
 export async function getCustomer(id: string) {
   const rows = await sql<CustomerRow>(
-    `select id, email, name, preferred_language, account_type, created_at
+    `select id, email, name, preferred_language, account_type, paid_generation_approved, created_at
      from customers where id = $1 limit 1`,
     [id],
   );
@@ -78,7 +80,7 @@ export async function getCustomer(id: string) {
 
 export async function findCustomerByEmail(email: string) {
   const rows = await sql<CustomerRow & { password_hash: string }>(
-    `select id, email, name, preferred_language, account_type, created_at, password_hash
+    `select id, email, name, preferred_language, account_type, paid_generation_approved, created_at, password_hash
      from customers where lower(email) = lower($1) limit 1`,
     [email],
   );
@@ -130,7 +132,7 @@ async function readSessionByToken(token: string): Promise<{
 } | null> {
   const rows = await sql<SessionRow & CustomerRow>(
     `select s.id, s.customer_id, s.csrf_token, s.expires_at,
-            c.email, c.name, c.preferred_language, c.account_type, c.created_at
+            c.email, c.name, c.preferred_language, c.account_type, c.paid_generation_approved, c.created_at
      from sessions s
      join customers c on c.id = s.customer_id
      where s.token_hash = $1
@@ -150,12 +152,13 @@ async function readSessionByToken(token: string): Promise<{
       csrf_token: row.csrf_token,
       expires_at: row.expires_at,
     },
-    customer: await mapCustomer({
+    customer: mapCustomer({
       id: row.customer_id,
       email: row.email,
       name: row.name,
       preferred_language: row.preferred_language,
       account_type: row.account_type,
+      paid_generation_approved: row.paid_generation_approved,
       created_at: row.created_at,
     }),
   };

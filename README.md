@@ -35,7 +35,9 @@ When `DATABASE_URL` is unset the app uses PGlite (file-backed under `data/pglite
 
 Optional:
 
-- `ADMIN_EMAILS` — comma-separated administrator emails (never auto-promotes the first user)
+- `ADMIN_EMAILS` — comma-separated emails of trusted administrator accounts. Configure only existing accounts you control. Public signup cannot register a reserved address.
+- Paid media generation requires account approval in **Admin → Customers**. Signup remains open and new accounts start with paid generation disabled.
+- Hosted Postgres connections verify the certificate and hostname. Keep the hosting provider's trusted CA configuration available to the app and migration process.
 - `OPENAI_API_KEY` — optional LLM interpretation; without it a structured conversation engine is used
 - `FAL_GLOBAL_BUDGET_USD` — optional ceiling for all fal spend on this server (defaults to the per-account testing budget so extra signups cannot multiply cost)
 - `FAL_TEST_BUDGET_MODE=unlimited` — turns off both the per-account and shared testing caps. Generated media is still billed to the fal account configured on the server.

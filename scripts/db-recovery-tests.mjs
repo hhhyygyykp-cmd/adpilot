@@ -5,23 +5,21 @@ import {
   assertProductionDatabase,
   databaseRequiredError,
   embeddedDatabaseAllowed,
-  isCertificateError,
   isoTimestamp,
   isSchemaError,
   publicDatabaseError,
   recoverDatabaseQuery,
-  relaxedSslUrl,
 } from "../src/lib/db-recovery.ts";
+import { postgresConnectionString } from "../src/lib/db-connection.mjs";
 
-test("relaxed TLS url keeps the authority and drops certificate files", () => {
-  const url = relaxedSslUrl(
-    "postgres://user:pw@db.internal:5432/app?sslmode=verify-ca&sslrootcert=%2Fsecrets%2Fca.crt",
-  );
-  assert.match(url, /^postgres:\/\/user:pw@db\.internal:5432\/app\?/);
-  assert.match(url, /sslmode=no-verify/);
-  assert.equal(url.includes("sslrootcert"), false);
-  assert.equal(url.includes("verify-ca"), false);
-  assert.equal(url.includes("/secrets/"), false);
+test("production connections require hostname and certificate verification", () => {
+  const input = "postgres://test:sample@db.internal:5432/app?sslmode=disable&ssl=false&sslrootcert=%2Fcerts%2Fca.pem";
+  const result = new URL(postgresConnectionString(input, { NODE_ENV: "production" }));
+  assert.equal(result.hostname, "db.internal");
+  assert.equal(result.searchParams.get("sslmode"), "verify-full");
+  assert.equal(result.searchParams.has("ssl"), false);
+  assert.equal(result.searchParams.get("sslrootcert"), "/certs/ca.pem");
+  assert.equal(postgresConnectionString(input, { NODE_ENV: "test" }), input);
 });
 
 test("schema error migrates once and retries the same database", async () => {
@@ -45,48 +43,23 @@ test("schema error migrates once and retries the same database", async () => {
   assert.equal(isSchemaError(missing), true);
 });
 
-test("certificate failure retries without verifying the platform certificate", async () => {
-  const seen = [];
-  const cert = Object.assign(new Error("self signed certificate in certificate chain"), {
-    code: "SELF_SIGNED_CERT_IN_CHAIN",
-  });
-  assert.equal(isCertificateError(cert), true);
-  const result = await recoverDatabaseQuery({
-    urls: { primary: "postgres://db.internal/app?sslmode=require", direct: "" },
-    async run(url) {
-      seen.push(url);
-      if (seen.length === 1) throw cert;
-      return "ok";
-    },
-    async migrate() {
-      throw new Error("migrate should not run");
-    },
-  });
-  assert.equal(result, "ok");
-  assert.match(seen[1], /sslmode=no-verify/);
-  assert.equal(seen[1].includes("db.internal"), true);
-});
-
-test("a missing certificate file retries without that file", async () => {
-  const seen = [];
-  const missing = Object.assign(new Error("ENOENT: no such file or directory, open '/var/ca.crt'"), {
-    code: "ENOENT",
-  });
-  const result = await recoverDatabaseQuery({
-    urls: { primary: "postgres://db.internal/app?sslmode=verify-ca&sslrootcert=%2Fvar%2Fca.crt", direct: "" },
-    async run(url) {
-      seen.push(url);
-      if (seen.length === 1) throw missing;
-      return "ok";
-    },
-    async migrate() {
-      throw new Error("migrate should not run");
-    },
-  });
-  assert.equal(result, "ok");
-  assert.equal(seen[1].includes("sslrootcert"), false);
-  assert.match(seen[1], /sslmode=no-verify/);
-  assert.equal(seen[1].includes("/var/ca.crt"), false);
+test("certificate errors and unreadable CA files fail without retrying or changing trust", async () => {
+  const url = "postgres://db.internal/app?sslmode=verify-full&sslrootcert=%2Fcerts%2Fca.pem";
+  for (const code of ["SELF_SIGNED_CERT_IN_CHAIN", "ERR_TLS_CERT_ALTNAME_INVALID", "ENOENT"]) {
+    const seen = [];
+    const failure = Object.assign(new Error(code), { code });
+    await assert.rejects(recoverDatabaseQuery({
+      urls: { primary: url, direct: "postgres://direct.internal/app" },
+      async run(target) {
+        seen.push(target);
+        throw failure;
+      },
+      async migrate() {
+        assert.fail("certificate failures must not run migrations");
+      },
+    }), (error) => error === failure);
+    assert.deepEqual(seen, [url]);
+  }
 });
 
 test("refused pooled connection tries the direct database url", async () => {

@@ -9,6 +9,7 @@ export type Customer = {
   preferredLanguage: Language;
   accountType: AccountType;
   isAdmin: boolean;
+  paidGenerationApproved: boolean;
   createdAt: string;
 };
 

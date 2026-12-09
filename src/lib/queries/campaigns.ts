@@ -23,6 +23,7 @@ import { importMissingFalVideo, listCreatives, listCreativesForCustomer } from "
 import { redactFalMessage } from "../media/fal-key";
 import { buildMediaQuote, falKeyConfigured } from "../media/quote";
 import { emptyFacts } from "../conversation/extract";
+import { campaignLlmProvider } from "../conversation/llm";
 import { newId } from "../crypto";
 import { isoTimestamp } from "../db-recovery";
 import { parseJson, sql } from "../db";
@@ -377,6 +378,7 @@ export async function startCampaign(input: {
     prompt: input.prompt,
     business: input.business,
     language: input.language,
+    provider: await campaignLlmProvider(input.customerId),
   });
   const { facts, reused, historyNote } = reuseFromHistory(interpreted.facts, history, input.prompt);
   const interpreter = interpreted.interpreter;

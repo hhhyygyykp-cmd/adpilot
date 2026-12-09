@@ -34,21 +34,23 @@ export function FalStudio({
   kinds?: Kind[];
   initialPrompt?: string;
 }) {
-  const { t } = useSession();
+  const { t, customer } = useSession();
+  const approved = customer?.paidGenerationApproved === true;
   return (
     <section className="mt-10">
       <h2 className="serif text-3xl">{t("studio.title")}</h2>
       <p className="mt-2 max-w-2xl text-sm leading-6 text-[var(--muted)]">{t("studio.intro")}</p>
+      {!approved ? <p className="mt-2 text-sm text-[var(--gold)]">{t("media.paidApprovalRequired")}</p> : null}
       <div className="mt-5 grid gap-4">
         {kinds.map((kind) => (
-          <Generator key={kind} kind={kind} initialPrompt={initialPrompt} />
+          <Generator key={kind} kind={kind} initialPrompt={initialPrompt} approved={approved} />
         ))}
       </div>
     </section>
   );
 }
 
-function Generator({ kind, initialPrompt }: { kind: Kind; initialPrompt: string }) {
+function Generator({ kind, initialPrompt, approved }: { kind: Kind; initialPrompt: string; approved: boolean }) {
   const { t } = useSession();
   const [prompt, setPrompt] = useState(initialPrompt);
   const [imageSize, setImageSize] = useState("square");
@@ -75,6 +77,7 @@ function Generator({ kind, initialPrompt }: { kind: Kind; initialPrompt: string 
   }, [kind]);
 
   async function generate() {
+    if (!approved) return;
     setBusy(true);
     setError("");
     try {
@@ -176,7 +179,7 @@ function Generator({ kind, initialPrompt }: { kind: Kind; initialPrompt: string 
       )}
       <button
         type="button"
-        disabled={busy || prompt.trim().length < 1}
+        disabled={busy || !approved || prompt.trim().length < 1}
         onClick={() => void generate()}
         className="mt-4 rounded-full bg-[var(--gold)] px-5 py-2.5 text-sm font-medium text-[var(--ink)] disabled:opacity-40"
       >

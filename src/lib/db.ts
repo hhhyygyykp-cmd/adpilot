@@ -4,6 +4,7 @@ import { mkdir, readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import pg from "pg";
+import { postgresConnectionString } from "./db-connection.mjs";
 import {
   assertProductionDatabase,
   databaseRequiredError,
@@ -52,7 +53,7 @@ function poolFor(connectionString: string): pg.Pool {
   store.pools ??= new Map();
   const existing = store.pools.get(connectionString);
   if (existing) return existing;
-  const pool = new pg.Pool({ connectionString, max: 5, connectionTimeoutMillis: 8_000 });
+  const pool = new pg.Pool({ connectionString: postgresConnectionString(connectionString), max: 5, connectionTimeoutMillis: 8_000 });
   // An idle client error has no request to reject. Leave it unlogged so a URL cannot reach the logs.
   pool.on("error", () => undefined);
   store.pools.set(connectionString, pool);
@@ -68,7 +69,7 @@ async function ensureSchema(connectionString: string): Promise<void> {
 }
 
 async function applySchema(connectionString: string): Promise<void> {
-  const client = new pg.Client({ connectionString });
+  const client = new pg.Client({ connectionString: postgresConnectionString(connectionString) });
   await client.connect();
   try {
     await client.query("set lock_timeout = '60s'");

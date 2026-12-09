@@ -1,5 +1,7 @@
 import "server-only";
 
+import { hasPaidGenerationApproval } from "../paid-generation";
+
 import { newId } from "../crypto";
 import { isoTimestamp } from "../db-recovery";
 import { parseJson, sql } from "../db";
@@ -408,7 +410,7 @@ async function replyAsBusinessAgent(input: {
     previousAgentText,
     language: input.language,
   });
-  const agent = plan.decisive
+  const agent = plan.decisive || !await hasPaidGenerationApproval(next.customerId)
     ? null
     : await askBusinessAgent({
       text: input.text,

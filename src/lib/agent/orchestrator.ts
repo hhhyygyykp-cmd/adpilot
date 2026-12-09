@@ -1,6 +1,6 @@
 import "server-only";
 
-import { getLlmProvider, interpreterLabel } from "../conversation/llm";
+import { campaignLlmProvider, interpreterLabel } from "../conversation/llm";
 import type {
   Business,
   CampaignFacts,
@@ -80,7 +80,7 @@ export async function runMarketingAgent(input: {
   });
   trace.push(copy);
 
-  const provider = getLlmProvider();
+  const provider = await campaignLlmProvider(input.customerId);
   const brandInput = {
     prompt: input.prompt,
     productName: input.facts.productName,

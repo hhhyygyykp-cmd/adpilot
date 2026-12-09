@@ -1,3 +1,4 @@
+import { hasPaidGenerationApproval } from "../paid-generation";
 import { rateLimit } from "../rate-limit";
 import type { Business, CampaignFacts } from "../types";
 import { emptyFacts } from "./extract";
@@ -43,7 +44,7 @@ export class UnconfiguredLlmProvider implements LlmProvider {
   }
 }
 
-export class OpenAiLlmProvider implements LlmProvider {
+class OpenAiLlmProvider implements LlmProvider {
   readonly id = "openai";
   isConfigured() {
     return Boolean(process.env.OPENAI_API_KEY?.trim());
@@ -94,9 +95,9 @@ export class OpenAiLlmProvider implements LlmProvider {
   }
 }
 
-export function getLlmProvider(): LlmProvider {
+export async function campaignLlmProvider(customerId: string): Promise<LlmProvider> {
   const openai = new OpenAiLlmProvider();
-  if (openai.isConfigured()) return openai;
+  if (openai.isConfigured() && await hasPaidGenerationApproval(customerId)) return openai;
   return new UnconfiguredLlmProvider();
 }
 

@@ -8,7 +8,7 @@ import type {
 } from "../types";
 import { newId } from "../crypto";
 import { emptyFacts, extractFromUtterance, isSkip, mergeFacts } from "./extract";
-import { getLlmProvider, interpreterLabel, type LlmProvider } from "./llm";
+import { UnconfiguredLlmProvider, interpreterLabel, type LlmProvider } from "./llm";
 
 export type FieldSpec = {
   key: keyof CampaignFacts | "name" | string;
@@ -262,7 +262,7 @@ export async function interpretCampaignPrompt(input: {
   language: Language;
   provider?: LlmProvider;
 }): Promise<{ facts: CampaignFacts; interpreter: string }> {
-  const provider = input.provider ?? getLlmProvider();
+  const provider = input.provider ?? new UnconfiguredLlmProvider();
   const structured = extractFromUtterance(input.prompt, input.business);
   let llmFacts: Partial<CampaignFacts> | null = null;
   if (provider.isConfigured()) {
