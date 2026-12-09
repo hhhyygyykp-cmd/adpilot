@@ -108,20 +108,6 @@ export function asRecord(value: unknown): Record<string, unknown> | null {
   return value as Record<string, unknown>;
 }
 
-// Drop certificate-file parameters and require TLS without verifying the platform CA.
-// The authority section (user, password, host) is left untouched.
-export function relaxedSslUrl(connectionString: string): string {
-  const splitAt = connectionString.indexOf("?");
-  const base = splitAt === -1 ? connectionString : connectionString.slice(0, splitAt);
-  const query = new URLSearchParams(splitAt === -1 ? "" : connectionString.slice(splitAt + 1));
-  query.delete("sslrootcert");
-  query.delete("sslcert");
-  query.delete("sslkey");
-  query.set("sslmode", "no-verify");
-  const qs = query.toString();
-  return qs ? `${base}?${qs}` : base;
-}
-
 export function publicDatabaseError(error: unknown): { status: number; message: string; code: string } {
   if (isUniqueViolation(error)) {
     return { status: 409, message: "An account with this email already exists", code: "23505" };
@@ -138,32 +124,23 @@ export async function recoverDatabaseQuery<T>(input: {
   const start = input.urls.primary || input.urls.direct;
   if (!start) throw new Error("missing database url");
   let url = start;
-  let insecure = false;
   let migrated = false;
   let usedDirect = false;
   let lastError: unknown;
   for (let attempt = 0; attempt < 4; attempt++) {
-    const target = insecure ? relaxedSslUrl(url) : url;
     try {
-      return await input.run(target);
+      return await input.run(url);
     } catch (error) {
       lastError = error;
       if (isSchemaError(error) && !migrated) {
         migrated = true;
-        await input.migrate(target);
+        await input.migrate(url);
         continue;
       }
       const direct = input.urls.direct;
       if (!usedDirect && direct && direct !== url && (isConnectionError(error) || isPreparedStatementError(error))) {
         usedDirect = true;
-        insecure = false;
         url = direct;
-        continue;
-      }
-      // verify-ca without a readable CA file throws in-process, before any connection.
-      // That is an empty 500 on the phone. Retry with TLS and no certificate file.
-      if (!insecure && (isCertificateError(error) || isSslRequiredError(error) || errorCode(error) === "ENOENT")) {
-        insecure = true;
         continue;
       }
       throw error;

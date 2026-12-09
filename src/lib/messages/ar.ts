@@ -201,11 +201,11 @@ export const ar: typeof en = {
     invites: "الدعوات",
     allowList: "قائمة المسؤولين",
     allowListEmpty:
-      "لا يوجد بريد في ADMIN_EMAILS. لا أحد مسؤول إلا بعد استخدام دعوة.",
+      "لا يوجد بريد في ADMIN_EMAILS. المسؤولون هم هذه العناوين فقط.",
     jobsStub: "ستظهر مهام التوليد هنا في مرحلة لاحقة. لا يوجد شيء في الانتظار.",
     inviteEmail: "بريد المدعو",
     inviteSend: "إنشاء دعوة",
-    inviteCreated: "تم إنشاء الدعوة. شارك هذا الرابط لمرة واحدة مع المسؤول.",
+    inviteCreated: "تم تسجيل الدعوة. لا تمنح صلاحية المسؤول.",
     customerCount: "العملاء",
     businessCount: "ملفات الأعمال",
     campaignCount: "ملخصات الحملات",

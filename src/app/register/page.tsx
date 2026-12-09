@@ -19,7 +19,6 @@ function RegisterForm() {
   const [preferred, setPreferred] = useState<Language>(language);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const invite = params.get("invite");
 
   async function onSubmit(event: React.FormEvent) {
     event.preventDefault();
@@ -33,7 +32,6 @@ function RegisterForm() {
           email,
           password,
           language: preferred,
-          inviteToken: invite || undefined,
         }),
       });
       await refresh();
@@ -52,7 +50,6 @@ function RegisterForm() {
         <LanguageToggle compact />
       </div>
       <h1 className="serif text-4xl">{t("auth.registerTitle")}</h1>
-      {invite ? <p className="mt-3 text-sm text-[var(--gold)]">{t("auth.inviteNote")}</p> : null}
       <form onSubmit={onSubmit} className="panel mt-8 space-y-4 rounded-3xl p-6">
         <label className="block text-sm">
           {t("auth.name")}

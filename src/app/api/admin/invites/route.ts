@@ -33,12 +33,10 @@ export async function POST(request: Request) {
     entityId: id,
     metadata: { email },
   });
-  const origin = new URL(request.url).origin;
   return json({
     invite: {
       id,
       email,
-      url: `${origin}/register?invite=${token}&email=${encodeURIComponent(email)}`,
     },
   });
 }

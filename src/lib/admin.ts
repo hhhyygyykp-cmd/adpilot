@@ -16,14 +16,7 @@ export function adminAllowList(): string[] {
 export async function isAdminEmail(email: string): Promise<boolean> {
   const normalized = email.trim().toLowerCase();
   if (!normalized) return false;
-  if (allowList().includes(normalized)) return true;
-  const redeemed = await sql<{ id: string }>(
-    `select id from admin_invites
-     where lower(email) = $1 and used_at is not null
-     limit 1`,
-    [normalized],
-  );
-  return redeemed.length > 0;
+  return allowList().includes(normalized);
 }
 
 export async function findValidInvite(email: string, tokenHash: string) {

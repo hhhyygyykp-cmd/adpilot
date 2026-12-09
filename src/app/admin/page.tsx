@@ -16,7 +16,7 @@ export default function AdminPage() {
   const [data, setData] = useState<Overview | null>(null);
   const [error, setError] = useState("");
   const [email, setEmail] = useState("");
-  const [inviteUrl, setInviteUrl] = useState("");
+  const [inviteRecorded, setInviteRecorded] = useState(false);
 
   useEffect(() => {
     api<Overview>("/api/admin/overview")
@@ -28,11 +28,11 @@ export default function AdminPage() {
 
   async function invite(event: React.FormEvent) {
     event.preventDefault();
-    const result = await api<{ invite: { url: string } }>("/api/admin/invites", {
+    await api("/api/admin/invites", {
       method: "POST",
       body: JSON.stringify({ email }),
     });
-    setInviteUrl(result.invite.url);
+    setInviteRecorded(true);
     setEmail("");
   }
 
@@ -74,10 +74,8 @@ export default function AdminPage() {
             <button type="submit" className="mt-4 rounded-full bg-[var(--gold)] px-5 py-2 text-sm text-[var(--ink)]">
               {t("admin.inviteSend")}
             </button>
-            {inviteUrl ? (
-              <p className="mt-4 break-all text-sm text-[var(--ok)]">
-                {t("admin.inviteCreated")} {inviteUrl}
-              </p>
+            {inviteRecorded ? (
+              <p className="mt-4 text-sm text-[var(--ok)]">{t("admin.inviteCreated")}</p>
             ) : null}
           </form>
         </>
