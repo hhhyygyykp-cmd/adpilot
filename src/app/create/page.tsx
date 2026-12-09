@@ -134,6 +134,20 @@ function CreateAd() {
             <BriefCard
               campaign={campaign}
               generating={generating}
+              onUploadArtwork={campaign.status === "confirmed" && campaign.formatPreference !== "video" ? async (file) => {
+                setError("");
+                setGenerating(true);
+                try {
+                  const body = new FormData();
+                  body.set("file", file);
+                  const data = await api<{ campaign: Campaign }>(`/api/campaigns/${campaign.id}/artwork`, { method: "POST", body });
+                  setCampaign(data.campaign);
+                } catch (err) {
+                  setError(err instanceof Error ? err.message : t("common.error"));
+                } finally {
+                  setGenerating(false);
+                }
+              } : undefined}
               onGenerate={
                 campaign.status === "confirmed"
                   ? async (body) => {

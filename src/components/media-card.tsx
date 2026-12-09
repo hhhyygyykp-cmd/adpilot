@@ -9,12 +9,14 @@ import { useSession } from "./providers";
 export function MediaCard({
   campaign,
   onGenerate,
+  onUploadArtwork,
   onApprove,
   onWithdraw,
   busy,
 }: {
   campaign: Campaign;
-  onGenerate?: (body: { authorizePaid?: boolean; video?: boolean }) => Promise<void>;
+  onGenerate?: (body: { authorizePaid?: boolean; video?: boolean; regenerateStill?: boolean }) => Promise<void>;
+  onUploadArtwork?: (file: File) => Promise<void>;
   onApprove?: (body: {
     creativeId: string;
     caption: string;
@@ -33,10 +35,29 @@ export function MediaCard({
   const canBuyStill = quote.chargesStill && quote.still.remaining > 0;
   const canBuyVideo = Boolean(quote.video && quote.video.remaining > 0);
   const canPay = authorized && (canBuyStill || canBuyVideo || images.length > 0 || videos.length > 0);
+  const canRegenerate = quote.keyConfigured && quote.still.usd > 0 && quote.still.remaining > 0
+    && campaign.creativeSource === "generated" && images.some((image) => image.provider === "fal");
 
   return (
     <section className="panel rounded-3xl p-5">
       <p className="text-xs uppercase tracking-[0.22em] text-[var(--gold)]">{t("media.title")}</p>
+      {onUploadArtwork ? (
+        <label className="mt-3 block space-y-2 text-sm">
+          <span>{t("media.uploadArtwork")}</span>
+          <input
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            disabled={busy}
+            onChange={(event) => {
+              const input = event.currentTarget;
+              const file = input.files?.[0];
+              input.value = "";
+              if (file) void onUploadArtwork(file);
+            }}
+            className="block w-full text-xs file:mr-3 file:rounded-full file:border-0 file:bg-[var(--gold)] file:px-4 file:py-2 file:text-[var(--ink)]"
+          />
+        </label>
+      ) : null}
       <div className="mt-3 rounded-2xl border border-[var(--line)] p-4 text-sm leading-6">
         <p className="text-xs uppercase tracking-[0.16em] text-[var(--gold)]">{t("media.estimate")}</p>
         {quote.chargesStill || images.length > 0 ? (
@@ -102,6 +123,20 @@ export function MediaCard({
           >
             {busy ? t("media.workingPaid") : t("media.generatePaid")}
           </button>
+          {canRegenerate ? (
+            <button
+              type="button"
+              disabled={busy || campaign.generationStatus === "generating"}
+              onClick={() => {
+                if (window.confirm(`${t("media.confirmNewImage")} $${quote.still.usd.toFixed(3)}?`)) {
+                  void onGenerate({ authorizePaid: true, regenerateStill: true });
+                }
+              }}
+              className="ml-3 rounded-full border border-[var(--line)] px-5 py-2.5 text-sm disabled:opacity-40"
+            >
+              {t("media.newImage")} · ${quote.still.usd.toFixed(3)}
+            </button>
+          ) : null}
           {quote.waitingForKey ? (
             <button
               type="button"

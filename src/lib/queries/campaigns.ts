@@ -128,6 +128,7 @@ function mapCampaign(row: CampaignRow): Campaign {
     paidVideoCount,
     mediaQuote: buildMediaQuote({
       campaign: {
+        originalPrompt: row.original_prompt,
         formatPreference: facts.formatPreference,
         conceptSet,
         paidImageCount,

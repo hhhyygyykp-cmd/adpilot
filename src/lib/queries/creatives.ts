@@ -6,7 +6,8 @@ import { parseJson, sql } from "../db";
 import { selectedCopy } from "../agent/strategies";
 import { advertisingThisBusiness } from "../agent/context";
 import { loadBrandMedia, realProductRequired, type BrandMedia } from "../media/brand-assets";
-import { composeStillAd } from "../media/compose-still";
+import { composePanelAd, composeStillAd, isPanelSource, packImagePanels } from "../media/compose-still";
+import { imagePanels } from "../media/image-layout";
 import { composeVideoAd } from "../media/compose-video";
 import { downloadFalFile, falGenerateStill, falGenerateVideo } from "../media/fal";
 import { findCompletedFalVideos } from "../media/fal-recover";
@@ -14,7 +15,7 @@ import { publicFalError } from "../media/fal-key";
 import { sniff } from "../media/sniff";
 import { localPreviewStill } from "../media/local-still";
 import { savedInstagramCreativeNotes } from "../instagram/customer";
-import { buildImagePrompt, buildVideoPrompt } from "../media/prompt";
+import { buildImagePrompt, buildPanelPrompt, buildVideoPrompt } from "../media/prompt";
 import type { GeneratedMedia } from "../media/provider";
 import {
   PAID_IMAGE_LIMIT,
@@ -152,6 +153,24 @@ async function readSource(campaign: Campaign, kind: "image" | "video"): Promise<
   return rows[0] ? readUpload(rows[0].storage_key) : null;
 }
 
+async function generatePanelSource(campaign: Campaign, prompt: string): Promise<Buffer> {
+  const latestStill = campaign.creatives.find((creative) => creative.kind === "image" && creative.provider === "fal");
+  const jobs = await sql<{ media_urls: unknown }>(
+    `select media_urls from fal_generations
+     where customer_id = $1 and campaign_id = $2 and kind = 'image' and status = 'completed'
+       and prompt = $3 and created_at > $4::timestamptz
+     order by created_at desc limit 1`,
+    [campaign.customerId, campaign.id, prompt, latestStill?.createdAt ?? new Date(0).toISOString()],
+  );
+  const existingUrl = parseJson<string[]>(jobs[0]?.media_urls, [])[0];
+  if (existingUrl) {
+    const buffer = await downloadFalFile(existingUrl).catch(() => null);
+    if (buffer && sniff(buffer)?.startsWith("image/")) return buffer;
+  }
+  const rendered = await falGenerateStill(prompt, campaign.customerId, { campaignId: campaign.id });
+  return rendered.buffer;
+}
+
 export async function listCreatives(customerId: string, campaignId: string): Promise<CampaignCreative[]> {
   const rows = await sql<Row>(
     `select ${CREATIVE_COLUMNS}
@@ -213,6 +232,22 @@ async function finish(campaign: Campaign, status: GenerationStatus, note: string
   );
 }
 
+export async function addFinishedArtwork(campaign: Campaign, jpeg: Buffer) {
+  const note = "Finished artwork uploaded for review.";
+  await storeCreative({
+    campaign,
+    media: { buffer: jpeg, mimeType: "image/jpeg", provider: "customer-artwork", kind: "image" },
+    prompt: "",
+    note,
+    filename: "finished-artwork.jpg",
+  });
+  await sql(
+    `update campaigns set generation_status = 'ready', generation_note = $3, updated_at = now()
+     where id = $1 and customer_id = $2 and generation_status <> 'generating'`,
+    [campaign.id, campaign.customerId, note],
+  );
+}
+
 export async function generateCampaignMedia(input: {
   campaign: Campaign;
   business: Business;
@@ -227,11 +262,14 @@ export async function generateCampaignMedia(input: {
   const wantsVideo = input.wantVideo || campaignWantsVideo(campaign);
   const keyReady = falKeyConfigured();
 
-  await sql(
+  const started = await sql<{ id: string }>(
     `update campaigns set generation_status = 'generating', generation_note = '', updated_at = now()
-     where id = $1 and customer_id = $2`,
-    [campaign.id, campaign.customerId],
+     where id = $1 and customer_id = $2
+       and (not $3::boolean or generation_status <> 'generating' or updated_at < now() - interval '15 minutes')
+     returning id`,
+    [campaign.id, campaign.customerId, Boolean(imagePanels(campaign.originalPrompt))],
   );
+  if (started.length === 0) return { status: "generating", note: "This ad is already being edited." };
 
   try {
     if (campaign.mediaQuote.canRecoverVideo && !input.regenerateStill && !campaign.creatives.some((item) => item.kind === "video")) {
@@ -253,7 +291,7 @@ export async function generateCampaignMedia(input: {
       return await generateReferenceAd({ campaign, business: input.business, wantsVideo, brand });
     }
     if (input.authorizePaid) {
-      return await generatePaid({ campaign, business: input.business, prompt, videoPrompt, wantsVideo, keyReady, brand, regenerateStill: Boolean(input.regenerateStill) });
+      return await generatePaid({ campaign, business: input.business, prompt, videoPrompt, visualStyle, wantsVideo, keyReady, brand, regenerateStill: Boolean(input.regenerateStill) });
     }
     if (keyReady) {
       const note =
@@ -382,6 +420,7 @@ async function generatePaid(input: {
   business: Business;
   prompt: string;
   videoPrompt: string;
+  visualStyle: string;
   wantsVideo: boolean;
   keyReady: boolean;
   brand: BrandMedia;
@@ -390,6 +429,8 @@ async function generatePaid(input: {
   const { campaign, prompt, videoPrompt, wantsVideo, keyReady } = input;
   const quote = campaign.mediaQuote;
   const wantsStill = campaignWantsStill(campaign);
+  const panels = imagePanels(campaign.originalPrompt);
+  const compose = panels ? composePanelAd : composeStillAd;
   if (!keyReady) {
     const parts = [
       wantsStill ? `FLUX.1 schnell ${formatUsd(quote.still.usd)}` : "",
@@ -411,10 +452,12 @@ async function generatePaid(input: {
 
   if (wantsStill && alreadyHasStill && !input.regenerateStill) {
     const source = await readSource(campaign, "image");
-    if (source) {
-      const finished = await composeStillAd({ photo: source, logo: input.brand.logo, businessName: input.business.name, accentColor: input.business.brandColors.accent || input.business.brandColors.primary, ...selectedCopy(campaign, input.business) });
+    if (source && (!panels || await isPanelSource(source))) {
+      const finished = await compose({ photo: source, logo: input.brand.logo, businessName: input.business.name, accentColor: input.business.brandColors.accent || input.business.brandColors.primary, ...selectedCopy(campaign, input.business) });
       await storeCreative({ campaign, media: { buffer: finished, mimeType: "image/jpeg", provider: "fal", kind: "image" }, prompt, filename: `${campaign.productName || "ad"}.jpg`, note: "Updated ad using the existing generated image. No new image was charged." });
       notes.push("Updated the still using the existing image. No new image was charged.");
+    } else if (source && panels) {
+      notes.push("This version has one combined photograph. Choose Create a different image to generate each planned photograph separately.");
     } else {
       notes.push("The original image for this older ad was not retained, so it cannot be refreshed without a new generation.");
     }
@@ -425,11 +468,20 @@ async function generatePaid(input: {
     if (claimedImage) {
       try {
         const saved = input.regenerateStill ? null : await readSource(campaign, "image");
-        const still = saved ? { buffer: saved, mimeType: "image/jpeg" } : await falGenerateStill(prompt, campaign.customerId);
-        if (!saved) await saveSource(campaign, "image", still.buffer, still.mimeType);
+        let source = saved && (!panels || await isPanelSource(saved)) ? saved : null;
+        if (!source && panels) {
+          const first = await generatePanelSource(campaign, buildPanelPrompt(panels[0], input.visualStyle, 1));
+          const second = await generatePanelSource(campaign, buildPanelPrompt(panels[1], input.visualStyle, 2));
+          source = await packImagePanels(first, second);
+          await saveSource(campaign, "image", source, "image/jpeg");
+        } else if (!source) {
+          const still = await falGenerateStill(prompt, campaign.customerId);
+          source = still.buffer;
+          await saveSource(campaign, "image", source, still.mimeType);
+        }
         const copy = selectedCopy(campaign, input.business);
-        const finished = await composeStillAd({
-          photo: still.buffer,
+        const finished = await compose({
+          photo: source,
           logo: input.brand.logo,
           businessName: input.business.name,
           accentColor: input.business.brandColors.accent || input.business.brandColors.primary,
@@ -440,9 +492,9 @@ async function generatePaid(input: {
           media: { buffer: finished, mimeType: "image/jpeg", provider: "fal", kind: "image" },
           prompt,
           filename: `${campaign.productName || "ad"}.jpg`,
-          note: `Finished ad. Photograph: FLUX.1 schnell (${formatUsd(quote.still.usd)}). Headline, offer, and call to action added in AdPilot.`,
+          note: `Finished ad. ${panels ? "Two separate photographs" : "Photograph"}: FLUX.1 schnell (${formatUsd(quote.still.usd)}). Headline and call to action added in AdPilot.`,
         });
-        notes.push(`Finished still: FLUX.1 schnell photograph plus the marketing layout (${formatUsd(quote.still.usd)}).`);
+        notes.push(`Finished image ad with ${panels ? "two separate photographs and an editorial layout" : "a product photograph and the ad layout"} (${formatUsd(quote.still.usd)}).`);
       } catch (error) {
         await releasePaidSlot(campaign, "image");
         throw error;

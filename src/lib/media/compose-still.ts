@@ -1,6 +1,7 @@
 import path from "node:path";
 import sharp from "sharp";
 import type { OverlayOptions } from "sharp";
+import { PANEL_SHEET_SIZE, PANEL_SIZE } from "./image-layout";
 
 const WIDTH = 1080;
 const HEIGHT = 1350;
@@ -17,6 +18,57 @@ export type AdLayout = {
   cta: string;
   accentColor?: string;
 };
+
+export async function packImagePanels(first: Buffer, second: Buffer): Promise<Buffer> {
+  const panels = await Promise.all([first, second].map((photo) =>
+    sharp(photo).rotate().resize(PANEL_SIZE.width, PANEL_SIZE.height, { fit: "cover", position: "attention" }).jpeg({ quality: 95 }).toBuffer(),
+  ));
+  return sharp({ create: { ...PANEL_SHEET_SIZE, channels: 3, background: "#14110e" } })
+    .composite(panels.map((input, index) => ({ input, top: 0, left: index * PANEL_SIZE.width })))
+    .jpeg({ quality: 95 }).toBuffer();
+}
+
+export async function isPanelSource(photo: Buffer): Promise<boolean> {
+  const metadata = await sharp(photo).metadata();
+  return metadata.width === PANEL_SHEET_SIZE.width && metadata.height === PANEL_SHEET_SIZE.height;
+}
+
+export async function composePanelAd(input: AdLayout): Promise<Buffer> {
+  const ink = "#14110e";
+  const paper = "#faf2e4";
+  const accent = adAccent(input.accentColor);
+  const rtl = isArabic(input.headline);
+  const leading = (width: number, offset = 0) => rtl ? WIDTH - MARGIN - offset - width : MARGIN + offset;
+  const layers: OverlayOptions[] = [];
+  const tileWidth = (COLUMN - 22) / 2;
+  const tiles = await Promise.all([0, PANEL_SIZE.width].map((left) =>
+    sharp(input.photo).extract({ left, top: 0, ...PANEL_SIZE }).resize(tileWidth, 565, { fit: "cover" }).jpeg({ quality: 94 }).toBuffer(),
+  ));
+  for (const [index, tile] of tiles.entries()) {
+    layers.push({ input: tile, top: 540, left: leading(tileWidth, index * (tileWidth + 22)) });
+  }
+  if (input.logo) {
+    const mask = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="72" height="72"><circle cx="36" cy="36" r="35" fill="white"/></svg>');
+    const logo = await sharp(input.logo).resize(72, 72, { fit: "contain", background: "transparent" }).ensureAlpha()
+      .composite([{ input: mask, blend: "dest-in" }]).png().toBuffer();
+    layers.push({ input: logo, top: 67, left: leading(72) });
+  }
+  const [brand, headline, details, action] = await Promise.all([
+    renderText(input.businessName, COLUMN - (input.logo ? 92 : 0), 56, 34, paper, true),
+    renderText(input.headline, COLUMN, 215, 110, paper, false, true),
+    renderText([input.offer, input.supportingCopy].filter(Boolean).join(" · "), COLUMN, 89, 37, paper, false),
+    renderText(input.cta, COLUMN - 64, 54, 35, "#ffffff", true),
+  ]);
+  if (brand) layers.push({ input: brand.buffer, top: 103 - Math.floor(brand.height / 2), left: leading(brand.width, input.logo ? 92 : 0) });
+  if (headline) layers.push({ input: headline.buffer, top: 186, left: leading(headline.width) });
+  if (details) layers.push({ input: details.buffer, top: 186 + (headline?.height ?? 0) + 30, left: leading(details.width) });
+  if (action) {
+    const rule = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="8" height="52"><rect width="8" height="52" rx="4" fill="${accent}"/></svg>`);
+    layers.push({ input: rule, top: 1185, left: leading(8) });
+    layers.push({ input: action.buffer, top: 1211 - Math.floor(action.height / 2), left: leading(action.width, 29) });
+  }
+  return sharp({ create: { width: WIDTH, height: HEIGHT, channels: 3, background: ink } }).composite(layers).jpeg({ quality: 94 }).toBuffer();
+}
 
 /** Composite real text using bundled fonts; image models are not reliable typesetters. */
 export async function composeStillAd(input: AdLayout): Promise<Buffer> {
@@ -73,13 +125,13 @@ export function isArabic(value: string): boolean {
   return /\p{Script=Arabic}/u.test(value);
 }
 
-export async function renderText(value: string, width: number, height: number, size: number, color: string, bold: boolean) {
+export async function renderText(value: string, width: number, height: number, size: number, color: string, bold: boolean, editorial = false) {
   const clean = value.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim();
   if (!clean) return null;
   if ([...clean].length > 250) throw new Error("Ad text is too long to display clearly. Shorten it and try again.");
   const arabic = isArabic(clean);
-  const family = arabic ? "Noto Sans Arabic" : "Noto Sans";
-  const fontfile = path.join(process.cwd(), "assets", "fonts", arabic ? "NotoSansArabic.ttf" : "NotoSans.ttf");
+  const family = arabic ? "Noto Sans Arabic" : editorial ? "Instrument Serif" : "Noto Sans";
+  const fontfile = path.join(process.cwd(), "assets", "fonts", arabic ? "NotoSansArabic.ttf" : editorial ? "InstrumentSerif-Regular.ttf" : "NotoSans.ttf");
   const markup = `<span foreground="${color}">${escapeXml(clean)}</span>`;
   // Wrap at a known size, then only shrink when necessary; short copy must not be enlarged.
   const rendered = await sharp({ text: { text: markup, font: `${family} ${bold ? "Bold" : "Regular"} ${size}`, fontfile, width, dpi: 72, rgba: true, wrap: "word-char", align: arabic ? "right" : "left" } }).png().toBuffer({ resolveWithObject: true });

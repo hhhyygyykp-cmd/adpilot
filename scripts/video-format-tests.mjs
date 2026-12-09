@@ -16,7 +16,7 @@ function stage(rel) {
   writeFileSync(dest, code);
   return pathToFileURL(dest).href;
 }
-for (const rel of ["types.ts", "media/fal-models.ts", "media/fal-key.ts", "media/quote.ts", "conversation/extract.ts"]) {
+for (const rel of ["types.ts", "media/fal-models.ts", "media/fal-key.ts", "media/quote.ts", "media/image-layout.ts", "conversation/extract.ts"]) {
   stage(rel);
 }
 const { extractFormat } = await import(pathToFileURL(path.join(scratch, "conversation/extract.ts")).href);
@@ -42,6 +42,15 @@ test("an iPhone video request stays video even when the brief mentions an image"
   const withImageWord = gymVideo.replace("gym floor", "gym floor, not a stock image");
   assert.equal(extractFormat(withImageWord), "video");
   assert.equal(extractFormat("Requested format: image\nCreative: Do not buy a replacement image or video."), "image");
+});
+
+test("two separate images have an explicit quote without changing a normal still quote", () => {
+  const campaign = { formatPreference: "image", conceptSet: null, paidImageCount: 0, paidVideoCount: 0 };
+  const single = buildMediaQuote({ campaign, keyConfigured: true });
+  const pair = buildMediaQuote({ campaign: { ...campaign, originalPrompt: "Ad brief: Use two editorial examples, an iced coffee ad and an unbranded sneaker ad." }, keyConfigured: true });
+  assert.equal(pair.totalUsd, 0.006);
+  assert.equal(pair.still.label, "Two photographs");
+  assert.ok(single.totalUsd < pair.totalUsd);
 });
 
 test("a video brief is quoted as a Kling Reel and not as a still", () => {
@@ -96,7 +105,9 @@ test("paid generation does not buy a still for a video-only brief", () => {
   assert.match(source, /if \(wantsStill && \(!alreadyHasStill \|\| input\.regenerateStill\)\)/);
   assert.match(source, /falGenerateVideo\(videoPrompt, campaign\.customerId, campaign\.id, \{ aspectRatio: "9:16" \}\)/);
   const videoCall = source.indexOf('falGenerateVideo(videoPrompt');
-  const stillCall = source.indexOf("falGenerateStill(prompt");
-  const guard = source.lastIndexOf("if (wantsStill && (!alreadyHasStill || input.regenerateStill))", stillCall);
+  const guard = source.indexOf("if (wantsStill && (!alreadyHasStill || input.regenerateStill))");
+  const stillCall = source.indexOf("falGenerateStill(prompt, campaign.customerId)", guard);
+  const panelCall = source.indexOf("generatePanelSource(campaign, buildPanelPrompt(", guard);
   assert.ok(guard !== -1 && guard < stillCall && stillCall < videoCall);
+  assert.ok(guard < panelCall && panelCall < videoCall);
 });

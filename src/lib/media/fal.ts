@@ -15,6 +15,8 @@ import {
   reserveFalJob,
 } from "./fal-jobs";
 import { sniff } from "./sniff";
+import { PANEL_SIZE } from "./image-layout";
+import { FAL_PANEL_USD } from "./quote";
 import type { GeneratedMedia } from "./provider";
 
 function configureFal() {
@@ -25,12 +27,12 @@ function configureFal() {
   return key;
 }
 
-export async function falGenerateStill(prompt: string, customerId?: string): Promise<GeneratedMedia> {
+export async function falGenerateStill(prompt: string, customerId?: string, panel?: { campaignId: string }): Promise<GeneratedMedia> {
   configureFal();
   const text = prompt.slice(0, 1200);
   const input = {
     prompt: text,
-    image_size: "square_hd" as const,
+    image_size: panel ? PANEL_SIZE : "square_hd" as const,
     num_images: 1,
     num_inference_steps: 4,
     output_format: "jpeg" as const,
@@ -43,7 +45,8 @@ export async function falGenerateStill(prompt: string, customerId?: string): Pro
         modelId: FAL_IMAGE_MODEL,
         prompt: text,
         settings: input,
-        costUsd: imageCost("square_hd", 1),
+        costUsd: panel ? FAL_PANEL_USD : imageCost("square_hd", 1),
+        campaignId: panel?.campaignId,
       }))?.id
     : undefined;
   if (customerId && !jobId) throw new Error("Testing budget reached");

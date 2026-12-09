@@ -2,6 +2,8 @@ import { businessDetail, copyKey, promotedService, selectedCopy } from "../agent
 import type { Business, Campaign } from "../types";
 
 export function draftInstagramCaption(campaign: Campaign, business: Pick<Business, "name" | "category" | "description" | "productsServices" | "preferredLanguage">): string {
+  const requested = campaign.originalPrompt.match(/^Instagram caption:[ \t]*(.+)$/im)?.[1]?.trim();
+  if (requested) return requested.slice(0, 2200);
   const name = business.name.trim();
   const subject = campaign.productName?.trim() || name;
   const brandAd = copyKey(subject) === copyKey(name);

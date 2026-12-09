@@ -11,6 +11,7 @@ export function BriefCard({
   onConfirm,
   onChooseConcept,
   onGenerate,
+  onUploadArtwork,
   onApprove,
   onWithdraw,
   generating,
@@ -21,7 +22,8 @@ export function BriefCard({
     conceptId?: ConceptLane;
     useRecommended?: boolean;
   }) => Promise<void>;
-  onGenerate?: (body: { authorizePaid?: boolean; video?: boolean }) => Promise<void>;
+  onGenerate?: (body: { authorizePaid?: boolean; video?: boolean; regenerateStill?: boolean }) => Promise<void>;
+  onUploadArtwork?: (file: File) => Promise<void>;
   onApprove?: (body: {
     creativeId: string;
     caption: string;
@@ -85,6 +87,7 @@ export function BriefCard({
       <MediaCard
         campaign={campaign}
         onGenerate={onGenerate}
+        onUploadArtwork={onUploadArtwork}
         onApprove={onApprove}
         onWithdraw={onWithdraw}
         busy={generating}

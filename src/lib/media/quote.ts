@@ -5,12 +5,14 @@ import {
   KLING_USD_PER_SECOND,
   imageCost,
 } from "./fal-models";
+import { imagePanels } from "./image-layout";
 
 export { falKeyConfigured } from "./fal-key";
 
 export const FAL_STILL_MODEL = FAL_IMAGE_MODEL;
 export const FAL_VIDEO_MODEL_ID = FAL_VIDEO_MODEL;
 export const FAL_STILL_USD = imageCost("square_hd", 1);
+export const FAL_PANEL_USD = 0.003;
 export const FAL_VIDEO_USD_PER_SEC = KLING_USD_PER_SECOND;
 export const FAL_VIDEO_SECONDS = 5;
 export const PAID_IMAGE_LIMIT = 3;
@@ -28,7 +30,7 @@ export function campaignWantsStill(campaign: Pick<Campaign, "formatPreference">)
 }
 
 export function buildMediaQuote(input: {
-  campaign: Pick<Campaign, "formatPreference" | "conceptSet" | "paidImageCount" | "paidVideoCount">;
+  campaign: Pick<Campaign, "formatPreference" | "conceptSet" | "paidImageCount" | "paidVideoCount"> & Partial<Pick<Campaign, "originalPrompt">>;
   keyConfigured: boolean;
   hasReferencePhoto?: boolean;
   hasSavedVideo?: boolean;
@@ -39,7 +41,8 @@ export function buildMediaQuote(input: {
   const paidVideoCount = input.campaign.paidVideoCount ?? 0;
   const stillRemaining = Math.max(0, PAID_IMAGE_LIMIT - paidImageCount);
   const videoRemaining = Math.max(0, PAID_VIDEO_LIMIT - paidVideoCount);
-  const stillUsd = wantsStill && !input.hasReferencePhoto ? FAL_STILL_USD : 0;
+  const panels = wantsStill && !input.hasReferencePhoto && imagePanels(input.campaign.originalPrompt ?? "");
+  const stillUsd = wantsStill && !input.hasReferencePhoto ? panels ? FAL_PANEL_USD * panels.length : FAL_STILL_USD : 0;
   const canRecoverVideo = wantsVideo && Boolean(input.hasSavedVideo) && !input.hasReferencePhoto;
   const videoUsd = wantsVideo && !input.hasReferencePhoto && !canRecoverVideo ? FAL_VIDEO_USD_PER_SEC * FAL_VIDEO_SECONDS : 0;
   const chargesStill = wantsStill && paidImageCount === 0 && stillRemaining > 0;
@@ -55,7 +58,7 @@ export function buildMediaQuote(input: {
     still: {
       provider: "fal",
       model: FAL_STILL_MODEL,
-      label: input.hasReferencePhoto ? "Your photograph" : "FLUX.1 schnell",
+      label: input.hasReferencePhoto ? "Your photograph" : panels ? "Two photographs" : "FLUX.1 schnell",
       usd: stillUsd,
       remaining: stillRemaining,
       limit: PAID_IMAGE_LIMIT,

@@ -26,11 +26,28 @@ function load(file) {
 const { extractMustAppear, extractFromUtterance, extractOffer } = load('src/lib/conversation/extract.ts');
 const { interpretCampaignPrompt } = load('src/lib/conversation/engine.ts');
 const { selectedCopy, planStrategies, photographBrief } = load('src/lib/agent/strategies.ts');
-const { composeStillAd } = load('src/lib/media/compose-still.ts');
+const { composeStillAd, composePanelAd, packImagePanels } = load('src/lib/media/compose-still.ts');
 const { composeVideoAd } = load('src/lib/media/compose-video.ts');
-const { buildImagePrompt, buildVideoPrompt } = load('src/lib/media/prompt.ts');
+const { buildImagePrompt, buildPanelPrompt, buildVideoPrompt } = load('src/lib/media/prompt.ts');
+const { imagePanels } = load('src/lib/media/image-layout.ts');
 const { draftInstagramCaption } = load('src/lib/instagram/caption.ts');
 const business = { name: 'Demo Coffee', productsServices: 'Cold brew', targetCustomers: '', marketingGoals: '', brandColors: {} };
+
+test('separate examples get independent prompts and independent frames', async () => {
+  const panels = imagePanels('Ad title: AdPilot\nAd brief: Use AdPilot branding with two editorial examples, an iced coffee ad and an unbranded sneaker ad.');
+  assert.equal(panels.join('|'), 'an iced coffee ad|an unbranded sneaker ad');
+  assert.doesNotMatch(buildPanelPrompt(panels[0], '', 1), /sneaker/);
+  assert.doesNotMatch(buildPanelPrompt(panels[1], '', 2), /coffee/);
+  assert.equal(imagePanels('A café photograph with coffee and a croissant'), null);
+  const swatch = (background) => sharp({ create: { width: 640, height: 816, channels: 3, background } }).png().toBuffer();
+  const sheet = await packImagePanels(await swatch('#f02922'), await swatch('#1543ee'));
+  const rendered = await composePanelAd({ photo: sheet, businessName: 'AdPilot', headline: 'Your next ad starts with a brief.', supportingCopy: '', cta: 'Create your first ad', offer: null });
+  const pixel = (left, top) => sharp(rendered).extract({ left, top, width: 1, height: 1 }).raw().toBuffer();
+  const [red, gutter, blue] = await Promise.all([pixel(240, 700), pixel(540, 700), pixel(760, 700)]);
+  assert.ok(red[0] > 200 && red[2] < 60);
+  assert.ok(blue[2] > 200 && blue[0] < 50);
+  assert.ok(gutter.every((channel) => channel < 48));
+});
 
 test('requested words and custom call to action reach the ad copy', async () => {
   assert.equal(extractMustAppear('Put the words "SUMMER SALE" on the image.'), 'SUMMER SALE');

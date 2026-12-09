@@ -15,6 +15,14 @@ export function buildVideoPrompt(campaign: Campaign, business: Business, visualS
   ].join(" "));
 }
 
+export function buildPanelPrompt(scene: string, visualStyle: string, panel: 1 | 2): string {
+  return [
+    `Photograph ${panel}: Create ONE standalone editorial advertising photograph of ${scene}.`,
+    "Art direct a purposeful portrait composition with directional light, natural material detail, strong color contrast, and a quiet background. Keep the main subject fully visible. Leave all branding and typography to the layout editor. Avoid invented labels, trademarks, watermarks, other products, and collage panels.",
+    visualStyle.slice(0, 170),
+  ].filter(Boolean).join(" ");
+}
+
 function buildPrompt(campaign: Campaign, business: Business, visualStyle: string, shot: string): string {
   const brief = campaign.originalPrompt.match(/^Ad brief:\s*(.+)$/im)?.[1] ?? campaign.originalPrompt.split("\n")[0];
   const subject = campaign.productName?.trim() || business.name;
