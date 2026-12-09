@@ -60,8 +60,14 @@ function png(width, height, color) {
   return sharp({ create: { width, height, channels: 4, background: color } }).png().toBuffer();
 }
 
+async function productOnWhite() {
+  const subject = await sharp({ create: { width: 70, height: 140, channels: 3, background: "#884422" } }).png().toBuffer();
+  return sharp({ create: { width: 180, height: 240, channels: 3, background: "#ffffff" } })
+    .composite([{ input: subject, left: 55, top: 50 }]).png().toBuffer();
+}
+
 test("production spec rejects an invented discount and an off-canvas region", async () => {
-  const directed = await directCreative({ brief: brief(), evidence: "the bottle is AED 40", businessName: "House", productName: "Night musk" });
+  const directed = await directCreative({ brief: brief(), evidence: "the bottle is AED 40", businessName: "House", productName: "Night musk", directorMode: "brief" });
   assert.equal(directed.ok, true);
   const badPrice = validateProductionSpec({ ...directed.spec, headline: "50% off" }, "the bottle is AED 40");
   assert.equal(badPrice.ok, false);
@@ -90,6 +96,7 @@ test("creative director uses the brief and keeps businesses distinct", async () 
       evidence: name,
       businessName: name,
       productName: name,
+      directorMode: "brief",
     });
     assert.equal(directed.ok, true);
     if (directed.ok) prompts.push(directed.spec.generationPrompt);
@@ -101,7 +108,7 @@ test("creative director uses the brief and keeps businesses distinct", async () 
 test("exact fidelity does not send the product to the generator", async () => {
   const calls = [];
   const scene = png(1080, 1350, "#223322");
-  const product = await png(400, 600, "#884422");
+  const product = await productOnWhite();
   const logo = await png(80, 80, "#ffffff");
   const result = await runCreativeProduction({
     brief: brief(),
@@ -113,6 +120,7 @@ test("exact fidelity does not send the product to the generator", async () => {
     productDataUris: ["data:image/png;base64,AAAA"],
     logo,
     accent: "#e6c27a",
+    directorMode: "brief",
     authorizedUsd: 1,
     retries: 0,
     scene: async (call) => {
@@ -148,6 +156,7 @@ test("premium reference edit sends every product uri and native aspects", async 
         evidence: "x",
         businessName: "Atelier",
         productName: "Two pieces",
+        directorMode: "brief",
       })).spec,
       productPreservation: "flexible",
     }),
@@ -199,6 +208,7 @@ test("arabic copy renders and colliding text is rejected", async () => {
     evidence: "عطر",
     businessName: "دار",
     productName: "عطر الليل",
+    directorMode: "brief",
   });
   assert.equal(directed.ok, true);
   const rendered = await renderProduction({
@@ -222,7 +232,7 @@ test("arabic copy renders and colliding text is rejected", async () => {
 
 test("quality failure does not become a finished ad, and retries stay inside the quote", async () => {
   let calls = 0;
-  const base = await directCreative({ brief: brief(), evidence: "night musk", businessName: "House", productName: "Night musk" });
+  const base = await directCreative({ brief: brief(), evidence: "night musk", businessName: "House", productName: "Night musk", directorMode: "brief" });
   const cramped = base.ok ? { ...base.spec, layout: base.spec.layout.map((region) => region.role === "headline" ? { ...region, height: 24 } : region) } : null;
   const result = await runCreativeProduction({
     brief: brief(),
@@ -256,6 +266,7 @@ test("quality failure does not become a finished ad, and retries stay inside the
     productDataUris: [],
     logo: null,
     accent: "#111111",
+    directorMode: "brief",
     authorizedUsd: 0.01,
     retries: 1,
     scene: async () => {
@@ -278,6 +289,7 @@ test("provider failure, premium refusal, and draft labeling", async () => {
     productDataUris: [],
     logo: null,
     accent: "#111",
+    directorMode: "brief",
     authorizedUsd: 1,
     retries: 1,
     scene: async () => { throw new Error("provider down"); },
@@ -293,7 +305,7 @@ test("provider failure, premium refusal, and draft labeling", async () => {
   const exactDraft = selectImageProvider({ tier: "draft", aspect: "4:5", referenceCount: 1, exactProduct: true });
   assert.equal(exactDraft.provider, null);
   const review = reviewCreative({
-    spec: (await directCreative({ brief: brief(), evidence: "night musk", businessName: "H", productName: "Night musk" })).spec,
+    spec: (await directCreative({ brief: brief(), evidence: "night musk", businessName: "H", productName: "Night musk", directorMode: "brief" })).spec,
     evidence: "night musk",
     width: 1080,
     height: 1350,

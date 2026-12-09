@@ -2,6 +2,8 @@
 
 This branch starts from PR #45 (`f550ef5` on `cursor/phase1-marketing-agent-4d3a`). It adds a still-image production path. The video path is unchanged. The new path is off unless `ADPILOT_CREATIVE_ENGINE=1`.
 
+Phase 2.1 changes the director default. See `PHASE_2_1_CREATIVE_INTELLIGENCE.md`. With the flag on, the campaign path asks the model. The brief compiler runs only when `ADPILOT_CREATIVE_DIRECTOR=brief`.
+
 This is not a production-readiness claim. No paid fal.ai or OpenAI image call was made. `scripts/creative-benchmark.mjs` exits 2 until someone sets `ADPILOT_ALLOW_PAID_IMAGE=1`.
 
 ## Architecture

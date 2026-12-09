@@ -18,6 +18,8 @@ export function reviewCreative(input: {
   logoPresent: boolean;
   providerId: string;
   tier: "draft" | "standard" | "premium";
+  segmentationUsable?: boolean;
+  visualFailures?: string[];
 }): QualityReport {
   const hard: string[] = [];
   const canvas = canvasFor(input.spec.format);
@@ -30,6 +32,8 @@ export function reviewCreative(input: {
   if (input.spec.logoAssetId && !input.logoPresent) hard.push("The original logo was required and was not placed.");
   if (input.tier === "premium" && input.providerId === "fal-ai/flux/schnell") hard.push("Premium output used the draft model.");
   if (input.spec.productPreservation === "exact" && input.providerId.includes("image-to-image")) hard.push("Image-to-image was used where exact product pixels were required.");
+  if (input.segmentationUsable === false) hard.push("The product background could not be separated safely. The original photograph was kept.");
+  for (const failure of input.visualFailures ?? []) hard.push(failure);
   return {
     hardFailures: hard,
     aestheticScore: null,
