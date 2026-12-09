@@ -6,6 +6,8 @@ No live advertisement was generated. `OPENAI_API_KEY` and `FAL_KEY` are bound to
 
 ## What changed
 
+Phase 2.2 requires a passing visual review before a premium still is called finished. See `PHASE_2_2_BENCHMARK.md`.
+
 The campaign path no longer treats `compileFromBrief()` as the creative director. `directCreative()` asks the model unless `ADPILOT_CREATIVE_DIRECTOR=brief`. That compiler is labeled `Direction source: brief compiler, not a model.` An invalid model response is rejected. It is not replaced with the compiler.
 
 The model call uses the same Chat Completions shape already used for Instagram vision in `src/lib/instagram/customer.ts`:

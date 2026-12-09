@@ -2,7 +2,9 @@ import sharp from "sharp";
 
 export type ProductSeparation = {
   image: Buffer;
-  method: "existing_alpha" | "uniform_background" | "original";
+  method: "existing_alpha" | "uniform_background" | "edge_stopped" | "original";
+  /** kept_pixels means only alpha changed. unverified means the mask may have eaten detail. */
+  fidelityClaim: "kept_pixels" | "unverified";
   usable: boolean;
   reason: string;
 };
@@ -13,7 +15,7 @@ export async function separateProduct(buffer: Buffer): Promise<ProductSeparation
   const width = info.width ?? 0;
   const height = info.height ?? 0;
   if (!width || !height) {
-    return { image: buffer, method: "original", usable: false, reason: "The product file could not be read." };
+    return { image: buffer, method: "original", fidelityClaim: "unverified", usable: false, reason: "The product file could not be read." };
   }
   let transparent = 0;
   for (let i = 3; i < data.length; i += 4) if (data[i] < 16) transparent += 1;
@@ -21,12 +23,10 @@ export async function separateProduct(buffer: Buffer): Promise<ProductSeparation
   const transparentFraction = transparent / pixels;
   if (transparentFraction >= 0.05 && transparentFraction <= 0.9) {
     const png = await sharp(data, { raw: { width, height, channels: 4 } }).png().toBuffer();
-    return { image: png, method: "existing_alpha", usable: true, reason: "The file already has a transparent background." };
+    return { image: png, method: "existing_alpha", fidelityClaim: "kept_pixels", usable: true, reason: "The file already has a transparent background." };
   }
   const background = cornerColor(data, width, height);
-  if (!background) {
-    return { image: buffer, method: "original", usable: false, reason: "The background is not a flat color. The original photograph was kept." };
-  }
+  if (!background) return edgeStopped(data, width, height, buffer);
   const cut = Buffer.from(data);
   let kept = 0;
   for (let i = 0; i < cut.length; i += 4) {
@@ -43,10 +43,96 @@ export async function separateProduct(buffer: Buffer): Promise<ProductSeparation
   const usable = Boolean(bounds) && keptFraction >= 0.08 && keptFraction <= 0.85
     && bounds!.width >= width * 0.15 && bounds!.height >= height * 0.15;
   if (!usable) {
-    return { image: buffer, method: "original", usable: false, reason: "Background removal did not leave a usable product. The original photograph was kept." };
+    return { image: buffer, method: "original", fidelityClaim: "unverified", usable: false, reason: "Background removal did not leave a usable product. The original photograph was kept." };
   }
   const png = await sharp(cut, { raw: { width, height, channels: 4 } }).png().toBuffer();
-  return { image: png, method: "uniform_background", usable: true, reason: "A flat background was removed. The remaining product pixels were not recolored." };
+  return { image: png, method: "uniform_background", fidelityClaim: "kept_pixels", usable: true, reason: "A flat background was removed. The remaining product pixels were not recolored." };
+}
+
+async function edgeStopped(data: Buffer, width: number, height: number, original: Buffer): Promise<ProductSeparation> {
+  const count = width * height;
+  const grad = new Uint8Array(count);
+  const background = new Uint8Array(count);
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const index = y * width + x;
+      let edge = 0;
+      const pixel = index * 4;
+      if (x + 1 < width) edge = Math.max(edge, colorDistance(data, pixel, pixel + 4));
+      if (y + 1 < height) edge = Math.max(edge, colorDistance(data, pixel, pixel + width * 4));
+      grad[index] = edge;
+    }
+  }
+  const queue = new Int32Array(count);
+  let head = 0;
+  let tail = 0;
+  const seed = (x: number, y: number) => {
+    const index = y * width + x;
+    if (background[index] || grad[index] > 28) return;
+    background[index] = 1;
+    queue[tail] = index;
+    tail += 1;
+  };
+  for (let x = 0; x < width; x += 1) {
+    seed(x, 0);
+    seed(x, height - 1);
+  }
+  for (let y = 0; y < height; y += 1) {
+    seed(0, y);
+    seed(width - 1, y);
+  }
+  while (head < tail) {
+    const index = queue[head];
+    head += 1;
+    const x = index % width;
+    const y = (index - x) / width;
+    const pixel = index * 4;
+    const next = [x > 0 ? index - 1 : -1, x + 1 < width ? index + 1 : -1, y > 0 ? index - width : -1, y + 1 < height ? index + width : -1];
+    for (const neighbor of next) {
+      if (neighbor < 0 || background[neighbor] || grad[neighbor] > 28) continue;
+      if (colorDistance(data, pixel, neighbor * 4) > 34) continue;
+      background[neighbor] = 1;
+      queue[tail] = neighbor;
+      tail += 1;
+    }
+  }
+  const cut = Buffer.from(data);
+  let boundary = 0;
+  let aligned = 0;
+  let kept = 0;
+  for (let index = 0; index < count; index += 1) {
+    if (background[index]) {
+      cut[index * 4 + 3] = 0;
+      continue;
+    }
+    kept += 1;
+    const x = index % width;
+    const y = (index - x) / width;
+    const touchesBackground = (x > 0 && background[index - 1]) || (x + 1 < width && background[index + 1]) || (y > 0 && background[index - width]) || (y + 1 < height && background[index + width]);
+    if (!touchesBackground) continue;
+    boundary += 1;
+    if (grad[index] >= 24) aligned += 1;
+  }
+  const bounds = opaqueBounds(cut, width, height);
+  const keptFraction = kept / count;
+  const edgeScore = boundary === 0 ? 0 : aligned / boundary;
+  const usable = Boolean(bounds) && keptFraction >= 0.08 && keptFraction <= 0.85
+    && bounds!.width >= width * 0.15 && bounds!.height >= height * 0.15
+    && edgeScore >= 0.45;
+  if (!usable) {
+    return { image: original, method: "original", fidelityClaim: "unverified", usable: false, reason: "Edge-aware separation was uncertain. The original photograph was kept for review. Exact fidelity is not claimed." };
+  }
+  return {
+    image: await sharp(cut, { raw: { width, height, channels: 4 } }).png().toBuffer(),
+    method: "edge_stopped",
+    fidelityClaim: "unverified",
+    usable: true,
+    reason: "The background was stopped at strong edges. Exact fidelity is not claimed.",
+  };
+}
+
+function colorDistance(data: Buffer, a: number, b: number): number {
+  return Math.max(Math.abs(data[a] - data[b]), Math.abs(data[a + 1] - data[b + 1]), Math.abs(data[a + 2] - data[b + 2]));
 }
 
 export async function addContactShadow(product: Buffer): Promise<Buffer> {

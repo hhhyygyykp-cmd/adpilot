@@ -174,6 +174,15 @@ test("premium reference edit sends every product uri and native aspects", async 
     accent: "#111111",
     authorizedUsd: 1,
     retries: 0,
+    visualReviewer: async () => ({
+      ran: true,
+      score: 8,
+      scores: { artDirection: 8, composition: 8, lighting: 8, typography: 8, brand: 8, productPresentation: 8, effectiveness: 8, overall: 8 },
+      flaws: [],
+      accepted: true,
+      reasons: [],
+      usage: { inputTokens: 1, outputTokens: 1 },
+    }),
     model: async () => directed.spec,
     scene: async (call) => {
       calls.push(call);
