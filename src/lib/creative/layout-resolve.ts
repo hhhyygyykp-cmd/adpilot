@@ -43,13 +43,32 @@ export async function prepareCreativeLayout(spec: CreativeProductionSpec, input:
   if (!layout.ok) return layout;
   const error = validateLayout({ format: spec.format, layout: layout.layout });
   if (error) return { ok: false, error: `${error} The layout could not be resolved.` };
-  return { ok: true, spec: { ...spec, layout: layout.layout } };
+  const resolved = { ...spec, layout: layout.layout };
+  if (resolved.productPreservation === "exact") resolved.generationPrompt = emptyScenePrompt(resolved);
+  return { ok: true, spec: resolved };
+}
+
+/** Exact product pixels are composited later. The scene model must not draw a second bottle. */
+export function emptyScenePrompt(spec: Pick<CreativeProductionSpec, "environment" | "lighting" | "cameraAngle" | "cameraDistance">): string {
+  const scene = [spec.environment, spec.lighting, spec.cameraAngle, spec.cameraDistance]
+    .map(stripProductWords)
+    .filter(Boolean)
+    .join(". ");
+  return `Empty commercial set. ${scene}. No product, no bottle, no packaging, no label, no cap, no logo, no letters, no numbers.`.replace(/\s+/g, " ").trim();
+}
+
+function stripProductWords(value: string): string {
+  return value
+    .replace(/\b(perfumes?|bottles?|packaging|labels?|logos?|caps?|products?|amber[\s-]?oud|crystal|to emphasize the)\b/gi, "")
+    .replace(/\s{2,}/g, " ")
+    .replace(/\s+([,.])/g, "$1")
+    .trim();
 }
 
 async function resolveBoxes(spec: CreativeProductionSpec, products: Array<{ width: number; height: number }>, logo: { width: number; height: number } | null): Promise<{ ok: true; layout: LayoutRegion[] } | { ok: false; error: string }> {
   const canvas = canvasFor(spec.format);
   const safe = { x: MARGIN, y: MARGIN, width: canvas.width - MARGIN * 2, height: canvas.height - MARGIN * 2 };
-  const hints = spec.layout.filter((region) => region.role !== "scene");
+  const hints = scaleNormalizedHints(spec.layout.filter((region) => region.role !== "scene"), canvas);
   const align = textAlign(spec);
   const gap = /generous|ample|واسع/i.test(spec.negativeSpace) ? 28 : /tight|ضيق/i.test(spec.negativeSpace) ? 12 : 16;
   const split = /split|مقسوم/i.test(`${spec.composition} ${spec.productPlacement}`);
@@ -62,7 +81,7 @@ async function resolveBoxes(spec: CreativeProductionSpec, products: Array<{ widt
     spec.supportingCopy.trim() ? { role: "support" as const, text: spec.supportingCopy, start: 28, bold: false } : null,
     spec.cta.trim() ? { role: "cta" as const, text: spec.cta, start: 28, bold: false } : null,
   ].filter((item): item is { role: "headline" | "support" | "cta"; text: string; start: number; bold: boolean } => Boolean(item));
-  const logoTop = !/bottom|أسفل|lower/i.test(spec.logoPlacement);
+  const logoTop = !/bottom|below|أسفل|lower|تحت/i.test(spec.logoPlacement);
   const logoSize = logo ? fitAspect(logo, 120, 84) : null;
   if (logo && !logoSize) return { ok: false, error: "The logo cannot keep its aspect ratio inside the safe margin. No image was requested." };
   let content = { x: safe.x, y: safe.y, width: safe.width, height: safe.height };
@@ -87,8 +106,17 @@ async function resolveBoxes(spec: CreativeProductionSpec, products: Array<{ widt
       align: "center",
     });
   }
-  let productBand = { x: content.x, y: content.y, width: content.width, height: Math.max(0, content.height - textStack - (fitted.length ? gap : 0)) };
-  const textTop = content.y + content.height - textStack;
+  const headlineAbove = fitted.filter((item) => item.role === "headline" && /above|أعلى|over|top/i.test(spec.headlinePlacement));
+  const lowerCopy = headlineAbove.length ? fitted.filter((item) => !headlineAbove.includes(item)) : fitted;
+  const upperStack = headlineAbove.reduce((sum, item) => sum + item.height, 0) + gap * Math.max(0, headlineAbove.length - 1);
+  const lowerStack = lowerCopy.reduce((sum, item) => sum + item.height, 0) + gap * Math.max(0, lowerCopy.length - 1);
+  let productBand = {
+    x: content.x,
+    y: content.y + (headlineAbove.length ? upperStack + gap : 0),
+    width: content.width,
+    height: Math.max(0, content.height - upperStack - lowerStack - (headlineAbove.length ? gap : 0) - (lowerCopy.length ? gap : 0)),
+  };
+  const textTop = content.y + content.height - lowerStack;
   if (split && productCount > 0) {
     const productWidth = Math.round(content.width * 0.52);
     const textColumn = content.width - productWidth - gap;
@@ -100,6 +128,9 @@ async function resolveBoxes(spec: CreativeProductionSpec, products: Array<{ widt
     };
     const columnX = productAnchor === "right" ? content.x : content.x + productWidth + gap;
     placeText(layout, fitted, columnX, content.y, textColumn, gap, align);
+  } else if (headlineAbove.length) {
+    placeText(layout, headlineAbove, textX, content.y, textWidth, gap, align);
+    if (lowerCopy.length) placeText(layout, lowerCopy, textX, textTop, textWidth, gap, align);
   } else if (/headline first|text first|العنوان أولا/i.test(spec.visualHierarchy)) {
     placeText(layout, fitted, textX, content.y, textWidth, gap, align);
     productBand = { x: content.x, y: content.y + textStack + (fitted.length ? gap : 0), width: content.width, height: Math.max(0, content.height - textStack - (fitted.length ? gap : 0)) };
@@ -179,6 +210,20 @@ function anchorFrom(placement: string, hint: Anchor | undefined): Anchor {
   if (/right|يمين/i.test(placement)) return "right";
   if (/left|يسار/i.test(placement)) return "left";
   return "center";
+}
+
+function scaleNormalizedHints(hints: LayoutRegion[], canvas: { width: number; height: number }): LayoutRegion[] {
+  const finite = hints.filter((region) => [region.x, region.y, region.width, region.height].every((value) => Number.isFinite(value)));
+  if (!finite.length || canvas.width <= 100 || canvas.height <= 100) return hints;
+  const max = Math.max(...finite.flatMap((region) => [region.x, region.y, region.width, region.height, region.x + region.width, region.y + region.height]));
+  if (max > 100) return hints;
+  return hints.map((region) => ({
+    ...region,
+    x: (region.x / 100) * canvas.width,
+    y: (region.y / 100) * canvas.height,
+    width: (region.width / 100) * canvas.width,
+    height: (region.height / 100) * canvas.height,
+  }));
 }
 
 function hintBias(hints: LayoutRegion[], role: RegionRole, canvas: { width: number; height: number }): { x: Anchor; y: Band } | null {

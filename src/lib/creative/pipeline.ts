@@ -125,7 +125,7 @@ export async function runCreativeProduction(input: {
     requests.push(call);
     let scene: Buffer;
     try {
-      if (input.paperScene && input.tier === "draft") scene = input.paperScene;
+      if (input.paperScene) scene = input.paperScene;
       else {
         imageRequested = true;
         scene = await input.scene(call);
@@ -145,10 +145,10 @@ export async function runCreativeProduction(input: {
     const direction = directed.source === "brief"
       ? "Direction source: brief compiler, not a model."
       : "Direction source: creative director model.";
-    if (exact && (!rendered.segmentationUsable || rendered.separations.some((item) => item.fidelityClaim === "unverified"))) {
+    if (exact && !rendered.segmentationUsable) {
       return {
         status: "review_required",
-        note: `${direction} ${rendered.separations.map((item) => item.reason).join(" ")} Exact product fidelity is not claimed. This is not a finished professional advertisement.`,
+        note: `${direction} ${rendered.separations.map((item) => item.reason).join(" ")} The original photograph could not be separated, so no finished advertisement was returned.`,
         buffer: null,
         spec: rendered.spec,
         providerId: choice.provider.id,

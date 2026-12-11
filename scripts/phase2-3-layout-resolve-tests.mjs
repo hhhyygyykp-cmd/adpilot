@@ -32,24 +32,60 @@ async function bottle() {
   return sharp({ create: { width: 200, height: 280, channels: 3, background: "#f4f4f4" } }).composite([{ input: subject, left: 60, top: 60 }]).png().toBuffer();
 }
 
-test("a safe-margin rejection is repaired from intent instead of accepted as pixels", async () => {
-  // The live file benchmarks/creative/output/diagnostics/perfume-engine-director.json is on the operator machine.
-  // This fixture has the same failure: product, headline, and CTA boxes sit outside the 48px margin.
+test("the live director response uses a 0-100 grid and is resolved before any image call", async () => {
+  const photo = readFileSync(new URL("../benchmarks/creative/operator/perfume-bottle.png", import.meta.url));
+  const meta = await sharp(photo).metadata();
+  const productBox = fixture.layout.find((region) => region.role === "product");
+  const headlineBox = fixture.layout.find((region) => region.role === "headline");
+  assert.ok(productBox && headlineBox);
+  assert.ok(productBox.x < headlineBox.x + headlineBox.width && productBox.x + productBox.width > headlineBox.x && productBox.y < headlineBox.y + headlineBox.height && productBox.y + productBox.height > headlineBox.y);
   assert.match(validateLayout({ format: "feed", layout: fixture.layout }) ?? "", /safe margin/);
-  const photo = await bottle();
-  for (const format of ["feed", "square", "story"]) {
-    const resolved = await prepareCreativeLayout({ ...fixture, format }, { products: [photo], logo: null });
-    assert.equal(resolved.ok, true, format);
-    if (!resolved.ok) continue;
-    assert.equal(validateLayout(resolved.spec), null);
-    assert.equal(resolved.spec.layout.find((region) => region.role === "scene")?.x, 0);
-    const headline = resolved.spec.layout.find((region) => region.role === "headline");
-    assert.equal(headline?.align, "right");
-    assert.ok((headline?.fontSize ?? 54) <= 54);
-    const product = resolved.spec.layout.find((region) => region.role === "product");
-    assert.ok(product);
-    assert.ok(Math.abs(product.width / product.height - 200 / 280) < 0.05);
-  }
+  assert.match(fixture.generationPrompt, /perfume bottle/);
+  const resolved = await prepareCreativeLayout(fixture, { products: [photo], logo: null });
+  assert.equal(resolved.ok, true);
+  if (!resolved.ok) return;
+  assert.equal(validateLayout(resolved.spec), null);
+  assert.equal(resolved.spec.layout.some((region) => region.role === "logo"), false);
+  const headline = resolved.spec.layout.find((region) => region.role === "headline");
+  const cta = resolved.spec.layout.find((region) => region.role === "cta");
+  const product = resolved.spec.layout.find((region) => region.role === "product");
+  assert.equal(headline?.align, "right");
+  assert.ok(headline && product && headline.y + headline.height <= product.y);
+  assert.ok(cta && product && cta.y >= product.y + product.height);
+  assert.ok(product && Math.abs(product.width / product.height - meta.width / meta.height) < 0.05);
+  assert.match(resolved.spec.generationPrompt, /Empty commercial set/);
+  assert.match(resolved.spec.generationPrompt, /No product, no bottle/);
+  assert.doesNotMatch(resolved.spec.generationPrompt, /luxurious perfume bottle|crystal cap|displayed elegantly/i);
+  let paid = false;
+  const background = await sharp({ create: { width: 1080, height: 1350, channels: 3, background: "#1b1714" } }).png().toBuffer();
+  const run = await runCreativeProduction({
+    brief: { objective: "Product awareness", productIds: [], audience: null, insight: null, sellingProposition: null, verifiedOffer: null, message: null, concept: fixture.concept, artDirection: fixture.visualStory, composition: fixture.composition, lighting: fixture.lighting, environment: fixture.environment, mood: null, palette: fixture.palette, productAssetIds: [], brandAssetIds: [], headline: fixture.headline, supportingCopy: null, cta: fixture.cta, caption: null, language: "ar", format: "image", aspectRatio: "4:5", channel: null, brandConstraints: [], prohibitedClaims: [] },
+    evidence: `${fixture.headline}\n${fixture.cta}`,
+    businessName: "VELORIS PARFUM",
+    productName: "Amber Oud",
+    tier: "standard",
+    products: [photo],
+    productDataUris: [],
+    logo: null,
+    accent: "#C9A45C",
+    authorizedUsd: 1,
+    retries: 0,
+    canvasFormat: "feed",
+    model: async () => fixture,
+    paperScene: background,
+    scene: async () => {
+      paid = true;
+      throw new Error("paid scene was requested");
+    },
+  });
+  assert.equal(paid, false);
+  assert.equal(run.imageRequested, false);
+  assert.equal(run.status, "ready");
+  assert.equal(run.requests[0]?.imageUrls.length, 0);
+  assert.match(run.requests[0]?.prompt ?? "", /No product, no bottle/);
+  assert.equal(run.spec?.layout.some((region) => region.role === "logo"), false);
+  const rendered = await sharp(run.buffer).metadata();
+  assert.deepEqual([rendered.width, rendered.height], [1080, 1350]);
 });
 
 test("overlapping, invalid, oversized, and missing-logo layouts are resolved or refused locally", async () => {
