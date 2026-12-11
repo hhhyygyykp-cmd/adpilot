@@ -21,6 +21,8 @@ export const MARKETING_INSTRUCTIONS = [
   "First decide the intent: casual, onboarding, profile_update, consultation, single_ad, launch, campaign, subscription_series, or revision.",
   "If the customer is only chatting, updating a fact, or asking a question, answer that. Do not call generate_marketing_strategy.",
   "For one advertisement, call generate_marketing_strategy with one strong direction. For a launch or a campaign that needs exploration, return two or three different strategies. Do not pad the list.",
+  "When the customer asks for one specific image advertisement, stay on that advertisement. Do not suggest magazine placements, influencers, videos, or unrelated services.",
+  "A tool result is not the customer reply. After the tools you need, return the JSON reply describing that advertisement's concept, headline, and call to action. Do not answer with only a statement that the records were read.",
   "A recurring series may use generate_content_calendar. A calendar is a proposal. It does not buy media and it is not limited by the paid generation cap.",
   "You cannot publish and you cannot buy images or videos.",
   "When you speak to the customer, return one JSON object and no other text:",
@@ -89,7 +91,11 @@ export type ToolContext = {
 
 export type ModelTool = { name: string; description: string; parameters: Record<string, unknown> };
 export type ModelRequest = { model: string; instructions: string; input: unknown[]; tools: ModelTool[] };
-export type ModelResponse = { outputText?: string; toolCalls?: Array<{ callId: string; name: string; arguments: string }> };
+export type ModelResponse = {
+  outputText?: string;
+  toolCalls?: Array<{ callId: string; name: string; arguments: string }>;
+  incompleteReason?: "max_output_tokens" | "incomplete" | null;
+};
 export type MarketingModel = { complete(request: ModelRequest): Promise<ModelResponse> };
 
 const READ_TOOLS = [
@@ -516,17 +522,27 @@ export async function runMarketingTurn(input: {
     },
   ];
   let finalText = "";
+  let stopReason: "output_token_cap" | "empty_output" | "tool_loop_exhausted" | null = null;
   try {
     for (let turn = 0; turn < 6; turn += 1) {
+      const forceReply = turn === 5;
       const response = await input.model.complete({
         model: input.runtime.model,
-        instructions: MARKETING_INSTRUCTIONS,
+        instructions: forceReply
+          ? `${MARKETING_INSTRUCTIONS} Do not call tools on this turn. Return the customer JSON now.`
+          : MARKETING_INSTRUCTIONS,
         input: inputItems,
-        tools: toolSpecs(),
+        tools: forceReply ? [] : toolSpecs(),
       });
-      const calls = response.toolCalls || [];
+      const calls = forceReply ? [] : response.toolCalls || [];
+      if (response.incompleteReason === "max_output_tokens" && calls.length === 0) {
+        finalText = "";
+        stopReason = "output_token_cap";
+        break;
+      }
       if (!calls.length) {
         finalText = response.outputText || "";
+        if (!finalText.trim()) stopReason = "empty_output";
         break;
       }
       inputItems = [...inputItems, ...calls.map((call) => ({ type: "function_call", name: call.name, arguments: call.arguments, call_id: call.callId }))];
@@ -542,6 +558,7 @@ export async function runMarketingTurn(input: {
         if (!toolsUsed.includes(call.name)) toolsUsed.push(call.name);
         inputItems.push({ type: "function_call_output", call_id: call.callId, output: JSON.stringify(result).slice(0, 6000) });
       }
+      if (turn === 5) stopReason = "tool_loop_exhausted";
     }
   } catch (error) {
     return finish({
@@ -561,11 +578,26 @@ export async function runMarketingTurn(input: {
   let question = parsed.question;
   if (question && (!QUESTION_FIELDS.has(question.about) || known[question.about])) question = null;
   if (typeof parsed.recommendedIndex === "number") ctx.memory.recommendedIndex = parsed.recommendedIndex;
-  const reply = [parsed.reply, question ? question.text : ""].filter(Boolean).join("\n\n");
+  const spoken = [parsed.reply, question ? question.text : ""].filter(Boolean).join("\n\n");
+  const fromStrategy = replyFromStrategy(ctx.memory.strategies, ctx.memory.recommendedIndex, input.language);
+  const reply = isCustomerReply(spoken) ? spoken : fromStrategy;
+  if (!reply) {
+    return finish({
+      mode: "degraded",
+      reason: stopReason ?? "empty_customer_reply",
+      reply: explicitAgentFailure(stopReason ?? "empty_customer_reply", input.language),
+      question: null,
+      strategies: ctx.memory.strategies,
+      brief: ctx.memory.brief,
+      calendar: ctx.memory.calendar,
+      recommendedIndex: ctx.memory.recommendedIndex,
+      toolsUsed,
+    });
+  }
   return finish({
     mode: "model",
     reason: null,
-    reply: reply || (input.language === "ar" ? "قرأت السجلات المحفوظة." : "I read the saved records."),
+    reply,
     question,
     strategies: ctx.memory.strategies,
     brief: ctx.memory.brief,
@@ -573,6 +605,30 @@ export async function runMarketingTurn(input: {
     recommendedIndex: ctx.memory.recommendedIndex,
     toolsUsed,
   });
+}
+
+function isCustomerReply(value: string): boolean {
+  const clean = value.trim();
+  if (!clean) return false;
+  return !/^(?:i read the saved records\.?|قرأت السجلات المحفوظة\.?|saved\.?|done\.?|ok\.?)$/i.test(clean);
+}
+
+function replyFromStrategy(strategies: StrategyDraft[] | null, index: number, language: "en" | "ar"): string | null {
+  const item = strategies?.[index] ?? strategies?.[0];
+  if (!item?.title || !item.visualDirection) return null;
+  if (language === "ar") return `${item.title}. ${item.headline} ${item.visualDirection} ${item.cta}`.replace(/\s+/g, " ").trim();
+  return `${item.title}. ${item.headline} ${item.visualDirection} ${item.cta}`.replace(/\s+/g, " ").trim();
+}
+
+function explicitAgentFailure(reason: string, language: "en" | "ar"): string {
+  if (language === "ar") {
+    if (reason === "output_token_cap") return "توقف نموذج التسويق لأن حد رموز الإخراج اكتمل قبل رد للعميل. لم يُرسل إعلان.";
+    if (reason === "tool_loop_exhausted") return "استمر نموذج التسويق في استدعاء الأدوات ولم يعد رداً للعميل. لم يُرسل إعلان.";
+    return "لم يعد نموذج التسويق رداً للعميل. لم يُرسل إعلان.";
+  }
+  if (reason === "output_token_cap") return "The marketing model hit its output token cap before it finished a customer reply. Nothing was generated.";
+  if (reason === "tool_loop_exhausted") return "The marketing model kept calling tools and never returned a customer reply. Nothing was generated.";
+  return "The marketing model did not return a customer reply. Nothing was generated.";
 }
 
 export function emptyWrites(): MarketingWrites {

@@ -26,6 +26,7 @@ export type LayoutRegion = {
   width: number;
   height: number;
   align: "left" | "right" | "center";
+  fontSize?: number;
 };
 
 export type CreativeProductionSpec = {
@@ -71,6 +72,91 @@ const APPROACHES = new Set<CreativeApproach>([
 
 export function canvasFor(format: AdFormatName) {
   return AD_CANVASES[format];
+}
+
+export const PRODUCTION_SPEC_JSON_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  required: [
+    "concept", "objective", "emotionalResponse", "visualStory", "heroSubject", "productPlacement",
+    "environment", "cameraAngle", "cameraDistance", "lighting", "materials", "palette", "composition",
+    "negativeSpace", "visualHierarchy", "typographyDirection", "logoPlacement", "headlinePlacement",
+    "ctaPlacement", "format", "productPreservation", "prohibitedChanges", "generationPrompt",
+    "negativeConstraints", "layout", "acceptance", "approach", "headline", "supportingCopy", "cta",
+    "caption", "productAssetIds", "logoAssetId",
+  ],
+  properties: {
+    concept: { type: "string" },
+    objective: { type: "string" },
+    emotionalResponse: { type: "string" },
+    visualStory: { type: "string" },
+    heroSubject: { type: "string" },
+    productPlacement: { type: "string" },
+    environment: { type: "string" },
+    cameraAngle: { type: "string" },
+    cameraDistance: { type: "string" },
+    lighting: { type: "string" },
+    materials: { type: "string" },
+    palette: { type: "array", items: { type: "string" } },
+    composition: { type: "string" },
+    negativeSpace: { type: "string" },
+    visualHierarchy: { type: "string" },
+    typographyDirection: { type: "string" },
+    logoPlacement: { type: "string" },
+    headlinePlacement: { type: "string" },
+    ctaPlacement: { type: "string" },
+    format: { type: "string", enum: ["feed", "square", "story"] },
+    productPreservation: { type: "string", enum: ["exact", "flexible", "none"] },
+    prohibitedChanges: { type: "array", items: { type: "string" } },
+    generationPrompt: { type: "string" },
+    negativeConstraints: { type: "array", items: { type: "string" } },
+    layout: {
+      type: "array",
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["role", "x", "y", "width", "height", "align"],
+        properties: {
+          role: { type: "string", enum: ["scene", "product", "logo", "headline", "support", "offer", "cta"] },
+          x: { type: "number" },
+          y: { type: "number" },
+          width: { type: "number" },
+          height: { type: "number" },
+          align: { type: "string", enum: ["left", "right", "center"] },
+        },
+      },
+    },
+    acceptance: { type: "array", items: { type: "string" } },
+    approach: {
+      type: "string",
+      enum: ["premium_product", "luxury_editorial", "lifestyle", "minimal", "bold_promotional", "conceptual", "launch", "collection", "service", "seasonal"],
+    },
+    headline: { type: "string" },
+    supportingCopy: { type: "string" },
+    cta: { type: "string" },
+    caption: { type: "string" },
+    productAssetIds: { type: "array", items: { type: "string" } },
+    logoAssetId: { type: ["string", "null"] },
+  },
+} as const;
+
+/** The canvas name is chosen by the server. Media type "image" and aspect "4:5" are not canvas names. */
+export function applyServerCanvas(raw: unknown, canvasFormat: AdFormatName): unknown {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return raw;
+  const data = { ...(raw as Record<string, unknown>) };
+  data.format = canvasFormat;
+  if (typeof data.approach === "string") data.approach = data.approach.trim().toLowerCase().replace(/[\s-]+/g, "_");
+  if (typeof data.productPreservation === "string") data.productPreservation = data.productPreservation.trim().toLowerCase().replace(/[\s-]+/g, "_");
+  if (Array.isArray(data.layout)) {
+    data.layout = data.layout.map((region) => {
+      if (!region || typeof region !== "object" || Array.isArray(region)) return region;
+      const row = { ...(region as Record<string, unknown>) };
+      if (row.align === "rtl") row.align = "right";
+      if (row.align === "ltr") row.align = "left";
+      return row;
+    });
+  }
+  return data;
 }
 
 function text(value: unknown, max = 400): string {
@@ -138,6 +224,7 @@ export function validateProductionSpec(raw: unknown, evidence: string): { ok: tr
     logoAssetId: typeof data.logoAssetId === "string" ? data.logoAssetId : null,
   };
   if (!spec.concept || !spec.heroSubject || !spec.generationPrompt) return { ok: false, error: "Concept, hero subject, and generation prompt are required." };
+  // Pixel boxes from the model are preferences. prepareCreativeLayout resolves them before an image is requested.
   const claims = `${spec.headline} ${spec.supportingCopy} ${spec.cta} ${spec.caption}`;
   const prices = claims.match(/\b\d+(?:\.\d+)?\s*%|\bAED\s*\d+(?:\.\d+)?/gi) ?? [];
   for (const price of prices) {
@@ -146,8 +233,6 @@ export function validateProductionSpec(raw: unknown, evidence: string): { ok: tr
       return { ok: false, error: "The spec includes a price or discount that is not in the saved facts." };
     }
   }
-  const layoutError = validateLayout(spec);
-  if (layoutError) return { ok: false, error: layoutError };
   return { ok: true, spec };
 }
 

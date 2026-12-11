@@ -1,0 +1,74 @@
+{
+  "concept": "Luxury editorial advertising",
+  "objective": "Product awareness",
+  "emotionalResponse": "Desire and sophistication",
+  "visualStory": "A close-up shot of the Amber Oud perfume bottle, showcasing its luxurious design and amber-colored liquid, set against a soft, elegant background that enhances its premium appeal.",
+  "heroSubject": "Amber Oud perfume bottle",
+  "productPlacement": "Center stage, prominently displayed",
+  "environment": "Soft, neutral background to emphasize the product",
+  "cameraAngle": "Eye-level",
+  "cameraDistance": "Close-up",
+  "lighting": "Soft, diffused lighting to create an elegant glow",
+  "materials": "Glass bottle, crystal cap",
+  "palette": [
+    "#171717",
+    "#C9A45C"
+  ],
+  "composition": "Symmetrical, focusing on the product",
+  "negativeSpace": "Ample negative space around the product to enhance focus",
+  "visualHierarchy": "The product is the focal point, with the brand name and details subtly integrated",
+  "typographyDirection": "Elegant and refined",
+  "logoPlacement": "Below the product",
+  "headlinePlacement": "Above the product",
+  "ctaPlacement": "Below the logo",
+  "format": "feed",
+  "productPreservation": "exact",
+  "prohibitedChanges": [],
+  "generationPrompt": "A luxurious perfume bottle displayed elegantly against a soft background, emphasizing its amber-colored liquid and crystal cap.",
+  "negativeConstraints": [],
+  "layout": [
+    {
+      "role": "product",
+      "x": 0,
+      "y": 0,
+      "width": 100,
+      "height": 100,
+      "align": "center"
+    },
+    {
+      "role": "logo",
+      "x": 0,
+      "y": 90,
+      "width": 100,
+      "height": 10,
+      "align": "center"
+    },
+    {
+      "role": "headline",
+      "x": 0,
+      "y": 80,
+      "width": 100,
+      "height": 10,
+      "align": "center"
+    },
+    {
+      "role": "cta",
+      "x": 0,
+      "y": 95,
+      "width": 100,
+      "height": 5,
+      "align": "center"
+    }
+  ],
+  "acceptance": [
+    "Luxury aesthetic",
+    "Clear visibility of product details"
+  ],
+  "approach": "luxury_editorial",
+  "headline": "حضور لا يُنسى",
+  "supportingCopy": "",
+  "cta": "اكتشف العطر",
+  "caption": "",
+  "productAssetIds": [],
+  "logoAssetId": null
+}

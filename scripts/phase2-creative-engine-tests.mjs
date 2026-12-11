@@ -14,7 +14,8 @@ registerHooks({
   },
 });
 
-const { validateProductionSpec, canvasFor } = await import("../src/lib/creative/spec.ts");
+const { validateProductionSpec, validateLayout, canvasFor } = await import("../src/lib/creative/spec.ts");
+const { prepareCreativeLayout } = await import("../src/lib/creative/layout-resolve.ts");
 const { directCreative, CREATIVE_DIRECTOR_INSTRUCTIONS } = await import("../src/lib/creative/director.ts");
 const { selectImageProvider, IMAGE_PROVIDERS } = await import("../src/lib/creative/providers.ts");
 const { quoteCreativeEnvelope } = await import("../src/lib/creative/cost.ts");
@@ -73,11 +74,11 @@ test("production spec rejects an invented discount and an off-canvas region", as
   assert.equal(badPrice.ok, false);
   const allowed = validateProductionSpec({ ...directed.spec, headline: "AED 40" }, "the bottle is AED 40");
   assert.equal(allowed.ok, true);
-  const off = validateProductionSpec({
-    ...directed.spec,
+  const off = validateLayout({
+    format: directed.spec.format,
     layout: [{ role: "headline", x: 1000, y: 1000, width: 400, height: 80, align: "left" }],
-  }, "the bottle is AED 40");
-  assert.equal(off.ok, false);
+  });
+  assert.match(off ?? "", /canvas|safe margin/);
 });
 
 test("creative director uses the brief and keeps businesses distinct", async () => {
@@ -229,14 +230,14 @@ test("arabic copy renders and colliding text is rejected", async () => {
   });
   assert.equal(rendered.width, 1080);
   assert.ok(rendered.buffer.length > 1000);
-  const overlap = validateProductionSpec({
-    ...directed.spec,
-    layout: [
-      { role: "headline", x: 80, y: 80, width: 400, height: 120, align: "right" },
-      { role: "cta", x: 100, y: 100, width: 300, height: 80, align: "right" },
-    ],
-  }, "عطر");
-  assert.equal(overlap.ok, false);
+  const raw = [
+    { role: "headline", x: 80, y: 80, width: 400, height: 120, align: "right" },
+    { role: "cta", x: 100, y: 100, width: 300, height: 80, align: "right" },
+  ];
+  assert.match(validateLayout({ format: directed.spec.format, layout: raw }) ?? "", /overlap/);
+  const resolved = await prepareCreativeLayout({ ...directed.spec, productPreservation: "none", logoAssetId: null, layout: raw }, { products: [], logo: null });
+  assert.equal(resolved.ok, true);
+  if (resolved.ok) assert.equal(validateLayout(resolved.spec), null);
 });
 
 test("quality failure does not become a finished ad, and retries stay inside the quote", async () => {
@@ -249,7 +250,7 @@ test("quality failure does not become a finished ad, and retries stay inside the
     businessName: "House",
     productName: "Night musk",
     tier: "standard",
-    products: [await png(100, 100, "#111111")],
+    products: [await sharp({ create: { width: 40, height: 800, channels: 3, background: "#333333" } }).png().toBuffer()],
     productDataUris: [],
     logo: await png(40, 40, "#fff"),
     accent: "#111111",
@@ -262,8 +263,9 @@ test("quality failure does not become a finished ad, and retries stay inside the
     },
   });
   assert.equal(result.status, "review_required");
-  assert.match(result.note, /not a finished professional advertisement/);
-  assert.equal(calls, 2);
+  assert.match(result.note, /No image was requested/);
+  assert.equal(result.imageRequested, false);
+  assert.equal(calls, 0);
   calls = 0;
   const blocked = await runCreativeProduction({
     brief: brief(),
@@ -271,9 +273,9 @@ test("quality failure does not become a finished ad, and retries stay inside the
     businessName: "House",
     productName: "Night musk",
     tier: "standard",
-    products: [await png(100, 100, "#111111")],
+    products: [await productOnWhite()],
     productDataUris: [],
-    logo: null,
+    logo: await png(40, 40, "#fff"),
     accent: "#111111",
     directorMode: "brief",
     authorizedUsd: 0.01,
@@ -294,9 +296,9 @@ test("provider failure, premium refusal, and draft labeling", async () => {
     businessName: "House",
     productName: "Night musk",
     tier: "standard",
-    products: [await png(80, 80, "#111")],
+    products: [await productOnWhite()],
     productDataUris: [],
-    logo: null,
+    logo: await png(40, 40, "#fff"),
     accent: "#111",
     directorMode: "brief",
     authorizedUsd: 1,

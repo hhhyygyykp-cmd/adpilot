@@ -102,7 +102,8 @@ test("the director request uses the verified chat completions shape and the prod
   assert.equal(seen.url, DIRECTOR_ENDPOINT);
   assert.equal(seen.body.model, "gpt-4o-mini");
   assert.equal(seen.body.temperature, 0);
-  assert.equal(seen.body.response_format.type, "json_object");
+  assert.equal(seen.body.response_format.type, "json_schema");
+  assert.deepEqual(seen.body.response_format.json_schema.schema.properties.format.enum, ["feed", "square", "story"]);
   assert.equal(seen.body.messages[1].content.filter((part) => part.type === "image_url").length, 2);
   assert.equal(raw.concept, "From the model");
   const missing = createOpenAiDirector({ apiKey: "  ", fetchImpl: async () => { throw new Error("should not fetch"); } });

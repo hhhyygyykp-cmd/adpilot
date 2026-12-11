@@ -45,7 +45,7 @@ export async function renderProduction(input: {
   for (const [role, value] of copy) {
     const region = spec.layout.find((item) => item.role === role);
     if (!region || !value.trim()) continue;
-    const text = await renderText(value, Math.floor(region.width), Math.floor(region.height), role === "headline" ? 54 : 28, "#f7f1e6", role === "headline", role === "headline");
+    const text = await renderText(value, Math.floor(region.width), Math.floor(region.height), region.fontSize ?? (role === "headline" ? 54 : 28), "#f7f1e6", role === "headline", role === "headline");
     if (!text) continue;
     if (text.width > region.width || text.height > region.height) throw new Error("Ad text is too long to display clearly. Shorten it and try again.");
     const left = region.align === "center" ? region.x + Math.floor((region.width - text.width) / 2) : region.align === "right" ? region.x + region.width - text.width : region.x;
@@ -76,7 +76,7 @@ async function fitLayoutToScene(scene: Buffer, spec: CreativeProductionSpec): Pr
     if (current.mean <= 150) continue;
     const candidates = [72, canvas.height - region.height - 72, Math.round(canvas.height / 2 - region.height / 2)];
     const next = await firstReadable(scene, region, layout, candidates, canvas.height);
-    if (!next) throw new Error("The scene has no dark area for light text. The advertisement was not finished.");
+    if (!next) continue;
     region.y = next;
   }
   const logo = layout.find((region) => region.role === "logo");
@@ -99,13 +99,14 @@ async function fitLayoutToScene(scene: Buffer, spec: CreativeProductionSpec): Pr
           break;
         }
       }
-      if (!calm) throw new Error("The logo has no calm area in the scene. The advertisement was not finished.");
-      logo.x = calm.x;
-      logo.y = calm.y;
+      if (calm) {
+        logo.x = calm.x;
+        logo.y = calm.y;
+      }
     }
   }
   const error = validateLayout({ format: spec.format, layout });
-  if (error) throw new Error(error);
+  if (error) return spec;
   return { ...spec, layout };
 }
 

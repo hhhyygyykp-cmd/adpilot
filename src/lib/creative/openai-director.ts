@@ -1,4 +1,7 @@
 import { DEFAULT_MARKETING_MODEL } from "../agent/runtime";
+import { PRODUCTION_SPEC_JSON_SCHEMA } from "./spec";
+import { sanitizeForDiagnostic } from "./diagnostic";
+import { chatCompletionBody, DIRECTOR_MAX_OUTPUT_TOKENS } from "./model-request";
 
 export const DIRECTOR_ENDPOINT = "https://api.openai.com/v1/chat/completions";
 
@@ -34,31 +37,39 @@ export function createOpenAiDirector(options: {
       }),
     }];
     for (const url of images) content.push({ type: "image_url", image_url: { url } });
-    const response = await fetchImpl(DIRECTOR_ENDPOINT, {
-      method: "POST",
-      signal: AbortSignal.timeout(20000),
-      headers: {
-        authorization: `Bearer ${options.apiKey}`,
-        "content-type": "application/json",
-      },
-      body: JSON.stringify({
-        model,
-        temperature: 0,
-        response_format: { type: "json_object" },
-        messages: [
-          { role: "system", content: instructions },
-          { role: "user", content },
-        ],
-      }),
-    });
-    if (!response.ok) throw new Error("Creative director request failed.");
+    const messages = [
+      { role: "system", content: instructions },
+      { role: "user", content },
+    ];
+    let response = await post(fetchImpl, options.apiKey, model, messages, PRODUCTION_SPEC_JSON_SCHEMA as unknown as Record<string, unknown>);
+    if (!response.ok && response.status === 400) {
+      const detail = await response.text();
+      if (/schema|response_format/i.test(detail)) response = await post(fetchImpl, options.apiKey, model, messages);
+      else throw directorError("Creative director request failed.", detail);
+    }
+    if (!response.ok) throw directorError("Creative director request failed.", await response.text());
     const body = await response.json() as ChatResponse;
     const text = body.choices?.[0]?.message?.content;
-    if (typeof text !== "string" || !text.trim()) throw new Error("Creative director returned no JSON.");
+    if (typeof text !== "string" || !text.trim()) throw directorError("Creative director returned no JSON.", text ?? "");
     try {
       return JSON.parse(text) as unknown;
     } catch {
-      throw new Error("Creative director returned invalid JSON.");
+      throw directorError("Creative director returned invalid JSON.", text);
     }
   };
+}
+
+function post(fetchImpl: typeof fetch, apiKey: string, model: string, messages: unknown, schema?: Record<string, unknown>) {
+  return fetchImpl(DIRECTOR_ENDPOINT, {
+    method: "POST",
+    signal: AbortSignal.timeout(20000),
+    headers: { authorization: `Bearer ${apiKey}`, "content-type": "application/json" },
+    body: JSON.stringify(chatCompletionBody({ model, temperature: 0, maxCompletionTokens: DIRECTOR_MAX_OUTPUT_TOKENS, messages, schema })),
+  });
+}
+
+function directorError(message: string, detail: string): Error {
+  const error = new Error(message) as Error & { diagnostic?: unknown };
+  error.diagnostic = sanitizeForDiagnostic({ message, detail: detail.slice(0, 4000) });
+  return error;
 }
