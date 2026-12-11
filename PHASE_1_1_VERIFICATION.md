@@ -1,6 +1,6 @@
 # Phase 1.1 verification
 
-This continues PR #45 on `cursor/phase1-marketing-agent-4d3a`. The image, video, and composition pipeline was not changed.
+This continues PR #45 on `cursor/phase1-marketing-agent-4d3a`. Phase 1.1 did not change the image, video, or composition pipeline. A later branch, `cursor/phase2-creative-engine-4d3a`, adds a flagged still path. With the flag off, generation stays on the path this report describes.
 
 ## Changes made
 
