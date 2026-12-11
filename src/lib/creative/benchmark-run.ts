@@ -48,6 +48,8 @@ export async function runAuthorizedBenchmark(input: {
   const perfume = input.plan.cases.find((item) => item.id === "perfume");
   const agentMemory: { brief: unknown; strategies: unknown } = { brief: null, strategies: null };
   let agentReply: string | null = null;
+  let agentMode: "model" | "degraded" | null = null;
+  let agentReason: string | null = null;
   try {
     if (!perfume) throw new Error("The perfume case is missing.");
     const runtime = marketingRuntime({ OPENAI_API_KEY: input.apiKey });
@@ -69,7 +71,7 @@ export async function runAuthorizedBenchmark(input: {
           });
           if (!response.ok) throw new Error("Marketing agent request failed.");
           const parsed = parseResponsesBody(await response.json());
-          return { outputText: parsed.outputText, toolCalls: parsed.toolCalls };
+          return { outputText: parsed.outputText, toolCalls: parsed.toolCalls, incompleteReason: parsed.incompleteReason };
         },
       },
       surface: "business",
@@ -107,6 +109,8 @@ export async function runAuthorizedBenchmark(input: {
       },
     });
     agentReply = turn.reply;
+    agentMode = turn.mode;
+    agentReason = turn.reason;
     input.ledger.reconcile(reservation.reservationId, {
       measuredUsd: null,
       inputTokens: usage.reduce((sum, call) => sum + (call.inputTokens ?? 0), 0) || null,
@@ -125,7 +129,9 @@ export async function runAuthorizedBenchmark(input: {
     reply: agentReply,
     brief: agentMemory.brief,
     strategies: agentMemory.strategies,
-    note: "In-memory fixture turn. No customer campaign row was written.",
+    reason: agentReason,
+    mode: agentMode,
+    note: agentMode === "degraded" ? "The marketing turn ended without a customer reply." : "In-memory fixture turn. No customer campaign row was written.",
   }, null, 2));
   const comparison = await runControlledComparison({
     plan: input.plan,
@@ -216,7 +222,9 @@ export async function runAuthorizedBenchmark(input: {
           });
           if (!run.buffer) {
             if (run.diagnostic) await writeDiagnostic(input.outputDir, `${item.id}-${pipeline}-director.json`, run.diagnostic);
-            throw new Error(run.note);
+            const failure = new Error(run.note) as Error & { imageRequested?: boolean };
+            failure.imageRequested = run.imageRequested;
+            throw failure;
           }
           bytes = run.buffer;
           modelId = run.providerId ?? "unassigned";
@@ -248,6 +256,7 @@ export async function runAuthorizedBenchmark(input: {
           error: null,
         };
       } catch (error) {
+        const requested = error instanceof Error && "imageRequested" in error ? (error as { imageRequested?: boolean }).imageRequested : undefined;
         return {
           id: item.id,
           pipeline,
@@ -256,9 +265,10 @@ export async function runAuthorizedBenchmark(input: {
           height: 0,
           milliseconds: Date.now() - started,
           measuredUsd: null,
-          inputTokens: null,
-          outputTokens: null,
+          inputTokens: usage.slice(before).reduce((sum, call) => sum + (call.inputTokens ?? 0), 0) || null,
+          outputTokens: usage.slice(before).reduce((sum, call) => sum + (call.outputTokens ?? 0), 0) || null,
           error: error instanceof Error ? error.message : "Benchmark image failed.",
+          imageRequested: requested,
         };
       }
     },

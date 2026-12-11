@@ -127,6 +127,7 @@ export type ComparedImage = {
   outputTokens: number | null;
   error: string | null;
   providerCalled?: boolean;
+  imageRequested?: boolean;
 };
 
 export async function inspectBenchmarkImage(buffer: Buffer): Promise<{ width: number; height: number; mime: string; bytes: number; sha256: string }> {
@@ -188,6 +189,21 @@ export async function runControlledComparison(input: {
       const image = await input.produce(item, pipeline, reference);
       if (!image.error && image.providerCalled === false) {
         for (const reservationId of reservationIds) ledger.release(reservationId, "Reused a verified local file. No provider call was made.");
+      } else if (image.error && image.imageRequested === false) {
+        labels.forEach((label, index) => {
+          const reservationId = reservationIds[index];
+          if (!reservationId) return;
+          if (/director/i.test(label)) {
+            ledger.reconcile(reservationId, {
+              measuredUsd: null,
+              inputTokens: image.inputTokens,
+              outputTokens: image.outputTokens,
+              note: `${image.error} The image provider was not called.`,
+            });
+          } else {
+            ledger.release(reservationId, "No image was requested. This line was not sent to a provider.");
+          }
+        });
       } else if (image.error) {
         for (const reservationId of reservationIds) {
           ledger.reconcile(reservationId, {
@@ -212,12 +228,9 @@ export async function runControlledComparison(input: {
         }
       }
       images.push(image);
-      if (image.error) {
-        const summary = ledger.summary();
-        return { images, measuredUsd: summary.measuredUsd, chargedUsd: summary.heldUsd, stopped: image.error, ledger: summary };
-      }
     }
   }
   const summary = ledger.summary();
-  return { images, measuredUsd: summary.measuredUsd, chargedUsd: summary.heldUsd, stopped: null, ledger: summary };
+  const failed = images.find((image) => image.error);
+  return { images, measuredUsd: summary.measuredUsd, chargedUsd: summary.heldUsd, stopped: failed?.error ?? null, ledger: summary };
 }

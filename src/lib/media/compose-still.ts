@@ -171,6 +171,19 @@ export function isArabic(value: string): boolean {
   return /\p{Script=Arabic}/u.test(value);
 }
 
+export async function measureAdText(value: string, width: number, size: number, bold: boolean, editorial = false): Promise<{ width: number; height: number } | null> {
+  ensureBundledFonts();
+  const clean = value.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim();
+  if (!clean || [...clean].length > 250) return null;
+  const arabic = isArabic(clean);
+  const family = arabic ? "Noto Sans Arabic" : editorial ? "Instrument Serif" : "Noto Sans";
+  const fontfile = path.join(process.cwd(), "assets", "fonts", arabic ? "NotoSansArabic.ttf" : editorial ? "InstrumentSerif-Regular.ttf" : "NotoSans.ttf");
+  const markup = `<span foreground="#ffffff">${escapeXml(clean)}</span>`;
+  const rendered = await sharp({ text: { text: markup, font: `${family} ${bold ? "Bold" : "Regular"} ${size}`, fontfile, width, dpi: 72, rgba: true, wrap: "word-char", align: arabic ? "right" : "left" } }).png().toBuffer({ resolveWithObject: true });
+  if (!rendered.info.width || !rendered.info.height) return null;
+  return { width: rendered.info.width, height: rendered.info.height };
+}
+
 export async function renderText(value: string, width: number, height: number, size: number, color: string, bold: boolean, editorial = false) {
   ensureBundledFonts();
   const clean = value.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim();

@@ -26,6 +26,7 @@ export type LayoutRegion = {
   width: number;
   height: number;
   align: "left" | "right" | "center";
+  fontSize?: number;
 };
 
 export type CreativeProductionSpec = {
@@ -223,6 +224,7 @@ export function validateProductionSpec(raw: unknown, evidence: string): { ok: tr
     logoAssetId: typeof data.logoAssetId === "string" ? data.logoAssetId : null,
   };
   if (!spec.concept || !spec.heroSubject || !spec.generationPrompt) return { ok: false, error: "Concept, hero subject, and generation prompt are required." };
+  // Pixel boxes from the model are preferences. prepareCreativeLayout resolves them before an image is requested.
   const claims = `${spec.headline} ${spec.supportingCopy} ${spec.cta} ${spec.caption}`;
   const prices = claims.match(/\b\d+(?:\.\d+)?\s*%|\bAED\s*\d+(?:\.\d+)?/gi) ?? [];
   for (const price of prices) {
@@ -231,8 +233,6 @@ export function validateProductionSpec(raw: unknown, evidence: string): { ok: tr
       return { ok: false, error: "The spec includes a price or discount that is not in the saved facts." };
     }
   }
-  const layoutError = validateLayout(spec);
-  if (layoutError) return { ok: false, error: layoutError };
   return { ok: true, spec };
 }
 

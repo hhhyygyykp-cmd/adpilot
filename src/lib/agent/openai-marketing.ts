@@ -50,7 +50,7 @@ export function createOpenAiMarketingModel(apiKey: string): MarketingModel {
             reason: `input:${parsed.usage.inputTokens ?? 0},output:${parsed.usage.outputTokens ?? 0}`,
           });
         }
-        return { outputText: parsed.outputText, toolCalls: parsed.toolCalls };
+        return { outputText: parsed.outputText, toolCalls: parsed.toolCalls, incompleteReason: parsed.incompleteReason };
       } catch (error) {
         if (status === null) {
           logProviderEvent({
