@@ -126,6 +126,7 @@ export type ComparedImage = {
   inputTokens: number | null;
   outputTokens: number | null;
   error: string | null;
+  providerCalled?: boolean;
 };
 
 export async function inspectBenchmarkImage(buffer: Buffer): Promise<{ width: number; height: number; mime: string; bytes: number; sha256: string }> {
@@ -185,7 +186,9 @@ export async function runControlledComparison(input: {
         return { images, measuredUsd: summary.measuredUsd, chargedUsd: summary.heldUsd, stopped: blocked, ledger: summary };
       }
       const image = await input.produce(item, pipeline, reference);
-      if (image.error) {
+      if (!image.error && image.providerCalled === false) {
+        for (const reservationId of reservationIds) ledger.release(reservationId, "Reused a verified local file. No provider call was made.");
+      } else if (image.error) {
         for (const reservationId of reservationIds) {
           ledger.reconcile(reservationId, {
             measuredUsd: null,

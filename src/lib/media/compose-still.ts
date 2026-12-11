@@ -1,5 +1,6 @@
 import path from "node:path";
 import sharp from "sharp";
+import { ensureBundledFonts } from "./fontconfig";
 import type { OverlayOptions } from "sharp";
 import { PANEL_SHEET_SIZE, PANEL_SIZE } from "./image-layout";
 
@@ -171,6 +172,7 @@ export function isArabic(value: string): boolean {
 }
 
 export async function renderText(value: string, width: number, height: number, size: number, color: string, bold: boolean, editorial = false) {
+  ensureBundledFonts();
   const clean = value.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim();
   if (!clean) return null;
   if ([...clean].length > 250) throw new Error("Ad text is too long to display clearly. Shorten it and try again.");

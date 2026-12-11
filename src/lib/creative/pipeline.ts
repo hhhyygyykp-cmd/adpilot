@@ -5,7 +5,7 @@ import { renderProduction } from "./layout";
 import { reviewCreative } from "./quality";
 import { inspectRenderedAd, type AestheticReview } from "./visual-review";
 import { selectImageProvider, type QualityTier } from "./providers";
-import type { CreativeProductionSpec } from "./spec";
+import type { AdFormatName, CreativeProductionSpec } from "./spec";
 import { canvasFor } from "./spec";
 
 export type SceneCall = {
@@ -26,6 +26,7 @@ export type CreativeRun = {
   spentUsd: number;
   authorizedUsd: number;
   attempts: number;
+  diagnostic?: unknown;
 };
 
 export async function runCreativeProduction(input: {
@@ -46,10 +47,11 @@ export async function runCreativeProduction(input: {
   visualReviewer?: (buffer: Buffer, spec: CreativeProductionSpec, tier: QualityTier) => Promise<AestheticReview>;
   logoDataUri?: string | null;
   paperScene?: Buffer;
+  canvasFormat?: AdFormatName;
 }): Promise<CreativeRun> {
   const directed = await directCreative(input);
   if (!directed.ok) {
-    return { status: "review_required", note: directed.error, buffer: null, spec: null, providerId: null, requests: [], spentUsd: 0, authorizedUsd: input.authorizedUsd, attempts: 0 };
+    return { status: "review_required", note: directed.error, buffer: null, spec: null, providerId: null, requests: [], spentUsd: 0, authorizedUsd: input.authorizedUsd, attempts: 0, diagnostic: directed.diagnostic };
   }
   const spec = directed.spec;
   const canvas = canvasFor(spec.format);

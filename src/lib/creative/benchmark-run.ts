@@ -1,4 +1,5 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { runMarketingTurn } from "../agent/marketing-core";
 import { marketingRuntime } from "../agent/runtime";
@@ -6,6 +7,7 @@ import { parseResponsesBody } from "../agent/responses-parse";
 import { composeStillAd } from "../media/compose-still";
 import { runControlledComparison, inspectBenchmarkImage, type BenchmarkPlan } from "./benchmark";
 import { SpendingLedger } from "./benchmark-ledger";
+import { sanitizeForDiagnostic } from "./diagnostic";
 import { createOpenAiDirector } from "./openai-director";
 import { AGENT_MAX_OUTPUT_TOKENS, agentTurnCeilingUsd, responsesRequestBody } from "./model-request";
 import { runCreativeProduction } from "./pipeline";
@@ -40,6 +42,7 @@ export async function runAuthorizedBenchmark(input: {
   };
   const director = createOpenAiDirector({ apiKey: input.apiKey, fetchImpl });
   const reviewer = createOpenAiVisualReviewer({ apiKey: input.apiKey, fetchImpl });
+  console.error("benchmark: Arabic marketing agent");
   const reservation = input.ledger.reserve({ id: "perfume", label: "Arabic marketing turn", maximumUsd: agentTurnCeilingUsd() });
   if (!reservation.ok) throw new Error(reservation.error);
   const perfume = input.plan.cases.find((item) => item.id === "perfume");
@@ -131,6 +134,22 @@ export async function runAuthorizedBenchmark(input: {
     produce: async (item, pipeline, reference) => {
       const started = Date.now();
       const before = usage.length;
+      console.error(`benchmark: ${item.id} ${pipeline}`);
+      const finishedPath = path.join(input.outputDir, `${item.id}-${pipeline}.jpg`);
+      const reused = await reusableAdvertisement(finishedPath, {
+        referenceSha256: createHash("sha256").update(reference).digest("hex"),
+        pipeline,
+        caseId: item.id,
+        headline: item.headline,
+        cta: item.cta,
+        format: item.format,
+        tier: item.tier ?? "standard",
+      });
+      if (reused) {
+        console.error(`benchmark: ${item.id} ${pipeline} reused`);
+        const inspected = await inspectBenchmarkImage(reused);
+        return { id: item.id, pipeline, modelId: "reused", width: inspected.width, height: inspected.height, milliseconds: Date.now() - started, measuredUsd: null, inputTokens: null, outputTokens: null, error: null, providerCalled: false };
+      }
       try {
         let bytes: Buffer;
         let modelId: string;
@@ -174,8 +193,9 @@ export async function runAuthorizedBenchmark(input: {
             logo: item.logoPath ? input.files[item.logoPath] ?? null : null,
             accent: item.brandColors?.accent || "#111111",
             authorizedUsd: input.plan.maxUsd,
-            retries: input.retries,
-            directorMode: "model",
+          retries: input.retries,
+          canvasFormat: item.format,
+          directorMode: "model",
             model: director,
             visualReviewer: reviewer,
             scene: async (call) => {
@@ -194,13 +214,26 @@ export async function runAuthorizedBenchmark(input: {
               return Buffer.from(await (await fetchImpl(url)).arrayBuffer());
             },
           });
-          if (!run.buffer) throw new Error(run.note);
+          if (!run.buffer) {
+            if (run.diagnostic) await writeDiagnostic(input.outputDir, `${item.id}-${pipeline}-director.json`, run.diagnostic);
+            throw new Error(run.note);
+          }
           bytes = run.buffer;
           modelId = run.providerId ?? "unassigned";
         }
         const inspected = await inspectBenchmarkImage(bytes);
-        const filePath = path.join(input.outputDir, `${item.id}-${pipeline}.${inspected.mime === "image/png" ? "png" : "jpg"}`);
+        const filePath = finishedPath;
         await writeFile(filePath, bytes);
+        await writeFile(`${filePath}.manifest.json`, JSON.stringify({
+          sha256: inspected.sha256,
+          referenceSha256: createHash("sha256").update(reference).digest("hex"),
+          pipeline,
+          caseId: item.id,
+          headline: item.headline,
+          cta: item.cta,
+          format: item.format,
+          tier: item.tier ?? "standard",
+        }));
         const calls = usage.slice(before);
         return {
           id: item.id,
@@ -231,4 +264,37 @@ export async function runAuthorizedBenchmark(input: {
     },
   });
   return { ledger: input.ledger.summary(), comparison, agentReply };
+}
+
+async function reusableAdvertisement(filePath: string, expected: {
+  referenceSha256: string;
+  pipeline: "legacy" | "engine";
+  caseId: string;
+  headline: string;
+  cta: string;
+  format: string;
+  tier: string;
+}): Promise<Buffer | null> {
+  try {
+    const [bytes, manifestText] = await Promise.all([readFile(filePath), readFile(`${filePath}.manifest.json`, "utf8")]);
+    const manifest = JSON.parse(manifestText) as typeof expected & { sha256?: string };
+    const sha256 = createHash("sha256").update(bytes).digest("hex");
+    const same = manifest.sha256 === sha256
+      && manifest.referenceSha256 === expected.referenceSha256
+      && manifest.pipeline === expected.pipeline
+      && manifest.caseId === expected.caseId
+      && manifest.headline === expected.headline
+      && manifest.cta === expected.cta
+      && manifest.format === expected.format
+      && manifest.tier === expected.tier;
+    return same ? bytes : null;
+  } catch {
+    return null;
+  }
+}
+
+async function writeDiagnostic(outputDir: string, name: string, value: unknown) {
+  const dir = path.join(outputDir, "diagnostics");
+  await mkdir(dir, { recursive: true });
+  await writeFile(path.join(dir, name), JSON.stringify(sanitizeForDiagnostic(value), null, 2));
 }

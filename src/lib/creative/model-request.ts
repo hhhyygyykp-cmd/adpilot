@@ -48,12 +48,15 @@ export function chatCompletionBody(input: {
   temperature: number;
   messages: unknown;
   maxCompletionTokens: number;
+  schema?: Record<string, unknown>;
 }): Record<string, unknown> {
   return {
     model: input.model,
     temperature: input.temperature,
     max_completion_tokens: input.maxCompletionTokens,
-    response_format: { type: "json_object" },
+    response_format: input.schema
+      ? { type: "json_schema", json_schema: { name: "CreativeProductionSpec", strict: true, schema: input.schema } }
+      : { type: "json_object" },
     messages: input.messages,
   };
 }
