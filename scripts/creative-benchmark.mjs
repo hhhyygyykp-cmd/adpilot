@@ -81,7 +81,13 @@ const openAiQuote = {
   ],
 };
 openAiQuote.totalUsd = Number(openAiQuote.lines.reduce((sum, line) => sum + line.usd, 0).toFixed(4));
-console.log(JSON.stringify({ openAiQuote, imageEstimateUsd: plan.estimatedUsd, combinedCeilingUsd: Number((plan.estimatedUsd + openAiQuote.totalUsd).toFixed(4)), budgetCapUsd: 2 }, null, 2));
+console.log(JSON.stringify({
+  openAiQuote,
+  imageEstimateUsd: plan.estimatedUsd,
+  sharedLedgerCeilingUsd: Number((plan.estimatedUsd + agentTurnCeilingUsd()).toFixed(4)),
+  budgetCapUsd: Number(process.env.ADPILOT_BENCHMARK_MAX_USD || "2"),
+  note: "One ledger reserves the image, director, and review lines in the plan, plus the Arabic marketing turn. Director and review token caps are not added a second time.",
+}, null, 2));
 
 if (!plan.liveAllowed) {
   console.error("Blocked before any provider call. Paid generation waits for an explicit budget authorization.");
