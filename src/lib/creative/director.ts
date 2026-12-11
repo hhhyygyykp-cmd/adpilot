@@ -53,15 +53,24 @@ export function directCreative(input: {
   evidence: string;
   businessName: string;
   productName: string;
+  directorMode?: "model" | "brief";
   model?: (instructions: string, payload: unknown) => Promise<unknown>;
 }): Promise<{ ok: true; spec: CreativeProductionSpec; source: "model" | "brief" } | { ok: false; error: string }> {
-  if (input.model) {
-    return input.model(CREATIVE_DIRECTOR_INSTRUCTIONS, input).then((raw) => {
-      const parsed = validateProductionSpec(raw, input.evidence);
-      return parsed.ok ? { ok: true as const, spec: parsed.spec, source: "model" as const } : parsed;
+  if (input.directorMode === "brief") return Promise.resolve(compileFromBrief(input));
+  if (!input.model) {
+    return Promise.resolve({
+      ok: false,
+      error: "The creative director model is not configured. The brief compiler was not used. Set OPENAI_API_KEY, or set ADPILOT_CREATIVE_DIRECTOR=brief to label the deterministic compiler.",
     });
   }
-  return Promise.resolve(compileFromBrief(input));
+  return input.model(CREATIVE_DIRECTOR_INSTRUCTIONS, input).then((raw) => {
+    const parsed = validateProductionSpec(raw, input.evidence);
+    if (!parsed.ok) return { ok: false as const, error: `Creative director response was rejected: ${parsed.error}` };
+    return { ok: true as const, spec: parsed.spec, source: "model" as const };
+  }).catch((error: unknown) => ({
+    ok: false as const,
+    error: error instanceof Error ? error.message : "Creative director request failed.",
+  }));
 }
 
 function compileFromBrief(input: {
