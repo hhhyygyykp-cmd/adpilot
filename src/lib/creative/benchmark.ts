@@ -146,9 +146,10 @@ export async function inspectBenchmarkImage(buffer: Buffer): Promise<{ width: nu
 export async function runControlledComparison(input: {
   plan: BenchmarkPlan;
   files: Record<string, Buffer | undefined>;
+  ledger?: SpendingLedger;
   produce: (item: BenchmarkCase, pipeline: "legacy" | "engine", reference: Buffer) => Promise<ComparedImage>;
 }): Promise<{ images: ComparedImage[]; measuredUsd: number; chargedUsd: number; stopped: string | null; ledger: ReturnType<SpendingLedger["summary"]> }> {
-  const ledger = new SpendingLedger(input.plan.maxUsd);
+  const ledger = input.ledger ?? new SpendingLedger(input.plan.maxUsd);
   if (!input.plan.liveAllowed) {
     return { images: [], measuredUsd: 0, chargedUsd: 0, stopped: input.plan.blockReason ?? input.plan.errors[0] ?? "Benchmark is not allowed to call a provider.", ledger: ledger.summary() };
   }

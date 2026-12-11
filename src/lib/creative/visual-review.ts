@@ -1,5 +1,6 @@
 import sharp from "sharp";
 import { DEFAULT_MARKETING_MODEL } from "../agent/runtime";
+import { chatCompletionBody, DIRECTOR_MAX_OUTPUT_TOKENS } from "./model-request";
 import type { CreativeProductionSpec } from "./spec";
 
 export type VisualScores = {
@@ -77,10 +78,10 @@ export function createOpenAiVisualReviewer(options: {
         authorization: `Bearer ${options.apiKey}`,
         "content-type": "application/json",
       },
-      body: JSON.stringify({
+      body: JSON.stringify(chatCompletionBody({
         model,
         temperature: 0,
-        response_format: { type: "json_object" },
+        maxCompletionTokens: DIRECTOR_MAX_OUTPUT_TOKENS,
         messages: [
           {
             role: "system",
@@ -94,7 +95,7 @@ export function createOpenAiVisualReviewer(options: {
             ],
           },
         ],
-      }),
+      })),
     });
     if (!response.ok) {
       return { ran: false, score: null, scores: EMPTY_SCORES, flaws: ["Visual reviewer request failed."], accepted: false, reasons: ["Visual reviewer request failed."], usage: { inputTokens: null, outputTokens: null } };

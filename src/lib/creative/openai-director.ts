@@ -1,4 +1,5 @@
 import { DEFAULT_MARKETING_MODEL } from "../agent/runtime";
+import { chatCompletionBody, DIRECTOR_MAX_OUTPUT_TOKENS } from "./model-request";
 
 export const DIRECTOR_ENDPOINT = "https://api.openai.com/v1/chat/completions";
 
@@ -41,15 +42,15 @@ export function createOpenAiDirector(options: {
         authorization: `Bearer ${options.apiKey}`,
         "content-type": "application/json",
       },
-      body: JSON.stringify({
+      body: JSON.stringify(chatCompletionBody({
         model,
         temperature: 0,
-        response_format: { type: "json_object" },
+        maxCompletionTokens: DIRECTOR_MAX_OUTPUT_TOKENS,
         messages: [
           { role: "system", content: instructions },
           { role: "user", content },
         ],
-      }),
+      })),
     });
     if (!response.ok) throw new Error("Creative director request failed.");
     const body = await response.json() as ChatResponse;
