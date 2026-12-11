@@ -81,7 +81,7 @@ async function renderOverlay(input: VideoLayout, phase: "opening" | "closing", o
       <stop offset="1" stop-color="#070b12" stop-opacity=".94"/>
     </linearGradient></defs>
     ${isVideo ? `<rect width="${WIDTH}" height="${HEIGHT}" fill="url(#scrim)"/>` : ""}
-    <rect x="${leading(72)}" y="${closing ? 1265 : 1208}" width="72" height="6" rx="3" fill="${accent}"/>
+    <rect x="${leading(72)}" y="${closing ? 980 : 1208}" width="72" height="6" rx="3" fill="${accent}"/>
   </svg>`);
   const layers: OverlayOptions[] = [{ input: scrim, top: 0, left: 0 }];
   if (closing && input.logo) {
@@ -94,9 +94,12 @@ async function renderOverlay(input: VideoLayout, phase: "opening" | "closing", o
     renderText(closing ? input.offer ?? "" : input.supportingCopy, COPY_WIDTH, 100, 36, "#eef2f6", false),
   ]);
   if (name) layers.push({ input: name.buffer, top: (isVideo ? 220 : 130) - Math.floor(name.height / 2), left: leading(name.width, input.logo ? 112 : 0) });
-  const top = (closing ? 1265 : 1208) + 42;
-  if (headline) layers.push({ input: headline.buffer, top, left: leading(headline.width) });
-  if (secondary) layers.push({ input: secondary.buffer, top: top + (headline?.height ?? 0) + 20, left: leading(secondary.width) });
+  const textTop = closing ? 1008 : 1250;
+  if (headline) layers.push({ input: headline.buffer, top: textTop, left: leading(headline.width) });
+  if (secondary) {
+    const secondaryTop = closing ? 1340 : textTop + (headline?.height ?? 0) + 20;
+    layers.push({ input: secondary.buffer, top: secondaryTop, left: leading(secondary.width) });
+  }
   await sharp({ create: { width: WIDTH, height: HEIGHT, channels: 4, background: "transparent" } })
     .composite(layers).png().toFile(output);
 }

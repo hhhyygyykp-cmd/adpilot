@@ -2,12 +2,36 @@ import sharp from "sharp";
 import { DEFAULT_MARKETING_MODEL } from "../agent/runtime";
 import type { CreativeProductionSpec } from "./spec";
 
+export type VisualScores = {
+  artDirection: number | null;
+  composition: number | null;
+  lighting: number | null;
+  typography: number | null;
+  brand: number | null;
+  productPresentation: number | null;
+  effectiveness: number | null;
+  overall: number | null;
+};
+
 export type AestheticReview = {
   ran: boolean;
   score: number | null;
+  scores: VisualScores | null;
+  flaws: string[];
   accepted: boolean;
   reasons: string[];
   usage: { inputTokens: number | null; outputTokens: number | null };
+};
+
+const EMPTY_SCORES: VisualScores = {
+  artDirection: null,
+  composition: null,
+  lighting: null,
+  typography: null,
+  brand: null,
+  productPresentation: null,
+  effectiveness: null,
+  overall: null,
 };
 
 export async function inspectRenderedAd(buffer: Buffer, spec: CreativeProductionSpec): Promise<string[]> {
@@ -38,12 +62,13 @@ export function createOpenAiVisualReviewer(options: {
   apiKey: string;
   model?: string;
   fetchImpl?: typeof fetch;
-}): (buffer: Buffer, spec: CreativeProductionSpec) => Promise<AestheticReview> {
+}, tier?: "draft" | "standard" | "premium"): (buffer: Buffer, spec: CreativeProductionSpec, reviewTier?: "draft" | "standard" | "premium") => Promise<AestheticReview> {
   const model = options.model?.trim() || DEFAULT_MARKETING_MODEL;
   const fetchImpl = options.fetchImpl ?? fetch;
-  return async (buffer, spec) => {
+  return async (buffer, spec, reviewTier) => {
+    const required = (reviewTier ?? tier ?? "standard") === "premium" ? 7 : 6;
     if (!options.apiKey.trim()) {
-      return { ran: false, score: null, accepted: false, reasons: ["Visual reviewer model is not configured."], usage: { inputTokens: null, outputTokens: null } };
+      return { ran: false, score: null, scores: EMPTY_SCORES, flaws: ["Visual reviewer model is not configured."], accepted: false, reasons: ["Visual reviewer model is not configured."], usage: { inputTokens: null, outputTokens: null } };
     }
     const response = await fetchImpl("https://api.openai.com/v1/chat/completions", {
       method: "POST",
@@ -59,7 +84,7 @@ export function createOpenAiVisualReviewer(options: {
         messages: [
           {
             role: "system",
-            content: "You review one advertisement image. Score is not allowed to excuse a wrong product, a redrawn logo, a wrong price, or an unsupported claim. Return JSON with score from 0 to 10, reasons as an array of short strings, and notes for advertisingQuality, hierarchy, composition, lighting, productIntegration, brand, readability, logo, relevance, and professional.",
+            content: "You review one advertisement image. Scores are not allowed to excuse a wrong product, a redrawn logo, a wrong price, or an unsupported claim. Return JSON with numeric scores from 0 to 10 for artDirection, composition, lighting, typography, brand, productPresentation, effectiveness, and overall. flaws must be an array of specific problems, not a single number.",
           },
           {
             role: "user",
@@ -72,7 +97,7 @@ export function createOpenAiVisualReviewer(options: {
       }),
     });
     if (!response.ok) {
-      return { ran: false, score: null, accepted: false, reasons: ["Visual reviewer request failed."], usage: { inputTokens: null, outputTokens: null } };
+      return { ran: false, score: null, scores: EMPTY_SCORES, flaws: ["Visual reviewer request failed."], accepted: false, reasons: ["Visual reviewer request failed."], usage: { inputTokens: null, outputTokens: null } };
     }
     const body = await response.json() as {
       choices?: Array<{ message?: { content?: string } }>;
@@ -82,16 +107,28 @@ export function createOpenAiVisualReviewer(options: {
       inputTokens: body.usage?.prompt_tokens ?? null,
       outputTokens: body.usage?.completion_tokens ?? null,
     };
-    let parsed: { score?: unknown; reasons?: unknown };
+    let parsed: Record<string, unknown>;
     try {
       parsed = JSON.parse(body.choices?.[0]?.message?.content || "");
     } catch {
-      return { ran: false, score: null, accepted: false, reasons: ["Visual reviewer returned invalid JSON."], usage };
+      return { ran: false, score: null, scores: EMPTY_SCORES, flaws: ["Visual reviewer returned invalid JSON."], accepted: false, reasons: ["Visual reviewer returned invalid JSON."], usage };
     }
-    const score = typeof parsed.score === "number" ? parsed.score : null;
-    const reasons = Array.isArray(parsed.reasons) ? parsed.reasons.filter((item): item is string => typeof item === "string") : [];
-    const blocks = reasons.some((reason) => /product|logo|price|claim|discount/i.test(reason));
-    const accepted = score !== null && score >= 6 && !blocks;
-    return { ran: true, score, accepted, reasons, usage };
+    const scoreOf = (key: keyof VisualScores) => typeof parsed[key] === "number" ? parsed[key] as number : null;
+    const scores: VisualScores = {
+      artDirection: scoreOf("artDirection"),
+      composition: scoreOf("composition"),
+      lighting: scoreOf("lighting"),
+      typography: scoreOf("typography"),
+      brand: scoreOf("brand"),
+      productPresentation: scoreOf("productPresentation"),
+      effectiveness: scoreOf("effectiveness"),
+      overall: scoreOf("overall") ?? (typeof parsed.score === "number" ? parsed.score : null),
+    };
+    const flawSource = Array.isArray(parsed.flaws) ? parsed.flaws : Array.isArray(parsed.reasons) ? parsed.reasons : [];
+    const flaws = flawSource.filter((item): item is string => typeof item === "string");
+    const blocks = flaws.some((reason) => /product|logo|price|claim|discount/i.test(reason));
+    const complete = Object.values(scores).every((value) => typeof value === "number");
+    const accepted = complete && (scores.overall ?? 0) >= required && !blocks;
+    return { ran: true, score: scores.overall, scores, flaws, accepted, reasons: flaws, usage };
   };
 }

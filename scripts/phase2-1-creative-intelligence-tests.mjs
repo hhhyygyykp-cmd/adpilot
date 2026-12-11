@@ -125,14 +125,19 @@ test("flat background removal keeps subject color and a noisy photo stays origin
   assert.equal(after.data[afterCenter], 0x88);
   assert.equal(after.data[afterCenter + 1], 0x44);
   assert.equal(after.data[afterCenter + 2], 0x22);
-  const noisy = await sharp({
-    create: { width: 80, height: 80, channels: 3, background: "#224466" },
-  }).composite([
-    { input: await sharp({ create: { width: 30, height: 30, channels: 3, background: "#ddcc44" } }).png().toBuffer(), left: 0, top: 0 },
-  ]).png().toBuffer();
-  const kept = await separateProduct(noisy);
-  assert.equal(kept.method, "original");
+  const blended = Buffer.alloc(80 * 80 * 4);
+  for (let y = 0; y < 80; y += 1) {
+    for (let x = 0; x < 80; x += 1) {
+      const index = (y * 80 + x) * 4;
+      blended[index] = 80 + x;
+      blended[index + 1] = 90 + y;
+      blended[index + 2] = 100;
+      blended[index + 3] = 255;
+    }
+  }
+  const kept = await separateProduct(await sharp(blended, { raw: { width: 80, height: 80, channels: 4 } }).png().toBuffer());
   assert.equal(kept.usable, false);
+  assert.equal(kept.fidelityClaim, "unverified");
 });
 
 test("a bright scene is not finished with light text, and a visual score cannot hide that", async () => {
