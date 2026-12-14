@@ -87,10 +87,10 @@ function model(handler) {
 const runtime = { available: true, model: "gpt-4o-mini", transport: "openai-responses" };
 
 test("model selection stays on the configured model and does not invent gpt-5.4-mini", () => {
-  assert.equal(selectMarketingModel({}), "gpt-4o-mini");
+  assert.equal(selectMarketingModel({}), "gpt-6-luna");
   assert.equal(selectMarketingModel({ OPENAI_MODEL: "gpt-4o-mini" }), "gpt-4o-mini");
   assert.equal(selectMarketingModel({ OPENAI_AGENT_MODEL: "gpt-4o-mini", OPENAI_MODEL: "other" }), "gpt-4o-mini");
-  assert.equal(selectMarketingModel({ OPENAI_MODEL: "  " }), "gpt-4o-mini");
+  assert.equal(selectMarketingModel({ OPENAI_MODEL: "  " }), "gpt-6-luna");
   assert.equal(conversationDailyLimit({}), 40);
   assert.equal(conversationDailyLimit({ OPENAI_CONVERSATION_DAILY_LIMIT: "1000" }), 200);
   const blocked = marketingRuntime({});
@@ -370,4 +370,203 @@ test("a blocked runtime does not invent strategies", async () => {
   assert.equal(result.mode, "degraded");
   assert.equal(result.strategies, null);
   assert.match(result.reply, /not approved/);
+});
+
+const { campaignId: fixtureCampaign, productId, photoId, prompt: arabicPrompt, snapshot: serumSnapshot, history: serumHistory } =
+  await import("./fixtures/marketing-velora.mjs");
+const { readFileSync } = await import("node:fs");
+const failedLive = JSON.parse(readFileSync(new URL("./fixtures/marketing-arabic-failed-result.json", import.meta.url), "utf8"));
+
+const arabicBrief = {
+  products: ["سيروم راديانس"], objective: "", audience: "", concept: "تفاصيل العبوة في ضوء الصباح",
+  artDirection: "تصوير العبوة الأصلية على حجر فاتح مع مساحة للنص",
+  composition: "العبوة في الثلث الأيسر مع مساحة هادئة للعنوان يميناً", lighting: "ضوء نافذة جانبي وناعم",
+  environment: "استوديو صغير بخلفية بيج", headline: "لحظة لراديانس", supportingCopy: "",
+  callToAction: "اكتشف سيروم راديانس", caption: "تعرّف على سيروم راديانس من فيلورا في عبوة زجاجية بسعة ٣٠ مل.",
+  format: "image", aspectRatio: "4:5", channel: "Instagram",
+};
+
+function response(overrides = {}) {
+  return {
+    reply: "الفكرة تبرز تفاصيل عبوة السيروم الأصلية بإضاءة هادئة، مع دعوة للتعرّف على المنتج.",
+    intent: "single_ad", question: null, action: "none", recurrence: null, brief: arabicBrief,
+    strategies: [{ title: "تفاصيل العبوة", visualDirection: "إضاءة ناعمة حول العبوة", format: "image", callToAction: "اكتشف راديانس" }],
+    ...overrides,
+  };
+}
+
+async function structuredTurn(envelope, options = {}) {
+  let calls = 0;
+  const run = await runMarketingTurn({
+    runtime,
+    model: { structured: true, async complete(request) {
+      calls += 1;
+      assert.deepEqual(request.tools, []);
+      assert.equal(request.responseSchema.properties.reply.type, "string");
+      assert.ok(request.responseSchema.properties.brief.anyOf[0].required.includes("cta"));
+      if (options.inspect) options.inspect(request);
+      return { outputText: JSON.stringify(envelope) };
+    } },
+    surface: "campaign", campaignId: fixtureCampaign, language: "ar", customerText: arabicPrompt,
+    history: serumHistory, snapshot: serumSnapshot, writes: memoryWrites().writes, ...options.input,
+  });
+  assert.equal(calls, 1);
+  return run;
+}
+
+test("the actual failed Arabic tool output is replayed locally without a JSON reply or a ready brief", async () => {
+  let calls = 0;
+  const store = memoryWrites();
+  const replay = await runMarketingTurn({
+    runtime, surface: "campaign", campaignId: fixtureCampaign, language: "ar", customerText: arabicPrompt,
+    history: serumHistory, snapshot: serumSnapshot, writes: store.writes,
+    model: model(async () => {
+      if (++calls === 1) return {
+        toolCalls: [{ callId: "live-replay", name: "generate_creative_brief",
+          arguments: JSON.stringify({ brief: { ...failedLive.brief, callToAction: JSON.parse(failedLive.reply).reply.callToAction } }) }],
+      };
+      return { outputText: failedLive.reply };
+    }),
+  });
+  assert.equal(calls, 2);
+  assert.equal(replay.mode, "degraded");
+  assert.equal(replay.brief, null);
+  assert.equal(replay.concepts.concepts.length, 0);
+  assert.match(replay.reply, /^ما اكتمل/);
+  assert.doesNotMatch(replay.reply, /composition|headline|تحسين|\{/);
+  assert.equal(store.drafts.length, 0);
+});
+
+test("one Arabic ad resolves objective, audience, canonical CTA and the owned catalog photograph", async () => {
+  const run = await structuredTurn(response({ strategies: [...response().strategies, ...response().strategies] }), {
+    inspect(request) {
+      const input = JSON.stringify(request.input);
+      assert.match(input, /سيروم راديانس/);
+      assert.match(input, /"photo\\":true/);
+      assert.doesNotMatch(input, /fixture-velora-radiance-photo|fixture-customer|خصم 20%/);
+    },
+  });
+  assert.equal(run.mode, "model");
+  assert.equal(run.question, null);
+  assert.equal(run.strategies.length, 1);
+  assert.equal(run.brief.verification, "catalog_context");
+  assert.equal(run.brief.cta, arabicBrief.callToAction);
+  assert.equal(run.brief.objective, serumSnapshot.draftFacts.objective);
+  assert.equal(run.brief.audience, serumSnapshot.draftFacts.audience);
+  assert.deepEqual(run.brief.productIds, [productId]);
+  assert.deepEqual(run.brief.productAssetIds, [photoId]);
+  assert.equal(run.brief.language, "ar");
+  assert.equal(run.brief.format, "image");
+  assert.equal(run.brief.aspectRatio, "4:5");
+  assert.equal(run.brief.channel, "instagram");
+  assert.equal(run.brief.verifiedOffer, null);
+});
+
+test("recoverable JSON in a typed reply is replaced by safe customer-facing copy locally", async () => {
+  const run = await structuredTurn(response({ reply: JSON.stringify({ composition: "raw internal fields" }) }));
+  assert.equal(run.mode, "model");
+  assert.match(run.reply, /تفاصيل العبوة/);
+  assert.doesNotMatch(run.reply, /\{|composition|raw internal fields/);
+});
+
+test("a missing creative concept or unverified Arabic efficacy claims block the brief", async () => {
+  for (const brief of [
+    { ...arabicBrief, concept: "" },
+    { ...arabicBrief, caption: failedLive.brief.caption },
+    { ...arabicBrief, headline: "تألق ببشرتك مع سيروم راديانس" },
+  ]) {
+    const run = await structuredTurn(response({ brief }));
+    assert.equal(run.mode, "degraded");
+    assert.equal(run.brief, null);
+    assert.equal(run.strategies, null);
+  }
+});
+
+test("a no-discount instruction overrides a saved deal and rejects promotional copy", async () => {
+  const savedOffer = { ...serumSnapshot, approvedOffer: "20% off" };
+  const accepted = await structuredTurn(response(), { input: { snapshot: savedOffer } });
+  assert.equal(accepted.brief.verifiedOffer, null);
+  const denied = await structuredTurn(response({ brief: { ...arabicBrief, caption: "اكتشف السيروم مع خصم ٢٠٪." } }), { input: { snapshot: savedOffer } });
+  assert.equal(denied.reason, "unsupported_claim");
+});
+
+test("a foreign or mismatched photograph prompts clarification and never becomes a creative input", async () => {
+  const absent = await structuredTurn(response(), { input: { snapshot: {
+    ...serumSnapshot, assets: serumSnapshot.assets.filter((asset) => asset.id !== photoId),
+  } } });
+  assert.equal(absent.question.about, "assets");
+  assert.equal(absent.brief, null);
+  const conflict = await structuredTurn(response(), { input: { snapshot: { ...serumSnapshot, selectedPhotoAssetId: "fixture-other-photo" } } });
+  assert.equal(conflict.reason, "photo_conflict");
+  assert.equal(conflict.brief, null);
+});
+
+const englishProducts = [
+  { id: "moss", name: "Moss Notebook", description: "Paper notebook", verifiedFacts: ["80 pages"], photoAssetId: "moss-photo", createdAt: "2026-11-01" },
+  { id: "reed", name: "Reed Pen", description: "Pen", verifiedFacts: ["black ink"], photoAssetId: "reed-photo", createdAt: "2026-11-02" },
+];
+const englishContext = snapshot({
+  products: englishProducts, assets: englishProducts.map((p) => ({ id: p.photoAssetId, kind: "product_photo" })),
+  draftFacts: { productName: null, offer: null, objective: "Awareness", audience: "Stationery shoppers", format: null },
+});
+const englishPlan = response({
+  intent: "campaign",
+  reply: "Show both items on a writing desk and invite shoppers to explore the collection.",
+  strategies: [{ title: "Desk details", headline: "On your desk", cta: "Explore the collection", visualDirection: "A close-up of the writing desk", format: "image" }],
+  brief: {
+    products: ["Moss Notebook", "Reed Pen"], concept: "Desk details", artDirection: "A close-up of the writing desk",
+    composition: "Objects lie on the diagonal", lighting: "Soft daylight", headline: "On your desk",
+    cta: "Explore the collection", caption: "Meet the Moss Notebook and the Reed Pen.", format: "image", aspectRatio: "4:5", channel: "instagram",
+  },
+});
+
+test("the English campaign resolves multiple named products and retains their individual owned references", async () => {
+  const result = await structuredTurn(englishPlan, { input: {
+    snapshot: englishContext, history: [], customerText: "Prepare an Instagram image campaign for Moss Notebook and Reed Pen.", language: "en",
+  } });
+  assert.equal(result.reply, englishPlan.reply);
+  assert.deepEqual(result.brief.productIds, ["reed", "moss"]);
+  assert.deepEqual(result.brief.productAssetIds, ["reed-photo", "moss-photo"]);
+});
+
+test("an ambiguous product question is asked once and an already-known audience question is dropped", async () => {
+  const ambiguous = await structuredTurn(englishPlan, { input: {
+    snapshot: englishContext, customerText: "Make one image ad for my product.", history: [], language: "en",
+  } });
+  assert.equal(ambiguous.question.about, "product");
+  assert.equal(ambiguous.reply, ambiguous.question.text);
+  const known = await structuredTurn(response({ question: { about: "audience", text: "من الجمهور؟" } }));
+  assert.equal(known.question, null);
+  assert.equal(known.brief.verification, "catalog_context");
+});
+
+test("a daily recurring request creates dated draft entries without purchasing media", async () => {
+  const result = await structuredTurn({ ...englishPlan, intent: "subscription_series", recurrence: { days: 2, frequency: "daily", startDate: "2026-12-11" } }, { input: {
+    snapshot: englishContext, history: [], customerText: "Plan daily Instagram images for Moss Notebook and Reed Pen for 7 days starting 2026-12-12.", language: "en",
+  } });
+  assert.equal(result.calendar.entries.length, 7);
+  assert.equal(result.calendar.entries[0].date, "2026-12-12");
+  assert.deepEqual(result.calendar.entries[0].requiredAssets, ["reed-photo"]);
+  assert.deepEqual(result.calendar.entries[1].requiredAssets, ["moss-photo"]);
+  assert.equal(result.calendar.generatesMedia, false);
+  assert.equal(result.calendar.consumedGeneration.image, 0);
+});
+
+test("mixed-language requests keep the requested channel and answer in the customer’s language", async () => {
+  const run = await structuredTurn(response({
+    brief: { ...arabicBrief, channel: "facebook", aspectRatio: "1:1" },
+  }), { input: { customerText: "بدي إعلان صورة واحد لسيروم راديانس على Instagram 4:5، بدون خصومات." } });
+  assert.match(run.reply, /\p{Script=Arabic}/u);
+  assert.equal(run.brief.channel, "instagram");
+  assert.equal(run.brief.aspectRatio, "4:5");
+  assert.equal(run.brief.verifiedOffer, null);
+});
+
+test("a model cannot switch the advertised catalog product in the brief or copy", async () => {
+  const wrong = "غسول فيلورا اللطيف";
+  for (const brief of [{ ...arabicBrief, products: [wrong] }, { ...arabicBrief, headline: "اكتشف " + wrong }]) {
+    const run = await structuredTurn(response({ brief }));
+    assert.equal(run.reason, "product_mismatch");
+    assert.equal(run.brief, null);
+  }
 });

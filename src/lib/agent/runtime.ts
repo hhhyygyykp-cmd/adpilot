@@ -1,7 +1,7 @@
 import { logProviderEvent } from "./diagnostics";
 
-/** Chat Completions in this repo already uses gpt-4o-mini. Do not default to an unverified model id. */
-export const DEFAULT_MARKETING_MODEL = "gpt-4o-mini";
+export const DEFAULT_MARKETING_MODEL = "gpt-6-luna";
+export const DEFAULT_CREATIVE_TEXT_MODEL = "gpt-4o-mini";
 
 export type GateReason = "missing_api_key" | "rate_limited" | "provider_error" | "conversation_budget";
 
@@ -17,14 +17,14 @@ export type PaidMediaAccess = {
   note: string;
 };
 
-export function selectMarketingModel(env: Record<string, string | undefined>): string {
-  const chosen = env.OPENAI_AGENT_MODEL?.trim() || env.OPENAI_MODEL?.trim();
-  return chosen || DEFAULT_MARKETING_MODEL;
+export function selectMarketingModel(env: Record<string, string | undefined>, complex = false): string {
+  return (complex ? env.OPENAI_AGENT_PLANNING_MODEL?.trim() : undefined)
+    || env.OPENAI_AGENT_MODEL?.trim() || env.OPENAI_MODEL?.trim() || DEFAULT_MARKETING_MODEL;
 }
 
 /** Conversation is not the same switch as buying a still or a video. */
-export function marketingRuntime(env: Record<string, string | undefined>): MarketingRuntime {
-  const model = selectMarketingModel(env);
+export function marketingRuntime(env: Record<string, string | undefined>, complex = false): MarketingRuntime {
+  const model = selectMarketingModel(env, complex);
   if (!env.OPENAI_API_KEY?.trim()) {
     logProviderEvent({ operation: "gate", model, ok: false, reason: "missing_api_key" });
     return { available: false, model, reason: "missing_api_key" };

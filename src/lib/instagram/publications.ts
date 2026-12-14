@@ -1,3 +1,4 @@
+import { REFERENCE_PREVIEW_PROVIDER, TEXT_PREVIEW_PROVIDER } from "../creative/reference-image";
 import "server-only";
 
 import { audit } from "../audit";
@@ -142,6 +143,12 @@ export async function approveCreative(input: {
   caption?: string;
   requestedAt?: unknown;
 }): Promise<CampaignPublication | { error: string; status: number }> {
+  if (input.creative.provider === REFERENCE_PREVIEW_PROVIDER) {
+    return { error: "This reference preview requires a separate product fidelity review before publishing.", status: 409 };
+  }
+  if (input.creative.provider === TEXT_PREVIEW_PROVIDER && !input.creative.previewApproved) {
+    return { error: "Approve the ad preview before requesting publishing.", status: 409 };
+  }
   const caption = (input.caption?.trim() || draftInstagramCaption(input.campaign, input.business)).slice(0, 2200);
   const requestedAt = parseRequestedAt(input.requestedAt);
   const existing = await sql<PublicationRow>(

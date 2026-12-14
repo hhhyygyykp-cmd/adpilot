@@ -125,6 +125,39 @@ export async function getAgencyInstagramPublic(request: Request): Promise<Agency
   return mapPublic(request, await loadAccount());
 }
 
+export async function auditOfficialAccount(): Promise<
+  | {
+      igUserId: string;
+      storedUsername: string;
+      liveUsername: string | null;
+      identityMatches: boolean;
+      tokenValid: boolean;
+      scopes: string[];
+      tokenExpiresAt: number | null;
+      adAccounts: Array<{ id: string; name: string; accountStatus: number | null; currency: string | null; timezone: string | null }>;
+    }
+  | { error: string; status: number }
+> {
+  const live = await readLiveConnection();
+  if ("error" in live) return live;
+  const { debugAccessToken, listAuthorizedAdAccounts, readOfficialIdentity } = await import("./meta");
+  const [tokenState, adAccounts, identity] = await Promise.all([
+    debugAccessToken(live.token),
+    listAuthorizedAdAccounts(live.token),
+    readOfficialIdentity(live.token, live.igUserId).catch(() => null),
+  ]);
+  return {
+    igUserId: live.igUserId,
+    storedUsername: live.username,
+    liveUsername: identity?.username ?? null,
+    identityMatches: identity?.id === live.igUserId && identity.username.replace(/^@/, "").toLowerCase() === "adpilot.ae",
+    tokenValid: tokenState.isValid,
+    scopes: tokenState.scopes,
+    tokenExpiresAt: tokenState.expiresAt,
+    adAccounts,
+  };
+}
+
 export async function startInstagramOAuth(input: {
   request: Request;
   adminCustomerId: string;

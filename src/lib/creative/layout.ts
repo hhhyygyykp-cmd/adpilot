@@ -1,4 +1,4 @@
-import sharp from "sharp";
+import sharp, { type OverlayOptions } from "sharp";
 import { renderText } from "../media/compose-still";
 import { addContactShadow, separateProduct, type ProductSeparation } from "./cutout";
 import type { CreativeProductionSpec, LayoutRegion } from "./spec";
@@ -16,7 +16,7 @@ export async function renderProduction(input: {
   const separations: ProductSeparation[] = [];
   for (const photo of input.products) separations.push(await separateProduct(photo));
   const spec = await fitLayoutToScene(scene, input.spec);
-  const layers: sharp.OverlayOptions[] = [];
+  const layers: OverlayOptions[] = [];
   let productIndex = 0;
   let preserved = false;
   for (const region of spec.layout) {

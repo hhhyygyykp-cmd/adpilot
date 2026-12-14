@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import type { Campaign, CampaignCreative } from "@/lib/types";
+import { REFERENCE_PREVIEW_PROVIDER } from "@/lib/creative/reference-image";
 import { PublicationPanel } from "./publication-panel";
 import { useSession } from "./providers";
 
@@ -15,7 +16,7 @@ export function MediaCard({
   busy,
 }: {
   campaign: Campaign;
-  onGenerate?: (body: { authorizePaid?: boolean; video?: boolean; regenerateStill?: boolean }) => Promise<void>;
+  onGenerate?: (body: { authorizePaid?: boolean; video?: boolean; regenerateStill?: boolean; referencePreview?: import("@/lib/types").ReferencePreviewRequest }) => Promise<void>;
   onUploadArtwork?: (file: File) => Promise<void>;
   onApprove?: (body: {
     creativeId: string;
@@ -108,6 +109,31 @@ export function MediaCard({
           onWithdraw={onWithdraw}
         />
       ))}
+      {onGenerate && usesProductPhoto && quote.referenceEdit ? (
+        <div className="mt-4 flex flex-wrap gap-2">
+          <button type="button"
+            disabled={busy || !paidApproved || !quote.referenceEdit.available || quote.still.remaining === 0}
+            onClick={() => {
+              const edit = quote.referenceEdit;
+              const assetId = campaign.productPhotoAssetId;
+              if (edit && assetId && window.confirm(`${t("media.authorize")} $${edit.usd.toFixed(3)}?`)) {
+                void onGenerate({ authorizePaid: true, referencePreview: { action: "generate", model: edit.model, usd: edit.usd, assetId } });
+              }
+            }}
+            className="rounded-full border border-[var(--line)] px-5 py-2.5 text-sm disabled:opacity-40"
+          >
+            {t("media.referencePreview")} · {quote.referenceEdit.label} · $${quote.referenceEdit.usd.toFixed(3)}
+          </button>
+          {(campaign.paidImageCount ?? 0) > 0 ? (
+            <button type="button" disabled={busy}
+              onClick={() => void onGenerate({ referencePreview: { action: "render" } })}
+              className="rounded-full border border-[var(--line)] px-5 py-2.5 text-sm disabled:opacity-40"
+            >
+              {t("media.refreshReferenceLayout")}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
       {onGenerate && usesProductPhoto ? (
         <button type="button" disabled={busy}
           onClick={() => onGenerate({ authorizePaid: false, video: quote.wantsVideo })}
@@ -231,7 +257,7 @@ function CreativeBlock({
             </Link>
           ) : null}
         </>
-      ) : onApprove ? (
+      ) : onApprove && creative.provider !== REFERENCE_PREVIEW_PROVIDER ? (
         <form
           className="mt-4 space-y-3"
           onSubmit={async (event) => {

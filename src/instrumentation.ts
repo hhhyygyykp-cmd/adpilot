@@ -1,5 +1,5 @@
 export async function register() {
-  if (process.env.NEXT_RUNTIME === "edge") return;
-  const { assertProductionDatabase } = await import("./lib/db-recovery");
-  assertProductionDatabase();
+  if (process.env.NEXT_RUNTIME === "nodejs") {
+    await import("./instrumentation-node");
+  }
 }

@@ -102,6 +102,9 @@ export async function runCreativeProduction(input: {
   if (!choice.provider || !choice.request) {
     return { status: "not_started", note: choice.reason, buffer: null, spec, providerId: null, requests: [], spentUsd: 0, authorizedUsd: input.authorizedUsd, attempts: 0, imageRequested: false };
   }
+  if (choice.provider.id === "fal-ai/flux/schnell") {
+    return { status: "not_started", note: "FLUX Schnell is limited to draft previews.", buffer: null, spec, providerId: choice.provider.id, requests: [], spentUsd: 0, authorizedUsd: input.authorizedUsd, attempts: 0, imageRequested: false };
+  }
   const attemptsAllowed = 1 + Math.max(0, input.retries);
   let imageRequested = false;
   const requests: SceneCall[] = [];
@@ -137,7 +140,7 @@ export async function runCreativeProduction(input: {
     spent += once;
     let rendered;
     try {
-      rendered = await renderProduction({ spec, scene, products: input.products, logo: input.logo, accent: input.accent });
+      rendered = await renderProduction({ spec, scene, products: sendReferences ? [] : input.products, logo: input.logo, accent: input.accent });
     } catch (error) {
       lastNote = error instanceof Error ? error.message : "The layout could not be rendered.";
       continue;

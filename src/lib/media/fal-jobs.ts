@@ -54,11 +54,11 @@ export async function reserveFalJob(input: {
        select
          coalesce((
            select sum(cost_usd) from fal_generations
-           where customer_id = $1 and status in ('queued', 'in_progress', 'completed')
+           where customer_id = $1 and (status in ('queued', 'in_progress', 'completed') or (status = 'failed' and settings->>'chargeUncertain' = 'true'))
          ), 0)::numeric as customer_total,
          coalesce((
            select sum(cost_usd) from fal_generations
-           where status in ('queued', 'in_progress', 'completed')
+           where (status in ('queued', 'in_progress', 'completed') or (status = 'failed' and settings->>'chargeUncertain' = 'true'))
          ), 0)::numeric as global_total
      ), reservation as (
        insert into fal_generations (
@@ -143,7 +143,7 @@ export async function falBudget(customerId: string) {
   const rows = await sql<{ spent: string | number }>(
     `select coalesce(sum(cost_usd), 0) as spent
      from fal_generations
-     where customer_id = $1 and status in ('queued', 'in_progress', 'completed')`,
+     where customer_id = $1 and (status in ('queued', 'in_progress', 'completed') or (status = 'failed' and settings->>'chargeUncertain' = 'true'))`,
     [customerId],
   );
   const spent = Number(rows[0]?.spent ?? 0);

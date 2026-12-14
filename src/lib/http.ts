@@ -17,6 +17,12 @@ export function errorJson(message: string, status = 400, extra?: object) {
   return json({ error: message, ...extra }, status);
 }
 
+export function mediaDisposition(name: string, download = false): string {
+  const filename = encodeURIComponent(name.replace(/[\u0000-\u001f\u007f/\\]/g, "_").toWellFormed())
+    .replace(/['()*]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`);
+  return `${download ? "attachment" : "inline"}; filename*=UTF-8''${filename}`;
+}
+
 export function isSecureRequest(request: Request): boolean {
   const proto = request.headers.get("x-forwarded-proto");
   if (proto) return proto.split(",")[0]?.trim() === "https";

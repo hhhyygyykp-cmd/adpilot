@@ -1,5 +1,6 @@
 import type { Campaign, MediaQuote } from "../types";
 import { creativeEngineEnabled, creativeTier } from "../creative/flag";
+import { referenceImageQuote, textImageQuote } from "../creative/reference-image";
 import { quoteCreativeEnvelope } from "../creative/cost";
 import {
   FAL_IMAGE_MODEL,
@@ -7,7 +8,6 @@ import {
   KLING_USD_PER_SECOND,
   imageCost,
 } from "./fal-models";
-import { imagePanels } from "./image-layout";
 
 export { falKeyConfigured } from "./fal-key";
 
@@ -35,7 +35,9 @@ export function buildMediaQuote(input: {
   campaign: Pick<Campaign, "formatPreference" | "conceptSet" | "paidImageCount" | "paidVideoCount"> & Partial<Pick<Campaign, "originalPrompt">>;
   keyConfigured: boolean;
   hasReferencePhoto?: boolean;
+  referenceCount?: number;
   hasSavedVideo?: boolean;
+  brief?: import("../agent/brief").CreativeBrief | null;
 }): MediaQuote {
   const wantsVideo = campaignWantsVideo(input.campaign);
   const wantsStill = campaignWantsStill(input.campaign);
@@ -43,8 +45,7 @@ export function buildMediaQuote(input: {
   const paidVideoCount = input.campaign.paidVideoCount ?? 0;
   const stillRemaining = Math.max(0, PAID_IMAGE_LIMIT - paidImageCount);
   const videoRemaining = Math.max(0, PAID_VIDEO_LIMIT - paidVideoCount);
-  const panels = wantsStill && !input.hasReferencePhoto && imagePanels(input.campaign.originalPrompt ?? "");
-  const creative = creativeEngineEnabled() && wantsStill
+  const creative = creativeEngineEnabled() && wantsStill && !input.hasReferencePhoto
     ? quoteCreativeEnvelope({
         tier: creativeTier(),
         format: "feed",
@@ -53,15 +54,23 @@ export function buildMediaQuote(input: {
         retries: 1,
       })
     : null;
-  const stillUsd = creative
-    ? creative.totalUsd
-    : wantsStill && !input.hasReferencePhoto ? panels ? FAL_PANEL_USD * panels.length : FAL_STILL_USD : 0;
+  const stillUsd = creative?.providerId === "fal-ai/flux/schnell" ? 0 : creative?.totalUsd ?? 0;
   const canRecoverVideo = wantsVideo && Boolean(input.hasSavedVideo) && !input.hasReferencePhoto;
   const videoUsd = wantsVideo && !input.hasReferencePhoto && !canRecoverVideo ? FAL_VIDEO_USD_PER_SEC * FAL_VIDEO_SECONDS : 0;
-  const chargesStill = wantsStill && paidImageCount === 0 && stillRemaining > 0;
+  const chargesStill = stillUsd > 0 && !creative?.blocked && paidImageCount === 0 && stillRemaining > 0;
   const chargesVideo = wantsVideo && !canRecoverVideo && videoRemaining > 0;
   const due = (chargesStill ? stillUsd : 0) + (chargesVideo ? videoUsd : 0);
+  const referenceEdit = wantsStill && input.hasReferencePhoto ? referenceImageQuote(process.env, input.referenceCount ?? 1) : null;
+  const textImage = wantsStill && !input.hasReferencePhoto ? textImageQuote(input.brief ?? null) : null;
+  const assistantImages = process.env.ADPILOT_SUNBURST_TEXT_IMAGES === "1" || process.env.ADPILOT_REFERENCE_IMAGE_EDITS === "1";
+  const imageQuote = input.hasReferencePhoto ? referenceEdit : textImage;
+  const imageBlocker = !assistantImages ? null : !wantsStill ? "video_only" as const
+    : imageQuote ? (imageQuote.available ? null : "provider_unavailable" as const)
+    : input.hasReferencePhoto || process.env.ADPILOT_SUNBURST_TEXT_IMAGES !== "1" ? "provider_unavailable" as const : "needs_subject" as const;
   return {
+    ...(textImage ? { textImage } : {}),
+    ...(imageBlocker ? { imageBlocker } : {}),
+    ...(referenceEdit ? { referenceEdit: { model: referenceEdit.model, label: referenceEdit.label, usd: referenceEdit.usd, available: referenceEdit.available } } : {}),
     keyConfigured: input.keyConfigured,
     waitingForKey: !input.keyConfigured,
     wantsVideo,
@@ -71,7 +80,7 @@ export function buildMediaQuote(input: {
     still: {
       provider: "fal",
       model: creative?.providerId ?? FAL_STILL_MODEL,
-      label: creative ? "Creative engine" : input.hasReferencePhoto ? "Your photograph" : panels ? "Two photographs" : "FLUX.1 schnell",
+      label: creative ? "Creative engine" : input.hasReferencePhoto ? "Your photograph" : "Commercial image generation unavailable",
       usd: stillUsd,
       remaining: stillRemaining,
       limit: PAID_IMAGE_LIMIT,

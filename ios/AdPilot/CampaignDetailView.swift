@@ -4,7 +4,10 @@ import SwiftUI
 struct CampaignDetailView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
     @State private var answer = ""
+    @State private var answerScope: String?
+    @State private var sending = false
     @State private var captions: [String: String] = [:]
     @State private var pendingApproval: Creative?
     @State private var pendingWithdrawal: Publication?
@@ -21,35 +24,105 @@ struct CampaignDetailView: View {
 
     var body: some View {
         NavigationStack {
-            ScrollView {
-                if let campaign = model.campaign {
-                    VStack(alignment: .leading, spacing: AppSpacing.lg) {
-                        overview(campaign)
-                        if editingBrief {
-                            correctBrief(campaign)
-                        } else if campaign.status == "drafting" {
-                            questions(campaign)
-                        } else if campaign.status == "brief_ready" {
-                            generation(campaign)
-                            concepts(campaign)
-                        } else if campaign.status == "confirmed" {
-                            generation(campaign)
-                            creatives(campaign)
-                        } else {
-                            Text(copy("This ad has an unknown status. Refresh to try again.", "حالة الإعلان غير معروفة. حدّث للمحاولة مجدداً."))
+            ScrollViewReader { scroll in
+                ScrollView {
+                    if let campaign = model.campaign {
+                        VStack(alignment: .leading, spacing: AppSpacing.lg) {
+                            let isReferencePreview = campaign.status == "confirmed" && campaign.creatives.first?.isAssistantPreview == true
+                            if !isReferencePreview || editingBrief { overview(campaign) }
+                            if editingBrief {
+                                correctBrief(campaign)
+                            } else {
+                                if let calendar = campaign.contentCalendar { calendarPreview(calendar) }
+                                if campaign.status == "brief_ready" {
+                                    concepts(campaign)
+                                    if model.localTestMode == "live" || model.localTestMode == "full-live" {
+                                        AppButton(copy("Approve ad brief", "اعتماد ملخص الإعلان"), isLoading: model.busy) {
+                                            Task { await model.confirmCampaign() }
+                                        }
+                                    } else {
+                                        generation(campaign)
+                                    }
+                                } else if campaign.status == "confirmed" {
+                                    if isReferencePreview, let preview = campaign.creatives.first {
+                                        VStack(alignment: .leading, spacing: AppSpacing.xxs) {
+                                            Text(campaign.displayName).appFont(.screenTitle).accessibilityAddTraits(.isHeader)
+                                            StudioStatus(title: campaign.stage(language: model.language),
+                                                         emphasized: preview.previewApproved != true)
+                                        }
+                                        AssistantWorkflow(campaign: Binding(
+                                            get: { model.campaign ?? campaign },
+                                            set: { model.campaign = $0 }
+                                        ), savedPreviewID: preview.id, showsTitle: false, usesCanvasLayout: true) {}
+                                        StudioRule()
+                                        DisclosureGroup(copy("Campaign details", "تفاصيل الحملة")) {
+                                            overview(campaign, showsName: false)
+                                                .padding(.top, AppSpacing.sm)
+                                        }
+                                        .appFont(.fieldLabel)
+                                        if let publication = activePublication(campaign, creativeID: preview.id) {
+                                            publicationStatus(publication)
+                                        }
+                                        if campaign.creatives.count > 1 {
+                                            DisclosureGroup(copy("Previous versions", "الإصدارات السابقة")) {
+                                                creatives(campaign, excluding: preview.id)
+                                            }
+                                        }
+                                    } else {
+                                        if model.localTestMode != "live" && model.localTestMode != "full-live" { generation(campaign) }
+                                        creatives(campaign)
+                                    }
+                                } else if campaign.status != "drafting" {
+                                    Text(copy("This ad has an unknown status. Refresh to try again.", "حالة الإعلان غير معروفة. حدّث للمحاولة مجدداً."))
+                                }
+                                if !campaign.conversation.isEmpty || sending {
+                                    Text(copy("Conversation", "المحادثة")).appFont(.section)
+                                    ChatMessages(messages: campaign.conversation, sending: sending, language: model.language)
+                                }
+                            }
+                            if let error = model.errorMessage, !error.isEmpty {
+                                Text(error).appFont(.caption).foregroundStyle(AppColor.destructive)
+                            }
+                            Color.clear.frame(height: 1).id("campaign-chat-bottom")
                         }
-                        if let error = model.errorMessage, !error.isEmpty {
-                            Text(error).font(AppFont.caption).foregroundStyle(AppColor.destructive)
+                        .padding(AppSpacing.lg)
+                    } else {
+                        ProgressView().padding()
+                    }
+                }
+                .scrollDismissesKeyboard(.interactively)
+                .safeAreaInset(edge: .bottom, spacing: 0) {
+                    if let campaign = model.campaign, !editingBrief, campaign.status == "drafting" || campaign.status == "brief_ready" {
+                        ChatComposer(text: $answer, sending: $sending, language: model.language) { text in
+                            try await model.sendCampaign(text: text)
                         }
                     }
-                    .padding(AppSpacing.lg)
-                } else {
-                    ProgressView().padding()
+                }
+                .onChange(of: model.campaign?.conversation.last?.id) { previous, current in
+                    if previous != nil && current != nil { withAnimation { scroll.scrollTo("campaign-chat-bottom", anchor: .bottom) } }
+                }
+                .onChange(of: model.campaign?.id, initial: true) { _, id in
+                    if let answerScope { ChatDraft.save(answer, in: answerScope) }
+                    answerScope = id.map { "campaign-" + $0 }
+                    answer = answerScope.map(ChatDraft.read) ?? ""
+                }
+                .onChange(of: answer) { _, text in
+                    if let answerScope { ChatDraft.save(text, in: answerScope) }
+                }
+                .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
+                    if !editingBrief { withAnimation { scroll.scrollTo("campaign-chat-bottom", anchor: .bottom) } }
+                }
+                .onChange(of: sending) { _, active in
+                    if active { withAnimation { scroll.scrollTo("campaign-chat-bottom", anchor: .bottom) } }
                 }
             }
-            .background(AppColor.background)
+            .foregroundStyle(AppColor.foreground)
+            .background(AppColor.background.ignoresSafeArea())
             .navigationTitle(copy("Your ad", "إعلانك"))
             .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(AppColor.background, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
+            .toolbarColorScheme(colorScheme, for: .navigationBar)
             .task(id: "\(model.campaign?.id ?? "")-\(model.campaign?.generationStatus ?? "")-\(model.busy)") {
                 while !Task.isCancelled && !model.busy && model.campaign?.generationStatus == "generating" {
                     do { try await Task.sleep(nanoseconds: 4_000_000_000) } catch { break }
@@ -59,13 +132,13 @@ struct CampaignDetailView: View {
             }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button(copy("Close", "إغلاق")) { dismiss() }.disabled(model.busy)
+                    Button(copy("Close", "إغلاق")) { dismiss() }.disabled(model.busy || sending)
                 }
                 ToolbarItem(placement: .primaryAction) {
                     Button { if let id = model.campaign?.id { Task { await model.refreshCampaign(id) } } } label: {
                         Image(systemName: "arrow.clockwise")
                     }
-                    .disabled(model.busy)
+                    .disabled(model.busy || sending)
                     .accessibilityLabel(copy("Refresh ad", "تحديث الإعلان"))
                 }
             }
@@ -101,25 +174,32 @@ struct CampaignDetailView: View {
         }
     }
 
-    private func overview(_ campaign: Campaign) -> some View {
+    private func overview(_ campaign: Campaign, showsName: Bool = true) -> some View {
         VStack(alignment: .leading, spacing: AppSpacing.sm) {
-            Text(campaign.displayName).font(AppFont.screenTitle)
+            if showsName { Text(campaign.displayName).appFont(.screenTitle) }
+            if let label = model.localTestLabel {
+                Text(label).appFont(.caption).foregroundStyle(AppColor.mutedForeground)
+            }
             if let business = campaign.businessName, !business.isEmpty { Text(business).foregroundStyle(AppColor.mutedForeground) }
             if let brief = campaign.originalPrompt.components(separatedBy: "\n").first(where: { $0.hasPrefix("Ad brief:") }) {
                 Text(brief.replacingOccurrences(of: "Ad brief:", with: "").trimmingCharacters(in: .whitespacesAndNewlines))
-                    .font(AppFont.secondary)
+                    .appFont(.secondary)
             }
             if let objective = campaign.objective, !objective.isEmpty {
-                Text(copy("Goal: ", "الهدف: ") + objective).font(AppFont.secondary)
+                Text(copy("Goal: ", "الهدف: ") + objective).appFont(.secondary)
             }
-            if let offer = campaign.offer, !offer.isEmpty { Text(copy("Offer: ", "العرض: ") + offer).font(AppFont.secondary) }
+            if let offer = campaign.offer, !offer.isEmpty { Text(copy("Offer: ", "العرض: ") + offer).appFont(.secondary) }
+            Button(copy("Open in Assistant", "افتح في المساعد")) {
+                Task { await model.openCampaignInAssistant(campaign) }
+            }
+            .disabled(model.busy || sending)
             if !editingBrief {
                 Button(copy("Correct product or brief", "تصحيح المنتج أو الملخص")) {
                     revisedProduct = campaign.productName ?? ""
                     revisedBrief = briefText(campaign)
                     editingBrief = true
                 }
-                .disabled(model.busy)
+                .disabled(model.busy || sending)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -134,14 +214,14 @@ struct CampaignDetailView: View {
 
     private func correctBrief(_ campaign: Campaign) -> some View {
         VStack(alignment: .leading, spacing: AppSpacing.md) {
-            Text(copy("Correct your ad", "تصحيح إعلانك")).font(AppFont.section)
+            Text(copy("Correct your ad", "تصحيح إعلانك")).appFont(.section)
             Text(copy("This creates a new ad for review. Your existing ad stays saved.", "سيُنشئ هذا إعلاناً جديداً للمراجعة، وسيبقى إعلانك الحالي محفوظاً."))
-                .font(AppFont.secondary).foregroundStyle(AppColor.mutedForeground)
+                .appFont(.secondary).foregroundStyle(AppColor.mutedForeground)
             TextField(copy("Product or service", "المنتج أو الخدمة"), text: $revisedProduct).textFieldStyle(.roundedBorder)
             TextField(copy("Ad brief", "ملخص الإعلان"), text: $revisedBrief, axis: .vertical).textFieldStyle(.roundedBorder)
             if campaign.creativeSource == "photo" && campaign.productPhotoAssetId == nil {
                 Text(copy("The original photo is unavailable. Start a new ad and choose the correct photo.", "الصورة الأصلية غير متاحة. أنشئ إعلاناً جديداً واختر الصورة الصحيحة."))
-                    .font(AppFont.caption).foregroundStyle(AppColor.destructive)
+                    .appFont(.caption).foregroundStyle(AppColor.destructive)
             }
             AppButton(copy("Create corrected ad", "إنشاء الإعلان المصحح"), isLoading: model.busy, isEnabled: !revisedProduct.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !revisedBrief.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !(campaign.creativeSource == "photo" && campaign.productPhotoAssetId == nil)) {
                 let product = revisedProduct.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "\n", with: " ")
@@ -159,25 +239,27 @@ struct CampaignDetailView: View {
         }
     }
 
-    private func questions(_ campaign: Campaign) -> some View {
-        VStack(alignment: .leading, spacing: AppSpacing.md) {
-            Text(copy("Complete your brief", "أكمل ملخص الإعلان")).font(AppFont.section)
-            Text(campaign.conversation.last(where: { $0.role == "agent" })?.text ?? copy("Tell us more about your ad.", "أخبرنا المزيد عن إعلانك."))
-            TextField(copy("Your answer", "إجابتك"), text: $answer, axis: .vertical)
-                .textFieldStyle(.roundedBorder)
-            AppButton(copy("Continue", "متابعة"), isLoading: model.busy, isEnabled: !answer.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) {
-                let submitted = answer.trimmingCharacters(in: .whitespacesAndNewlines)
-                Task {
-                    await model.sendCampaign(text: submitted)
-                    if model.errorMessage == nil { answer = "" }
+    private func calendarPreview(_ calendar: DraftCalendar) -> some View {
+        DisclosureGroup(copy("Draft calendar", "مسودة التقويم") + " · \(calendar.entries.count)") {
+            LazyVStack(alignment: .leading, spacing: AppSpacing.md) {
+                Text(calendar.strategyTitle).appFont(.section)
+                ForEach(calendar.entries) { entry in
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(entry.date + " · " + entry.concept).appFont(.section)
+                        Text((entry.products + [entry.objective, entry.format == "video" ? copy("Video", "فيديو") : copy("Image", "صورة")]).joined(separator: " · "))
+                            .appFont(.caption).foregroundStyle(AppColor.mutedForeground)
+                        Text(entry.copyDirection).appFont(.secondary)
+                        Text(entry.visualDirection).appFont(.caption).foregroundStyle(AppColor.mutedForeground)
+                    }
                 }
             }
+            .padding(.top, AppSpacing.sm)
         }
     }
 
     private func concepts(_ campaign: Campaign) -> some View {
         VStack(alignment: .leading, spacing: AppSpacing.md) {
-            Text(copy("Choose a direction", "اختر اتجاهاً")).font(AppFont.section)
+            Text(copy("Choose a direction", "اختر اتجاهاً")).appFont(.section)
             Text(copy("We recommend the selected direction. You can choose another before generating.", "نوصي بالفكرة المحددة. يمكنك اختيار فكرة أخرى قبل الإنشاء."))
                 .foregroundStyle(AppColor.mutedForeground)
             if let set = campaign.conceptSet, !set.concepts.isEmpty {
@@ -187,13 +269,13 @@ struct CampaignDetailView: View {
                     } label: {
                         VStack(alignment: .leading, spacing: 6) {
                             HStack {
-                                Text(concept.title).font(AppFont.section)
+                                Text(concept.title).appFont(.section)
                                 Spacer()
                                 if (set.selectedId ?? set.recommendedId) == concept.id { Image(systemName: "checkmark.circle.fill") }
-                                else if set.recommendedId == concept.id { Text(copy("Recommended", "مقترح")).font(AppFont.caption) }
+                                else if set.recommendedId == concept.id { Text(copy("Recommended", "مقترح")).appFont(.caption) }
                             }
-                            Text(concept.hook).font(AppFont.secondary)
-                            if !concept.supportingCopy.isEmpty { Text(concept.supportingCopy).font(AppFont.caption) }
+                            Text(concept.hook).appFont(.secondary)
+                            if !concept.supportingCopy.isEmpty { Text(concept.supportingCopy).appFont(.caption) }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(AppSpacing.md)
@@ -202,7 +284,7 @@ struct CampaignDetailView: View {
                         .overlay(RoundedRectangle(cornerRadius: AppRadius.card).stroke((set.selectedId ?? set.recommendedId) == concept.id ? AppColor.primary : AppColor.border, lineWidth: 1))
                     }
                     .buttonStyle(.plain)
-                    .disabled(model.busy)
+                    .disabled(model.busy || sending)
                 }
             } else {
                 Text(copy("No concepts are available yet. Refresh this ad or try again later.", "لا توجد أفكار متاحة بعد. حدّث الإعلان أو حاول لاحقاً."))
@@ -212,21 +294,21 @@ struct CampaignDetailView: View {
 
     private func generation(_ campaign: Campaign) -> some View {
         VStack(alignment: .leading, spacing: AppSpacing.md) {
-            Text(copy("Create your ad", "أنشئ إعلانك")).font(AppFont.section)
+            Text(copy("Create your ad", "أنشئ إعلانك")).appFont(.section)
             if campaign.creativeSource == "photo" && campaign.productPhotoAssetId == nil {
                 Text(copy("The original photo for this ad is not selected. Create a new ad and choose the correct photo.", "لم تُحدد الصورة الأصلية لهذا الإعلان. أنشئ إعلاناً جديداً واختر الصورة الصحيحة."))
-                    .font(AppFont.secondary)
+                    .appFont(.secondary)
             } else if let quote = campaign.mediaQuote {
                 if let set = campaign.conceptSet,
                    let selected = set.concepts.first(where: { $0.id == (set.selectedId ?? set.recommendedId) }) {
-                    Text(selected.headline.isEmpty ? selected.title : selected.headline).font(AppFont.secondary)
+                    Text(selected.headline.isEmpty ? selected.title : selected.headline).appFont(.secondary)
                 }
-                Text(copy("Estimated cost: ", "التكلفة المقدرة: ") + amount(quote.totalUsd)).font(AppFont.secondary)
-                if quote.chargesStill != false, let still = quote.still { Text(still.label + " · " + amount(still.usd)).font(AppFont.caption) }
-                if let video = quote.video { Text(video.label + " · " + amount(video.usd)).font(AppFont.caption) }
+                Text(copy("Estimated cost: ", "التكلفة المقدرة: ") + amount(quote.totalUsd)).appFont(.secondary)
+                if quote.chargesStill != false, let still = quote.still { Text(still.label + " · " + amount(still.usd)).appFont(.caption) }
+                if let video = quote.video { Text(video.label + " · " + amount(video.usd)).appFont(.caption) }
                 if quote.waitingForKey && quote.totalUsd > 0 {
                     Text(copy("The generation service is not configured. You can create a local preview.", "خدمة الإنشاء غير مهيأة. يمكنك إنشاء معاينة محلية."))
-                        .font(AppFont.caption).foregroundStyle(AppColor.mutedForeground)
+                        .appFont(.caption).foregroundStyle(AppColor.mutedForeground)
                 }
                 AppButton(campaign.creatives.isEmpty ? copy("Generate ad", "إنشاء الإعلان") : copy("Refresh ad media", "تحديث وسائط الإعلان"), isLoading: model.busy, isEnabled: campaign.generationStatus != "generating" && !(campaign.conceptSet?.concepts.isEmpty ?? true)) {
                     if quote.totalUsd > 0 && quote.keyConfigured { regenerateStill = false; approvedCost = quote.totalUsd; confirmSpend = true }
@@ -239,37 +321,40 @@ struct CampaignDetailView: View {
                         confirmSpend = true
                     }
                     Text(copy("Creates a new image from this brief. Existing videos are not changed.", "ينشئ صورة جديدة من الملخص. لن تتغير مقاطع الفيديو الحالية."))
-                        .font(AppFont.caption).foregroundStyle(AppColor.mutedForeground)
+                        .appFont(.caption).foregroundStyle(AppColor.mutedForeground)
                 }
             } else {
                 Text(copy("The cost estimate is unavailable. Refresh the ad before generating.", "تقدير التكلفة غير متاح. حدّث الإعلان قبل إنشائه."))
             }
             if campaign.generationStatus == "generating" { ProgressView(copy("Generating…", "جارٍ الإنشاء…")) }
-            if !campaign.generationNote.isEmpty { Text(campaign.generationNote).font(AppFont.caption).foregroundStyle(AppColor.mutedForeground) }
+            if !campaign.generationNote.isEmpty { Text(campaign.localizedGenerationNote(language: model.language)).appFont(.caption).foregroundStyle(AppColor.mutedForeground) }
         }
     }
 
-    private func creatives(_ campaign: Campaign) -> some View {
-        VStack(alignment: .leading, spacing: AppSpacing.lg) {
-            if !campaign.creatives.isEmpty { Text(copy("Your finished ads", "إعلاناتك الجاهزة")).font(AppFont.section) }
-            ForEach(campaign.creatives) { creative in
+    private func creatives(_ campaign: Campaign, excluding currentID: String? = nil) -> some View {
+        let versions = campaign.creatives.filter { $0.id != currentID }
+        return VStack(alignment: .leading, spacing: AppSpacing.lg) {
+            if !versions.isEmpty && currentID == nil { Text(copy("Your finished ads", "إعلاناتك الجاهزة")).appFont(.section) }
+            ForEach(versions) { creative in
                 VStack(alignment: .leading, spacing: AppSpacing.sm) {
-                    if creative.kind == "video" { CreativeVideo(id: creative.id, name: campaign.displayName) }
-                    else { CreativeImage(id: creative.id, name: campaign.displayName) }
-                    if !creative.note.isEmpty { Text(creative.note).font(AppFont.caption).foregroundStyle(AppColor.mutedForeground) }
-                    if let publication = campaign.publications.first(where: { $0.creativeId == creative.id && $0.status != "withdrawn" && $0.status != "declined" }) {
-                        Text(copy("Publication status: ", "حالة النشر: ") + publication.status.replacingOccurrences(of: "_", with: " "))
-                            .font(AppFont.secondary)
-                        if !publication.lastError.isEmpty { Text(publication.lastError).font(AppFont.caption).foregroundStyle(AppColor.destructive) }
-                        if let urlString = publication.permalink, let url = URL(string: urlString) { Link(copy("View post", "عرض المنشور"), destination: url) }
-                        if publication.status == "pending_admin" || publication.status == "authorized" {
-                            AppButton(copy("Withdraw request", "سحب الطلب"), role: .outline, isEnabled: !model.busy) { pendingWithdrawal = publication }
-                        }
+                    if creative.isAssistantPreview {
+                        SavedAdCard(preview: SavedAdPreview(campaignId: campaign.id, creativeId: creative.id))
+                    } else if creative.kind == "video" {
+                        CreativeVideo(id: creative.id, name: campaign.displayName)
+                    } else {
+                        CreativeImage(id: creative.id, name: campaign.displayName)
+                    }
+                    if !creative.note.isEmpty { Text(creative.note).appFont(.caption).foregroundStyle(AppColor.mutedForeground) }
+                    if let publication = activePublication(campaign, creativeID: creative.id) {
+                        publicationStatus(publication)
+                    } else if model.localTestMode != nil {
+                        Text(copy("Publishing is disabled for this test.", "النشر معطّل في هذا الاختبار."))
+                            .appFont(.caption).foregroundStyle(AppColor.mutedForeground)
                     } else if creative.provider == "local" {
                         Text(copy("This is a local preview. Generate a finished ad before sending it for review.", "هذه معاينة محلية. أنشئ إعلاناً نهائياً قبل إرساله للمراجعة."))
-                            .font(AppFont.caption).foregroundStyle(AppColor.mutedForeground)
-                    } else {
-                        Text(copy("Instagram caption", "تعليق إنستغرام")).font(AppFont.secondary)
+                            .appFont(.caption).foregroundStyle(AppColor.mutedForeground)
+                    } else if !creative.isAssistantPreview {
+                        Text(copy("Instagram caption", "تعليق إنستغرام")).appFont(.secondary)
                         TextField(copy("Instagram caption", "تعليق إنستغرام"), text: Binding(
                             get: { captions[creative.id] ?? campaign.suggestedCaption ?? "" },
                             set: { captions[creative.id] = String($0.prefix(2200)) }
@@ -285,43 +370,25 @@ struct CampaignDetailView: View {
         }
     }
 
-    private func amount(_ value: Double) -> String { String(format: "$%.3f", value) }
-}
+    private func activePublication(_ campaign: Campaign, creativeID: String) -> Publication? {
+        campaign.publications.first { $0.creativeId == creativeID && $0.status != "withdrawn" && $0.status != "declined" }
+    }
 
-struct AllAdsView: View {
-    @EnvironmentObject private var model: AppModel
-    @Environment(\.dismiss) private var dismiss
-    let onSelect: (String) -> Void
-
-    var body: some View {
-        NavigationStack {
-            List {
-                if model.campaigns.isEmpty {
-                    Text(Copy.text("No ads yet.", "لا إعلانات بعد.", language: model.language))
-                } else {
-                    ForEach(model.campaigns) { campaign in
-                        Button { onSelect(campaign.id) } label: {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(campaign.displayName).font(AppFont.secondary)
-                                Text(status(campaign)).font(AppFont.caption).foregroundStyle(AppColor.mutedForeground)
-                            }
-                        }
-                    }
-                }
+    private func publicationStatus(_ publication: Publication) -> some View {
+        VStack(alignment: .leading, spacing: AppSpacing.xs) {
+            Text(copy("Publication status: ", "حالة النشر: ") + publication.status.replacingOccurrences(of: "_", with: " "))
+                .appFont(.secondary)
+            if !publication.lastError.isEmpty {
+                Text(publication.lastError).appFont(.caption).foregroundStyle(AppColor.destructive)
             }
-            .navigationTitle(Copy.text("All ads", "كل الإعلانات", language: model.language))
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(Copy.text("Close", "إغلاق", language: model.language)) { dismiss() } } }
-            .refreshable { await model.refreshLists() }
+            if let urlString = publication.permalink, let url = URL(string: urlString) {
+                Link(copy("View post", "عرض المنشور"), destination: url)
+            }
+            if publication.status == "pending_admin" || publication.status == "authorized" {
+                AppButton(copy("Withdraw request", "سحب الطلب"), role: .outline, isEnabled: !model.busy) { pendingWithdrawal = publication }
+            }
         }
     }
 
-    private func status(_ campaign: Campaign) -> String {
-        switch campaign.status {
-        case "drafting": return Copy.text("Complete brief", "أكمل الملخص", language: model.language)
-        case "brief_ready": return Copy.text("Ready to generate", "جاهز للإنشاء", language: model.language)
-        case "confirmed":
-            return campaign.generationStatus == "ready" ? Copy.text("Ready to review", "جاهز للمراجعة", language: model.language) : Copy.text("Ready to generate", "جاهز للإنشاء", language: model.language)
-        default: return campaign.status
-        }
-    }
+    private func amount(_ value: Double) -> String { String(format: "$%.3f", value) }
 }

@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { runMarketingTurn } from "../agent/marketing-core";
-import { marketingRuntime } from "../agent/runtime";
+import { DEFAULT_CREATIVE_TEXT_MODEL, marketingRuntime } from "../agent/runtime";
 import { parseResponsesBody } from "../agent/responses-parse";
 import { composeStillAd } from "../media/compose-still";
 import { runControlledComparison, inspectBenchmarkImage, type BenchmarkPlan } from "./benchmark";
@@ -52,7 +52,8 @@ export async function runAuthorizedBenchmark(input: {
   let agentReason: string | null = null;
   try {
     if (!perfume) throw new Error("The perfume case is missing.");
-    const runtime = marketingRuntime({ OPENAI_API_KEY: input.apiKey });
+    // Keep the historical comparison pinned to the model priced by its ledger.
+    const runtime = marketingRuntime({ OPENAI_API_KEY: input.apiKey, OPENAI_AGENT_MODEL: DEFAULT_CREATIVE_TEXT_MODEL });
     const turn = await runMarketingTurn({
       runtime,
       model: {

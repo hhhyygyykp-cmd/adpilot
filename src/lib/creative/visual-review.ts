@@ -1,5 +1,5 @@
 import sharp from "sharp";
-import { DEFAULT_MARKETING_MODEL } from "../agent/runtime";
+import { DEFAULT_CREATIVE_TEXT_MODEL } from "../agent/runtime";
 import { chatCompletionBody, DIRECTOR_MAX_OUTPUT_TOKENS } from "./model-request";
 import type { CreativeProductionSpec } from "./spec";
 
@@ -64,7 +64,7 @@ export function createOpenAiVisualReviewer(options: {
   model?: string;
   fetchImpl?: typeof fetch;
 }, tier?: "draft" | "standard" | "premium"): (buffer: Buffer, spec: CreativeProductionSpec, reviewTier?: "draft" | "standard" | "premium") => Promise<AestheticReview> {
-  const model = options.model?.trim() || DEFAULT_MARKETING_MODEL;
+  const model = options.model?.trim() || DEFAULT_CREATIVE_TEXT_MODEL;
   const fetchImpl = options.fetchImpl ?? fetch;
   return async (buffer, spec, reviewTier) => {
     const required = (reviewTier ?? tier ?? "standard") === "premium" ? 7 : 6;

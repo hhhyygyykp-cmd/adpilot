@@ -3,16 +3,31 @@ import SwiftUI
 @main
 struct AdPilotApp: App {
     @StateObject private var model = AppModel()
+    @Environment(\.scenePhase) private var scenePhase
+    @AppStorage("adpilot.appearance") private var appearance = AppAppearance.dark
+    @State private var restoring = true
 
     var body: some Scene {
         WindowGroup {
-            RootView()
+            RootView(restoring: restoring)
                 .environmentObject(model)
                 .environment(\.layoutDirection, model.language == "ar" ? .rightToLeft : .leftToRight)
+                .environment(\.locale, Locale(identifier: model.language))
                 .tint(AppColor.primary)
-                .preferredColorScheme(.dark)
                 .background(AppColor.background)
-                .task { await model.restore() }
+                .preferredColorScheme(appearance.scheme)
+                .task {
+                    await model.restore()
+                    restoring = false
+                }
+                .onChange(of: scenePhase) { _, phase in
+                    if phase == .active && !restoring {
+                        Task {
+                            if model.customer == nil { await model.restore() }
+                            else { await model.refreshLocalTestMode() }
+                        }
+                    }
+                }
                 .onOpenURL { url in
                     model.handleIncomingURL(url)
                 }
@@ -23,10 +38,13 @@ struct AdPilotApp: App {
 struct RootView: View {
     @EnvironmentObject private var model: AppModel
     @State private var toastText: String?
+    var restoring = false
 
     var body: some View {
         Group {
-            if model.customer == nil {
+            if restoring {
+                StartupView(language: model.language)
+            } else if model.customer == nil {
                 AuthView()
             } else {
                 MainTabs()
@@ -59,24 +77,42 @@ struct RootView: View {
     }
 }
 
+private struct StartupView: View {
+    let language: String
+
+    var body: some View {
+        VStack(spacing: AppSpacing.md) {
+            Text("AD Pilot")
+                .font(AppFont.screenTitle.font(arabic: false))
+                .foregroundStyle(AppColor.foreground)
+            ProgressView()
+                .tint(AppColor.primary)
+                .accessibilityLabel(Copy.text("Opening AdPilot", "جارٍ فتح أدبايلوت", language: language))
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color("LaunchBackground").ignoresSafeArea())
+    }
+}
+
 struct MainTabs: View {
     @EnvironmentObject private var model: AppModel
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         TabView(selection: tab) {
             HomeView().tag(0).tabItem { Label(Copy.text("Home", "الرئيسية", language: model.language), systemImage: "house") }
-            AdsDashboardView().tag(1).tabItem { Label(Copy.text("My Ads", "إعلاناتي", language: model.language), systemImage: "chart.bar") }
-            ReelsView().tag(2).tabItem { Label(Copy.text("Reels", "ريلز", language: model.language), systemImage: "play.rectangle.on.rectangle") }
-            BusinessTab().tag(3).tabItem { Label(Copy.text("Business", "العمل", language: model.language), systemImage: "building.2") }
-            if model.customer?.isAdmin == true {
-                AgencyQueueView().tag(5).tabItem { Label(Copy.text("Queue", "القائمة", language: model.language), systemImage: "tray.full") }
-            }
+            AssistantTab().tag(3).tabItem { Label(Copy.text("Assistant", "المساعد", language: model.language), systemImage: "sparkles") }
+            AdsDashboardView().tag(1).tabItem { Label(Copy.text("My Ads", "إعلاناتي", language: model.language), systemImage: "square.grid.2x2") }
+            ReelsView().tag(2).tabItem { Label(Copy.text("Reels", "ريلز", language: model.language), systemImage: "play.rectangle") }
             AccountView().tag(4).tabItem { Label(Copy.text("Profile", "الملف", language: model.language), systemImage: "person") }
         }
         .toolbarBackground(AppColor.background, for: .tabBar)
         .toolbarBackground(.visible, for: .tabBar)
+        .toolbarColorScheme(colorScheme, for: .tabBar)
         .sheet(isPresented: $model.showCampaignDetail) {
             CampaignDetailView()
+                .environment(\.layoutDirection, model.language == "ar" ? .rightToLeft : .leftToRight)
+                .environment(\.locale, Locale(identifier: model.language))
                 .interactiveDismissDisabled(model.busy)
         }
     }

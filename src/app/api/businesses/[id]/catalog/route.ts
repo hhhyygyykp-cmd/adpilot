@@ -1,6 +1,6 @@
 import { requireCustomer } from "@/lib/auth";
 import { errorJson, json, readJson } from "@/lib/http";
-import { addProduct, readCatalog, removeProduct, setStorefront } from "@/lib/queries/catalog";
+import { addProduct, readCatalog, removeProduct, setProductEvidence, setStorefront } from "@/lib/queries/catalog";
 import { isUuid, storefrontUrl } from "@/lib/queries/catalog-validation";
 import { rateLimit } from "@/lib/rate-limit";
 
@@ -27,6 +27,17 @@ export async function POST(request: Request, { params }: Context) {
     const description = typeof body.description === "string" ? body.description.trim() : "";
     if (!name || name.length > 100 || description.length > 500 || /[\r\n]/.test(name)) return errorJson("Enter a product name (up to 100 characters) and optional description (up to 500).");
     if (!(await addProduct(customer, id, name, description))) return errorJson("This product already exists or the catalog is full.", 409);
+  } else if (body?.action === "setProductEvidence") {
+    const { productId, photoAssetId, verifiedFacts } = body;
+    if (typeof productId !== "string" || !isUuid(productId) ||
+        !(photoAssetId === null || (typeof photoAssetId === "string" && isUuid(photoAssetId))) ||
+        !Array.isArray(verifiedFacts) || verifiedFacts.length > 8 ||
+        !verifiedFacts.every((fact) => typeof fact === "string" && fact.trim().length > 0 && fact.length <= 160)) {
+      return errorJson("Choose a catalog product, an owned product photo, and up to eight verified product facts.");
+    }
+    if (!(await setProductEvidence(customer, id, productId, photoAssetId, [...new Set(verifiedFacts.map((fact: string) => fact.trim()))]))) {
+      return errorJson("Product or photograph not found for this business.", 404);
+    }
   } else if (body?.action === "remove" && typeof body.productId === "string" && isUuid(body.productId)) {
     await removeProduct(customer, id, body.productId);
   } else if (body?.action === "storefront" && typeof body.url === "string") {

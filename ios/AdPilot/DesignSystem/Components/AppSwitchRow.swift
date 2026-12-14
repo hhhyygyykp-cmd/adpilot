@@ -9,11 +9,11 @@ struct AppSwitchRow: View {
         Toggle(isOn: $isOn) {
             VStack(alignment: .leading, spacing: AppSpacing.xxs) {
                 Text(title)
-                    .font(AppFont.body)
+                    .appFont(.body)
                     .foregroundStyle(AppColor.foreground)
                 if let subtitle, !subtitle.isEmpty {
                     Text(subtitle)
-                        .font(AppFont.caption)
+                        .appFont(.caption)
                         .foregroundStyle(AppColor.mutedForeground)
                 }
             }

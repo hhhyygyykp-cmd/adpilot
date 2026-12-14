@@ -330,7 +330,7 @@ test("provider failure, premium refusal, and draft labeling", async () => {
   assert.equal(review.accepted, false);
 });
 
-test("cost envelope is an estimate and the legacy still call remains", () => {
+test("cost envelope is an estimate and commercial generation skips the legacy still model", () => {
   const quote = quoteCreativeEnvelope({ tier: "standard", format: "feed", exactProduct: true, referenceCount: 1, retries: 1 });
   assert.equal(quote.providerId, "fal-ai/flux/dev");
   assert.ok(quote.totalUsd > 0);
@@ -340,8 +340,92 @@ test("cost envelope is an estimate and the legacy still call remains", () => {
   assert.equal(creativeEngineEnabled({}), false);
   const source = readFileSync(new URL("../src/lib/queries/creatives.ts", import.meta.url), "utf8");
   const guard = source.indexOf("if (wantsStill && (!alreadyHasStill || input.regenerateStill))");
-  const stillCall = source.indexOf("falGenerateStill(prompt, campaign.customerId)");
+  const stillCall = source.indexOf("await runFlaggedCreative(input)");
+  assert.doesNotMatch(source, /falGenerateStill/);
   const videoCall = source.indexOf('falGenerateVideo(videoPrompt, campaign.customerId, campaign.id, { aspectRatio: "9:16" })');
   assert.ok(guard !== -1 && guard < stillCall && stillCall < videoCall);
   assert.match(source, /creativeEngineEnabled\(\)/);
+});
+
+test("reference provider routing is opt-in and the edit adapters submit exactly one owned image", async () => {
+  const { editReferenceImage, referenceImagePrompt, referenceImageQuote } = await import("../src/lib/creative/reference-image.ts");
+  assert.equal(referenceImageQuote({ OPENAI_API_KEY: "test" }), null);
+  const units = [
+    { provider: "openai", url: "https://api.openai.com/v1/images/edits" },
+    { provider: "gemini", url: "https://fal.run/fal-ai/nano-banana-2/edit" },
+  ];
+  const prompt = referenceImagePrompt("Soft window light.");
+  assert.match(prompt, /one-third/);
+  const photo = Buffer.from("fixture");
+  for (const { provider, url } of units) {
+    const quote = referenceImageQuote({
+      ADPILOT_REFERENCE_IMAGE_EDITS: "1",
+      ...(provider === "gemini" ? { ADPILOT_REFERENCE_IMAGE_PROVIDER: "gemini", FAL_KEY: "test" } : { OPENAI_API_KEY: "test" }),
+    });
+    assert.equal(quote.provider, provider);
+    let requests = 0;
+    const receipts = [];
+    const raw = await editReferenceImage({
+      quote, photo, mime: "image/png", prompt, format: "feed", key: "test",
+      download: async () => photo,
+      receipt: async (receipt) => receipts.push({ ...receipt }),
+      fetchImpl: async (target, request) => {
+        requests += 1;
+        assert.equal(target, url);
+        assert.equal(request.redirect, "error");
+        if (provider === "openai") {
+          assert.equal(request.body.get("size"), "1024x1280");
+          assert.deepEqual(Buffer.from(await request.body.get("image[]").arrayBuffer()), photo);
+          return Response.json({
+            data: [{ b64_json: photo.toString("base64") }],
+            usage: { input_tokens_details: { text_tokens: 193, image_tokens: 832 }, output_tokens_details: { image_tokens: 1510 } },
+          });
+        }
+        const body = JSON.parse(request.body);
+        assert.deepEqual(body.image_urls, ["data:image/png;base64," + photo.toString("base64")]);
+        assert.equal(body.aspect_ratio, "4:5");
+        assert.equal(body.num_images, 1);
+        return Response.json({ images: [{ url: "https://v3.fal.media/test.png" }] });
+      },
+    });
+    assert.deepEqual(raw, photo);
+    assert.equal(requests, 1);
+    assert.equal(receipts.at(-1).calculatedUsd, provider === "openai" ? 0.052921 : null);
+  }
+});
+
+test("image-aware typography clears a bright protrusion and the product label on a textured scene", async () => {
+  const { renderSceneTypography } = await import("../src/lib/creative/scene-typography.ts");
+  const backdrop = Buffer.from('<svg width="1080" height="1350" xmlns="http://www.w3.org/2000/svg"><rect width="1080" height="1350" fill="#aa927e"/><rect x="385" y="365" width="310" height="750" fill="#693a21"/><rect x="465" y="60" width="150" height="315" fill="white"/><rect x="438" y="525" width="204" height="175" fill="#e2b76b"/></svg>');
+  const scene = await sharp(backdrop).png().toBuffer();
+  const result = await renderSceneTypography({ scene, spec: {
+    format: "feed", headline: "Elevate your daily ritual", cta: "Discover Radiance", supportingCopy: "",
+    layout: [{ role: "headline", x: 50, y: 60, width: 800, height: 100, align: "left" }],
+  } });
+  assert.equal(result.placements.length, 2);
+  for (const box of result.placements) {
+    assert.ok(box.contrast >= 4.5);
+    for (const subject of [{ x: 385, y: 365, right: 695, bottom: 1115 }, { x: 465, y: 60, right: 615, bottom: 375 }]) {
+      assert.ok(box.x + box.width <= subject.x || box.x >= subject.right || box.y + box.height <= subject.y || box.y >= subject.bottom);
+    }
+  }
+  await assert.rejects(() => renderSceneTypography({ scene, spec: {
+    format: "feed", headline: "Elevate your daily ritual", cta: "Discover Radiance", supportingCopy: "", layout: [],
+  }, protectedRegions: [{ x: 0, y: 0, width: 1080, height: 1350 }] }), /No readable headline/);
+});
+
+test("reference art direction changes fonts, placement and copy roles with creative mood and objective", async () => {
+  const { referenceDirection } = await import("../src/lib/creative/reference-direction.ts");
+  const brief = { objective: "Awareness", mood: "refined and luxurious", language: "ar", palette: [], artDirection: "", composition: "" };
+  const luxury = referenceDirection(brief, {});
+  assert.equal(luxury.look, "luxury");
+  assert.equal(luxury.styles.headline.family, "editorial");
+  assert.deepEqual(luxury.elements, { headline: true, support: false, cta: false });
+  const booking = referenceDirection({ ...brief, objective: "Bookings", mood: "" }, {});
+  assert.equal(booking.look, "commercial");
+  assert.equal(booking.elements.cta, true);
+  assert.equal(booking.styles.headline.align, "right");
+  const lifestyle = referenceDirection(brief, {}, "lifestyle");
+  assert.equal(lifestyle.styles.headline.position, "bottom");
+  assert.match(lifestyle.negativeSpace, /lower/);
 });

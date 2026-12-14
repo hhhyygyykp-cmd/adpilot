@@ -106,7 +106,7 @@ async function startLocal(): Promise<PGlite> {
     return await openLocal(new PGlite(dataDir));
   } catch (error) {
     // A local disk can be read-only. That copy stays on the developer machine.
-    if (!isFilesystemError(error) || !embeddedDatabaseAllowed()) throw error;
+    if (process.env.ADPILOT_LOCAL_TEST_MODE === "full-live" || !isFilesystemError(error) || !embeddedDatabaseAllowed()) throw error;
     return await openLocal(new PGlite());
   }
 }

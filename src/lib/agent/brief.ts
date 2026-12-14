@@ -1,8 +1,19 @@
+export const adSubjectKinds = [
+  "business", "service", "app", "digital_product", "brand", "product", "vehicle", "real_estate", "food", "event", "person",
+] as const;
+export type AdSubjectKind = typeof adSubjectKinds[number];
+/** Without the customer's own photo, an image of these subjects can only be illustrative. */
+export const likenessSubjectKinds: readonly AdSubjectKind[] = ["product", "vehicle", "real_estate", "food"];
+
 export type CreativeBrief = {
+  subject?: { name: string; kind: AdSubjectKind };
+  verification?: "catalog_context";
   objective: string | null;
   productIds: string[];
   audience: string | null;
   insight: string | null;
+  insightBasis?: string | null;
+  noOffers?: boolean;
   sellingProposition: string | null;
   verifiedOffer: string | null;
   message: string | null;
@@ -11,6 +22,7 @@ export type CreativeBrief = {
   composition: string | null;
   lighting: string | null;
   environment: string | null;
+  cameraDirection?: string | null;
   mood: string | null;
   palette: string[];
   productAssetIds: string[];
@@ -23,6 +35,7 @@ export type CreativeBrief = {
   format: "image" | "video" | "both" | null;
   aspectRatio: "4:5" | "9:16" | "1:1" | null;
   channel: string | null;
+  destinationUrl?: string | null;
   brandConstraints: string[];
   prohibitedClaims: string[];
 };
@@ -44,6 +57,11 @@ export type CalendarEntry = {
   objective: string;
   format: "image" | "video";
   concept: string;
+  theme?: string;
+  composition?: string;
+  lighting?: string;
+  cameraDirection?: string;
+  message?: string;
   copyDirection: string;
   visualDirection: string;
   requiredAssets: string[];
@@ -52,6 +70,7 @@ export type CalendarEntry = {
 
 export type ContentCalendar = {
   strategyTitle: string;
+  executionRevision?: number;
   durationDays: number;
   frequency: string;
   imageQuotaNote: string;
@@ -147,13 +166,14 @@ export function validateBrief(
   brief.composition = text(data.composition);
   brief.lighting = text(data.lighting);
   brief.environment = text(data.environment);
+  if (typeof data.cameraDirection === "string") brief.cameraDirection = text(data.cameraDirection);
   brief.mood = text(data.mood);
   brief.palette = list(data.palette).slice(0, 6);
   brief.productAssetIds = list(data.productAssetIds, input.assetIds);
   brief.brandAssetIds = list(data.brandAssetIds, input.assetIds);
   brief.headline = text(data.headline, 120);
   brief.supportingCopy = text(data.supportingCopy, 200);
-  brief.cta = text(data.cta, 80);
+  brief.cta = text(data.cta, 80) || text(data.callToAction, 80);
   brief.caption = text(data.caption, 500);
   brief.language = data.language === "ar" || data.language === "en" ? data.language : null;
   brief.format = data.format === "image" || data.format === "video" || data.format === "both" ? data.format : null;
@@ -209,7 +229,7 @@ export function validateStrategies(
 
 export function validateCalendar(
   raw: unknown,
-  input: { strategyTitles: string[]; evidence: string; imageRemaining: number; videoRemaining: number; consumedImage?: number; consumedVideo?: number },
+  input: { strategyTitles: string[]; allowedConcepts?: string[]; evidence: string; imageRemaining: number; videoRemaining: number; consumedImage?: number; consumedVideo?: number; distinctExecutions?: boolean },
 ): { ok: true; calendar: ContentCalendar } | { ok: false; error: string } {
   if (!raw || typeof raw !== "object") return { ok: false, error: "Calendar must be an object." };
   const data = raw as Record<string, unknown>;
@@ -235,7 +255,9 @@ export function validateCalendar(
       return { ok: false, error: "Each entry needs an ISO date." };
     }
     const concept = text(item.concept, 80) || "";
-    if (concept !== strategyTitle) return { ok: false, error: "Every entry must keep the same strategy." };
+    if (concept !== strategyTitle && !input.allowedConcepts?.includes(concept)) {
+      return { ok: false, error: "The entry has no approved creative direction." };
+    }
     const format = item.format === "video" ? "video" : item.format === "image" ? "image" : null;
     if (!format) return { ok: false, error: "Each entry format is image or video." };
     const entry: CalendarEntry = {
@@ -244,8 +266,13 @@ export function validateCalendar(
       objective: text(item.objective) || "",
       format,
       concept,
+      theme: text(item.theme, 80) ?? undefined,
+      composition: text(item.composition) ?? undefined,
+      lighting: text(item.lighting) ?? undefined,
+      cameraDirection: text(item.cameraDirection) ?? undefined,
+      message: text(item.message) ?? undefined,
       copyDirection: text(item.copyDirection) || "",
-      visualDirection: text(item.visualDirection) || "",
+      visualDirection: text(item.visualDirection, input.distinctExecutions ? 760 : 400) || "",
       requiredAssets: list(item.requiredAssets),
       approvalStatus: "draft",
     };
@@ -253,6 +280,12 @@ export function validateCalendar(
     const problems = unsupportedClaims(`${entry.copyDirection} ${entry.visualDirection} ${entry.objective}`, input.evidence);
     if (problems.length) return { ok: false, error: `Unsupported claim: ${problems[0]}` };
     entries.push(entry);
+  }
+  if (input.distinctExecutions && (entries.length !== durationDays || new Set(entries.map((entry) => entry.date)).size !== entries.length
+      || (["concept", "visualDirection", "copyDirection"] as const).some((key) =>
+        new Set(entries.map((entry) => entry[key].toLowerCase())).size !== entries.length)
+      || entries.some((entry) => !entry.composition || !entry.lighting || !entry.cameraDirection || !entry.message || !entry.copyDirection))) {
+    return { ok: false, error: "Each day needs a distinct execution with a complete direction." };
   }
   const images = entries.filter((item) => item.format === "image").length;
   const videos = entries.filter((item) => item.format === "video").length;

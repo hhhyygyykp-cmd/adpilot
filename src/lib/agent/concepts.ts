@@ -6,6 +6,7 @@ import type {
   MarketingPlan,
 } from "../types";
 import type { ConceptLane } from "../types";
+import type { StrategyDraft } from "./brief";
 
 export function emptyConceptSet(): ConceptSet {
   return {
@@ -54,11 +55,29 @@ export function proposeConcepts(input: {
   };
 }
 
+export function modelConcepts(strategies: StrategyDraft[] | null, recommendedIndex: number): ConceptSet {
+  if (!strategies?.length) return emptyConceptSet();
+  const concepts = strategies.slice(0, 3).map((strategy, index): MarketingConcept => ({
+    id: `strategy-${index + 1}`,
+    lane: "strategy",
+    title: strategy.title, hook: strategy.hook, headline: strategy.headline, supportingCopy: strategy.supportingCopy,
+    coreMessage: strategy.supportingCopy, audienceBenefit: strategy.benefit, creativeDirection: strategy.visualDirection,
+    recommendedFormat: strategy.format, cta: strategy.cta,
+  }));
+  return {
+    concepts, recommendedId: concepts[recommendedIndex]?.id ?? concepts[0].id,
+    recommendationReason: "", selectedId: null, chosenBy: null,
+  };
+}
+
 export function conceptIntro(language: "en" | "ar", set: ConceptSet): string {
-  if (language === "ar") {
-    return `جهّزت ثلاثة اتجاهات مختلفة. ${set.recommendationReason} اختر واحداً، أو اتركني أختار.`;
-  }
-  return `I prepared three different directions. ${set.recommendationReason} Pick one, or let me choose.`;
+  const single = set.concepts.length === 1;
+  if (language === "ar") return single
+    ? "راجع الفكرة المقترحة وأكّدها إذا كانت مناسبة."
+    : "اختَر الاتجاه الأقرب لهدفك، أو استخدم الاقتراح الموصى به.";
+  return single
+    ? "Review the proposed direction and confirm it if it fits."
+    : "Choose the direction closest to your goal, or use the recommended option.";
 }
 
 export function isConceptSet(value: unknown): value is ConceptSet {

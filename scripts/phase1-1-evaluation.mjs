@@ -38,10 +38,11 @@ export const REQUESTS = [
 ];
 
 test("the instructions ask for intent and do not require three strategies", () => {
-  assert.match(MARKETING_INSTRUCTIONS, /single_ad/);
+  assert.match(MARKETING_INSTRUCTIONS, /create_ad/);
+  assert.match(MARKETING_INSTRUCTIONS, /advice.*leave brief and calendar null/);
   assert.match(MARKETING_INSTRUCTIONS, /Arabic dialects/);
   assert.doesNotMatch(MARKETING_INSTRUCTIONS, /exactly three/);
-  assert.match(MARKETING_INSTRUCTIONS, /one strong direction/);
+  assert.match(MARKETING_INSTRUCTIONS, /one complete brief/);
 });
 
 test("the evaluation requests are not scored as model intelligence", () => {

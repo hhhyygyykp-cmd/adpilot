@@ -2,7 +2,7 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   cacheComponents: false,
-  serverExternalPackages: ["@electric-sql/pglite", "ffmpeg-static"],
+  serverExternalPackages: ["@electric-sql/pglite", "ffmpeg-static", "pg"],
   // The media renderer loads these by path at runtime.
   outputFileTracingIncludes: {
     "/*": ["./assets/fonts/**/*"],

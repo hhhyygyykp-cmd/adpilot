@@ -1,0 +1,33 @@
+{
+  "reply": "{\"reply\":{\"composition\":\"تُظهر الصورة العبوة الأصلية للسيروم بالقطّارة البيضاء والطوق الذهبي، مع خلفية بسيطة هادئة وناعمة بلون يتماشى مع هوية العلامة.\",\"lighting\":\"إضاءة ناعمة ومشتتة تُبرز لَمَعة العبوة وجوانبها الأنيقة.\",\"headline\":\"تألق ببشرتك مع سيروم راديانس\",\"callToAction\":\"اكتشف تركيبة العناية الفائقة لبشرتك\",\"caption\":\"سيروم راديانس من VELORA، التركيبة المثالية لتعزيز إشراقة بشرتك ومنحها مظهراً صحياً وجميلاً. جرّبي الفرق اليوم.\"},\"intent\":\"launch\",\"question\":null,\"recommendedIndex\":0}",
+  "brief": {
+    "objective": null,
+    "productIds": [],
+    "audience": null,
+    "insight": null,
+    "sellingProposition": null,
+    "verifiedOffer": null,
+    "message": null,
+    "concept": null,
+    "artDirection": null,
+    "composition": "تُظهر الصورة العبوة الأصلية للسيروم بالقطّارة البيضاء والطوق الذهبي، مع خلفية بسيطة هادئة وناعمة بلون يتماشى مع هوية العلامة.",
+    "lighting": "إضاءة ناعمة ومشتتة تُبرز لَمَعة العبوة وجوانبها الأنيقة.",
+    "environment": null,
+    "mood": null,
+    "palette": [],
+    "productAssetIds": [],
+    "brandAssetIds": [],
+    "headline": "تألق ببشرتك مع سيروم راديانس",
+    "supportingCopy": null,
+    "cta": null,
+    "caption": "سيروم راديانس من VELORA، التركيبة المثالية لتعزيز إشراقة بشرتك ومنحها مظهراً صحياً وجميلاً. جرّبي الفرق اليوم.",
+    "language": null,
+    "format": null,
+    "aspectRatio": null,
+    "channel": null,
+    "brandConstraints": [],
+    "prohibitedClaims": [
+      "Do not invent prices, offers, testimonials, or performance."
+    ]
+  }
+}

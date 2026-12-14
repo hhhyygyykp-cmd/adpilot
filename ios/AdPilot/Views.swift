@@ -5,476 +5,252 @@ import UIKit
 
 struct AuthView: View {
     @EnvironmentObject private var model: AppModel
-    @State private var registering = true
+    @State private var registering = false
     @State private var name = ""
     @State private var email = ""
     @State private var password = ""
     @State private var language = "en"
 
+    private func copy(_ en: String, _ ar: String) -> String { Copy.text(en, ar, language: language) }
+
     var body: some View {
-        let canSubmit = !model.busy && email.contains("@") && password.count >= 8 && (!registering || name.count >= 2)
-        return ScrollView {
-            VStack(alignment: .leading, spacing: AppSpacing.lg) {
-                BrandLockup(language: language)
-                Text(Copy.text(
-                    "Tell us what you want to promote. Your AI advertising agency handles the rest.",
-                    "أخبرنا بما تريد الترويج له. وكالتك الإعلانية تتولى الباقي.",
-                    language: language
-                ))
-                .font(AppFont.secondary)
-                .foregroundStyle(AppColor.mutedForeground)
-                Picker("", selection: $registering) {
-                    Text(Copy.text("Create account", "حساب جديد", language: language)).tag(true)
-                    Text(Copy.text("Sign in", "دخول", language: language)).tag(false)
-                }
-                .pickerStyle(.segmented)
-                .accessibilityLabel(Copy.text("Account mode", "نوع الحساب", language: language))
-                .onChange(of: registering) { _, _ in Keyboard.dismiss() }
-                if registering {
-                    AppTextField(
-                        label: Copy.text("Your name", "اسمك", language: language),
-                        text: $name
-                    )
-                    Picker(Copy.text("Language", "اللغة", language: language), selection: $language) {
-                        Text("English").tag("en")
-                        Text("العربية").tag("ar")
+        let canSubmit = !model.busy && model.backendError == nil && email.contains("@") && password.count >= 8 && (!registering || name.count >= 2)
+        ScrollView {
+            VStack(alignment: .leading, spacing: AppSpacing.xl) {
+                HStack(alignment: .top) {
+                    BrandLockup(language: language)
+                    Spacer(minLength: AppSpacing.sm)
+                    Menu {
+                        Button("English") { language = "en" }
+                        Button("العربية") { language = "ar" }
+                    } label: {
+                        Image(systemName: "globe")
+                            .font(.body.weight(.medium))
+                            .foregroundStyle(AppColor.foreground)
+                            .frame(width: 44, height: 44)
                     }
+                    .accessibilityLabel(copy("Language", "اللغة"))
                 }
-                AppTextField(
-                    label: Copy.text("Email", "البريد", language: language),
-                    text: $email,
-                    keyboardType: .emailAddress,
-                    textInputAutocapitalization: .never
-                )
-                AppTextField(
-                    label: Copy.text("Password", "كلمة المرور", language: language),
-                    text: $password,
-                    isSecure: true
-                )
-                Text(Copy.text(
-                    "If OpenAI is enabled, AdPilot may send brief text you type to OpenAI to extract campaign fields. This is optional; AdPilot works without it.",
-                    "إذا فُعّل OpenAI، قد يُرسل أدبايلوت نص الملخص الذي تكتبه إلى OpenAI لاستخراج حقول الحملة. هذا اختياري؛ يعمل أدبايلوت بدونه.",
-                    language: language
-                ))
-                .font(AppFont.caption)
-                .foregroundStyle(AppColor.mutedForeground)
-                if let error = model.errorMessage, !error.isEmpty {
-                    Text(error)
-                        .font(AppFont.caption)
-                        .foregroundStyle(AppColor.destructive)
-                        .accessibilityLabel(error)
+                StudioRule()
+                VStack(alignment: .leading, spacing: AppSpacing.xs) {
+                    Text(registering ? copy("Create an account", "أنشئ حسابك") : copy("Sign in", "تسجيل الدخول"))
+                        .appFont(.largeTitle).accessibilityAddTraits(.isHeader)
+                    Text(registering ? copy("Set up your advertising workspace.", "جهّز مساحة عملك الإعلانية.")
+                         : copy("Your campaigns and creative work, in one place.", "حملاتك وأعمالك الإبداعية في مكان واحد."))
+                        .appFont(.secondary).foregroundStyle(AppColor.mutedForeground)
                 }
-                AppButton(
-                    registering
-                        ? Copy.text("Create account", "إنشاء الحساب", language: language)
-                        : Copy.text("Sign in", "تسجيل الدخول", language: language),
-                    isLoading: model.busy,
-                    isEnabled: canSubmit
-                ) {
-                    Keyboard.dismiss()
-                    model.errorMessage = nil
-                    Task {
-                        if registering {
-                            await model.register(name: name, email: email, password: password, language: language)
-                        } else {
-                            await model.login(email: email, password: password)
+                VStack(alignment: .leading, spacing: AppSpacing.md) {
+                    if registering { AppTextField(label: copy("Your name", "اسمك"), text: $name, contentType: .name) }
+                    AppTextField(label: copy("Email", "البريد الإلكتروني"), text: $email,
+                                 contentType: .emailAddress, keyboardType: .emailAddress, textInputAutocapitalization: .never)
+                    AppTextField(label: copy("Password", "كلمة المرور"), text: $password, isSecure: true,
+                                 contentType: registering ? .newPassword : .password)
+                    if let error = model.errorMessage, !error.isEmpty {
+                        Text(error).appFont(.caption).foregroundStyle(AppColor.destructive)
+                    }
+                    AppButton(registering ? copy("Create account", "إنشاء الحساب") : copy("Sign in", "تسجيل الدخول"),
+                              isLoading: model.busy, isEnabled: canSubmit, systemImage: "arrow.forward", imageEdge: .trailing) {
+                        Keyboard.dismiss()
+                        model.errorMessage = nil
+                        Task {
+                            if registering { await model.register(name: name, email: email, password: password, language: language) }
+                            else { await model.login(email: email, password: password) }
                         }
                     }
                 }
+                Button(registering ? copy("Already have an account? Sign in", "لديك حساب؟ سجّل الدخول")
+                       : copy("New to AD Pilot? Create an account", "جديد في أدبايلوت؟ أنشئ حساباً")) {
+                    Keyboard.dismiss()
+                    model.errorMessage = nil
+                    registering.toggle()
+                }
+                .appFont(.fieldLabel)
+                .frame(minHeight: 44, alignment: .leading)
+                Text(copy("When you use the Assistant, AdPilot may send your brief text to OpenAI to prepare campaign recommendations.",
+                          "عند استخدام المساعد، قد يرسل أدبايلوت نص الموجز إلى OpenAI لإعداد توصيات الحملة."))
+                    .appFont(.caption).foregroundStyle(AppColor.mutedForeground)
+                if let error = model.backendError {
+                    VStack(alignment: .leading, spacing: AppSpacing.xs) {
+                        Text(error).appFont(.secondary).foregroundStyle(AppColor.mutedForeground)
+                        Button(copy("Retry connection", "أعد الاتصال")) { Task { await model.restore() } }
+                            .appFont(.fieldLabel).frame(minHeight: 44, alignment: .leading)
+                    }
+                } else if let label = model.localTestLabel {
+                    StudioStatus(title: label)
+                }
             }
             .padding(AppSpacing.xl)
+            .padding(.top, AppSpacing.lg)
+            .frame(maxWidth: 540)
+            .frame(maxWidth: .infinity)
         }
         .scrollDismissesKeyboard(.interactively)
+        .foregroundStyle(AppColor.foreground)
         .background(AppColor.background)
+        .environment(\.locale, Locale(identifier: language))
+        .environment(\.layoutDirection, language == "ar" ? .rightToLeft : .leftToRight)
     }
 }
 
 struct HomeView: View {
     @EnvironmentObject private var model: AppModel
-    @State private var showNewAd = false
-    @State private var showPublishing = false
-    @State private var showAllAds = false
-    @State private var selectedAdID: String?
-    @State private var notice: String?
+    @State private var showManualBrief = false
 
-    private let page = Color(red: 0.96, green: 0.96, blue: 0.97)
-    private let ink = Color(red: 0.09, green: 0.09, blue: 0.11)
-    private let muted = Color(red: 0.42, green: 0.42, blue: 0.46)
-    private let card = Color(red: 0.11, green: 0.11, blue: 0.13)
-    private let purple = Color(red: 0.45, green: 0.32, blue: 0.96)
+    private var ads: [Campaign] { Array(model.campaigns.filter { !$0.creatives.isEmpty }.prefix(5)) }
+    private var active: [Campaign] {
+        Array(model.campaigns.filter { $0.status == "drafting" || $0.status == "brief_ready" || $0.generationStatus == "generating" }.prefix(4))
+    }
 
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: AppSpacing.lg) {
-                    header
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(Copy.text("Overview", "نظرة عامة", language: model.language))
-                            .font(.system(size: 34, weight: .bold))
-                            .foregroundStyle(ink)
-                        Text(Copy.text(
-                            "Submit an ad and track its progress.",
-                            "أرسل إعلاناً وتابع تقدمه.",
-                            language: model.language
-                        ))
-                        .font(AppFont.secondary)
-                        .foregroundStyle(muted)
-                    }
-                    submissionCard
-                    recentAds
-                    performanceRow
-                    publishingRow
-                    if let notice {
-                        Text(notice)
-                            .font(AppFont.caption)
-                            .foregroundStyle(muted)
-                    }
+                VStack(alignment: .leading, spacing: AppSpacing.xl) {
+                    greeting
+                    quickActions
+                    recentWork
+                    StudioRule()
+                    activeCampaigns
+                    StudioRule()
+                    studios
                 }
-                .padding(AppSpacing.lg)
+                .padding(.horizontal, AppSpacing.xl)
+                .padding(.vertical, AppSpacing.lg)
+                .frame(maxWidth: 760)
+                .frame(maxWidth: .infinity)
             }
-            .scrollDismissesKeyboard(.interactively)
-            .background(page)
-            .toolbar(.hidden, for: .navigationBar)
-            .fullScreenCover(isPresented: $showNewAd) { NewAdFlow() }
-            .sheet(isPresented: $showPublishing) { publishingSheet }
-            .sheet(isPresented: $showAllAds, onDismiss: {
-                if let id = selectedAdID {
-                    selectedAdID = nil
-                    Task { await model.openCampaign(id) }
-                }
-            }) {
-                AllAdsView { id in selectedAdID = id; showAllAds = false }
-            }
-            .task(id: model.tab) {
-                guard model.tab == 0 else { return }
-                await model.refreshLists()
-            }
-        }
-        .preferredColorScheme(.light)
-    }
-
-    private var header: some View {
-        HStack(spacing: AppSpacing.sm) {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(purple)
-                .frame(width: 36, height: 36)
-                .overlay {
-                    Text("A")
-                        .font(.system(size: 18, weight: .bold))
-                        .foregroundStyle(.white)
-                }
-                .accessibilityHidden(true)
-            Text(Copy.text("Ad portal", "بوابة الإعلانات", language: model.language))
-                .font(.system(size: 20, weight: .semibold))
-                .foregroundStyle(ink)
-            Spacer(minLength: AppSpacing.sm)
-            Button {
-                notice = Copy.text("No notifications yet.", "لا إشعارات بعد.", language: model.language)
-            } label: {
-                Image(systemName: "bell")
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(ink)
-                    .frame(width: 44, height: 44)
-                    .background(Circle().fill(Color.white))
-            }
-            .accessibilityLabel(Copy.text("Notifications", "الإشعارات", language: model.language))
-        }
-    }
-
-    private var submissionCard: some View {
-        HStack(alignment: .center, spacing: AppSpacing.md) {
-            VStack(alignment: .leading, spacing: 8) {
-                Text(Copy.text("AD SUBMISSION", "إرسال إعلان", language: model.language))
-                    .font(.system(size: 12, weight: .semibold))
-                    .tracking(0.6)
-                    .foregroundStyle(.white.opacity(0.62))
-                Text(Copy.text("Create an ad", "أنشئ إعلاناً", language: model.language))
-                    .font(.system(size: 26, weight: .bold))
-                    .foregroundStyle(.white)
-                Text(Copy.text(
-                    "Send us your ad to publish on our social channels.",
-                    "أرسل إعلانك لنشره على قنواتنا.",
-                    language: model.language
-                ))
-                .font(AppFont.secondary)
-                .foregroundStyle(.white.opacity(0.78))
-                .fixedSize(horizontal: false, vertical: true)
-                Button {
-                    Keyboard.dismiss()
-                    if model.activeBusiness == nil {
-                        model.tab = 3
-                    } else {
-                        showNewAd = true
-                    }
-                } label: {
-                    Text(Copy.text("+ New ad", "+ إعلان جديد", language: model.language))
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(ink)
-                        .padding(.horizontal, 16)
-                        .frame(minHeight: 40)
-                        .background(Capsule().fill(Color.white))
-                }
-                .padding(.top, 6)
-                .accessibilityHint(Copy.text(
-                    "Starts a new ad. It does not buy media or publish.",
-                    "يبدأ إعلاناً جديداً. لا يشتري وسائط ولا ينشر.",
-                    language: model.language
-                ))
-            }
-            Spacer(minLength: 0)
-            HomePhoneMark()
-        }
-        .padding(AppSpacing.lg)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(card)
-        .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
-    }
-
-    private var recentAds: some View {
-        VStack(alignment: .leading, spacing: AppSpacing.sm) {
-            HStack {
-                Text(Copy.text("Recent ads", "الإعلانات الأخيرة", language: model.language))
-                    .font(.system(size: 22, weight: .bold))
-                    .foregroundStyle(ink)
-                Spacer()
-                Button(Copy.text("View all", "عرض الكل", language: model.language)) { showAllAds = true }
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(purple)
-            }
-            if model.campaigns.isEmpty {
-                Text(Copy.text(
-                    "No ads yet. Create one and it will show up here.",
-                    "لا إعلانات بعد. أنشئ إعلاناً ليظهر هنا.",
-                    language: model.language
-                ))
-                .font(AppFont.secondary)
-                .foregroundStyle(muted)
-                .padding(AppSpacing.md)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.white)
-                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-            } else {
-                ForEach(Array(model.campaigns.prefix(3))) { item in
-                    Button {
-                        Task { await model.openCampaign(item.id) }
-                    } label: {
-                        HStack(spacing: AppSpacing.md) {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(item.displayName)
-                                    .font(.system(size: 16, weight: .semibold))
-                                    .foregroundStyle(ink)
-                                    .lineLimit(1)
-                                Text(statusLine(item))
-                                    .font(.system(size: 13))
-                                    .foregroundStyle(muted)
-                                    .lineLimit(2)
-                            }
-                            Spacer(minLength: AppSpacing.sm)
-                            if let pill = statusPill(item) {
-                                Text(pill.title)
-                                    .font(.system(size: 12, weight: .semibold))
-                                    .foregroundStyle(pill.foreground)
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 6)
-                                    .background(Capsule().fill(pill.background))
-                            }
-                        }
-                        .padding(AppSpacing.md)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Color.white)
-                        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                    }
-                    .accessibilityHint(Copy.text("Opens this ad", "يفتح هذا الإعلان", language: model.language))
-                }
-            }
-        }
-    }
-
-    private var performanceRow: some View {
-        Button {
-            model.tab = 1
-        } label: {
-            HStack(spacing: AppSpacing.md) {
-                Image(systemName: "chart.bar")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(purple)
-                    .frame(width: 36, height: 36)
-                    .background(Circle().fill(purple.opacity(0.12)))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(Copy.text("Ad performance", "أداء الإعلانات", language: model.language))
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(ink)
-                    Text(Copy.text(
-                        "Views, reach, saves, and shares for your ads",
-                        "المشاهدات والوصول والحفظ والمشاركات لإعلاناتك",
-                        language: model.language
-                    ))
-                    .font(.system(size: 13))
-                    .foregroundStyle(muted)
-                }
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(muted)
-            }
-            .padding(AppSpacing.md)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.white)
-            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-        }
-        .buttonStyle(.plain)
-        .accessibilityHint(Copy.text(
-            "Opens your ads and the numbers Instagram has measured.",
-            "يفتح إعلاناتك والأرقام التي قاسها إنستغرام.",
-            language: model.language
-        ))
-    }
-
-    private var publishingRow: some View {
-        Button {
-            showPublishing = true
-        } label: {
-            HStack(spacing: AppSpacing.md) {
-                Image(systemName: "megaphone")
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(purple)
-                    .frame(width: 36, height: 36)
-                    .background(Circle().fill(purple.opacity(0.12)))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(Copy.text("How publishing works", "كيف يعمل النشر", language: model.language))
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(ink)
-                    Text(Copy.text("From submission to social post", "من الإرسال إلى المنشور", language: model.language))
-                        .font(.system(size: 13))
-                        .foregroundStyle(muted)
-                }
-                Spacer(minLength: 0)
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(muted)
-            }
-            .padding(AppSpacing.md)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.white)
-            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-        }
-    }
-
-    private var publishingSheet: some View {
-        NavigationStack {
-            VStack(alignment: .leading, spacing: AppSpacing.md) {
-                Text(Copy.text(
-                    "You send an ad request. Paid images and video run only after you confirm a price. Nothing is posted until you approve it and an administrator authorizes the agency Instagram account.",
-                    "ترسل طلب إعلان. الصور والفيديو المدفوع يعملان فقط بعد أن تؤكد السعر. لا يُنشر شيء حتى توافق ويفوّض المسؤول حساب إنستغرام الخاص بالوكالة.",
-                    language: model.language
-                ))
-                .font(AppFont.secondary)
-                .foregroundStyle(ink)
-                Spacer()
-            }
-            .padding(AppSpacing.lg)
-            .navigationTitle(Copy.text("How publishing works", "كيف يعمل النشر", language: model.language))
+            .background(AppColor.background)
+            .foregroundStyle(AppColor.foreground)
             .navigationBarTitleDisplayMode(.inline)
-        }
-        .presentationDetents([.medium])
-    }
-
-    private func statusLine(_ item: Campaign) -> String {
-        if item.publications.contains(where: { $0.status == "published" }) {
-            return Copy.text("Published on the agency Instagram account.", "نُشر على حساب إنستغرام الخاص بالوكالة.", language: model.language)
-        }
-        if item.publications.contains(where: { $0.status == "pending_admin" }) {
-            return Copy.text("Approved and waiting for agency review.", "تمت الموافقة وهو بانتظار مراجعة الوكالة.", language: model.language)
-        }
-        if item.publications.contains(where: { $0.status == "authorized" }) {
-            return Copy.text("Authorized and waiting to publish.", "مفوّض وبانتظار النشر.", language: model.language)
-        }
-        if item.generationStatus == "generating" {
-            return Copy.text("Generation is in progress.", "التوليد قيد التنفيذ.", language: model.language)
-        }
-        if item.generationStatus == "failed" {
-            return Copy.text("Generation failed. Open the ad to see the error and retry.", "تعذّر الإنشاء. افتح الإعلان لرؤية الخطأ والمحاولة مجدداً.", language: model.language)
-        }
-        if item.generationStatus == "ready" {
-            return Copy.text("Your ad is ready. Open it to view the result.", "إعلانك جاهز. افتحه لرؤية النتيجة.", language: model.language)
-        }
-        switch item.status {
-        case "drafting":
-            return Copy.text("Draft. The brief is still open.", "مسودة. الملخص ما زال مفتوحاً.", language: model.language)
-        case "brief_ready":
-            return Copy.text("Ready to generate. Open to choose your ad and confirm the price.", "جاهز للإنشاء. افتح الإعلان لاختيار الفكرة وتأكيد السعر.", language: model.language)
-        case "confirmed":
-            return Copy.text("Confirmed. Media runs only after you authorize it.", "مؤكد. الوسائط تعمل فقط بعد تفويضك.", language: model.language)
-        default:
-            return item.status
-        }
-    }
-
-    private func statusPill(_ item: Campaign) -> HomeStatusPill? {
-        if item.publications.contains(where: { $0.status == "published" }) {
-            return HomeStatusPill(
-                title: Copy.text("Published", "منشور", language: model.language),
-                foreground: Color(red: 0.08, green: 0.38, blue: 0.22),
-                background: Color(red: 0.84, green: 0.95, blue: 0.86)
-            )
-        }
-        if item.publications.contains(where: { $0.status == "pending_admin" || $0.status == "authorized" }) {
-            return HomeStatusPill(
-                title: Copy.text("In review", "قيد المراجعة", language: model.language),
-                foreground: Color(red: 0.45, green: 0.28, blue: 0.05),
-                background: Color(red: 1.0, green: 0.93, blue: 0.78)
-            )
-        }
-        if item.status == "drafting" || item.status == "brief_ready" {
-            return HomeStatusPill(
-                title: item.status == "brief_ready"
-                    ? Copy.text("Generate ad", "إنشاء الإعلان", language: model.language)
-                    : Copy.text("Complete brief", "أكمل الملخص", language: model.language),
-                foreground: Color(red: 0.25, green: 0.25, blue: 0.28),
-                background: Color(red: 0.91, green: 0.91, blue: 0.93)
-            )
-        }
-        return nil
-    }
-}
-
-private struct HomeStatusPill {
-    var title: String
-    var foreground: Color
-    var background: Color
-}
-
-private struct HomePhoneMark: View {
-    var body: some View {
-        RoundedRectangle(cornerRadius: 18, style: .continuous)
-            .stroke(Color.white.opacity(0.85), lineWidth: 2)
-            .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(Color.white.opacity(0.08)))
-            .frame(width: 72, height: 120)
-            .overlay {
-                VStack(spacing: 8) {
-                    RoundedRectangle(cornerRadius: 2, style: .continuous)
-                        .fill(Color.white.opacity(0.7))
-                        .frame(width: 28, height: 4)
-                    Image(systemName: "play.fill")
-                        .font(.system(size: 16, weight: .bold))
-                        .foregroundStyle(.white)
-                    Spacer(minLength: 0)
+            .toolbar {
+                ToolbarItem(placement: .principal) {
+                    Text("AD Pilot").font(AppFont.section.font(arabic: false))
                 }
-                .padding(.top, 14)
-                .padding(.bottom, 12)
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Button(copy("Open Assistant", "فتح المساعد"), systemImage: "bubble.left") { model.tab = 3 }
+                        Button(copy("Manage workspace", "إدارة مساحة العمل"), systemImage: "person.crop.circle") { model.tab = 4 }
+                        Button(copy("Open manual brief", "فتح الموجز اليدوي"), systemImage: "doc.text") { showManualBrief = true }
+                    } label: { Image(systemName: "ellipsis.circle") }
+                    .accessibilityLabel(copy("Ad creation options", "خيارات إنشاء الإعلان"))
+                }
             }
-            .accessibilityHidden(true)
+            .fullScreenCover(isPresented: $showManualBrief) { NewAdFlow() }
+            .refreshable { await model.refreshLists() }
+            .task(id: model.tab) {
+                if model.tab == 0 { await model.refreshLists() }
+            }
+        }
     }
-}
 
+    private var greeting: some View {
+        VStack(alignment: .leading, spacing: AppSpacing.sm) {
+            Label(workspaceTitle, systemImage: model.customer?.usesPersonalWorkspace == true ? "person" : "building.2")
+                .appFont(.fieldLabel)
+                .foregroundStyle(AppColor.mutedForeground)
+            let name = model.customer?.name.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            Text(name.isEmpty ? copy("Welcome", "أهلاً") : copy("Hello, \(name)", "أهلاً، \(name)"))
+                .appFont(.largeTitle).accessibilityAddTraits(.isHeader)
+            Text(copy("What are you working on today?", "ما الذي تعمل عليه اليوم؟"))
+                .appFont(.secondary).foregroundStyle(AppColor.mutedForeground)
+        }
+    }
+
+    private var workspaceTitle: String {
+        if model.customer?.usesPersonalWorkspace == true { return copy("Personal workspace", "مساحة العمل الشخصية") }
+        let name = model.activeBusiness?.name ?? ""
+        return name.isEmpty ? copy("Business workspace", "مساحة عمل النشاط التجاري") : name
+    }
+
+    private var quickActions: some View {
+        VStack(spacing: 0) {
+            AppButton(copy("Create an ad", "أنشئ إعلاناً"), systemImage: "plus", imageEdge: .leading) {
+                model.startAssistant(with: copy("I’d like to create an advertisement.", "أريد إنشاء إعلان."))
+            }
+            Button {
+                model.startAssistant(with: copy("Help me plan a campaign.", "ساعدني في تخطيط حملة."))
+            } label: {
+                WorkspaceRow(icon: "calendar", title: copy("Plan a campaign", "خطّط لحملة"), showsDisclosure: true)
+                    .padding(.horizontal, AppSpacing.xs)
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    private var recentWork: some View {
+        VStack(alignment: .leading, spacing: AppSpacing.sm) {
+            StudioSectionHeading(title: copy("Recent work", "أحدث الأعمال")) {
+                Button {
+                    model.tab = 1
+                } label: {
+                    Label(copy("My Ads", "إعلاناتي"), systemImage: "chevron.forward")
+                        .labelStyle(.titleAndIcon)
+                        .appFont(.caption, weight: .semibold)
+                        .padding(.leading, AppSpacing.xs)
+                        .frame(minHeight: 44)
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(AppColor.mutedForeground)
+            }
+            if ads.isEmpty {
+                Text(copy("Your finished ads will appear here.", "ستظهر إعلاناتك الجاهزة هنا."))
+                    .appFont(.secondary).foregroundStyle(AppColor.mutedForeground)
+            } else {
+                ScrollView(.horizontal) {
+                    LazyHStack(alignment: .top, spacing: AppSpacing.sm) {
+                        ForEach(ads) { campaign in
+                            Button { Task { await model.openCampaign(campaign.id) } } label: {
+                                CampaignTile(campaign: campaign)
+                                    .containerRelativeFrame(.horizontal, count: 9, span: 4, spacing: AppSpacing.sm)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+                .scrollIndicators(.hidden)
+            }
+        }
+    }
+
+    private var activeCampaigns: some View {
+        VStack(alignment: .leading, spacing: AppSpacing.xs) {
+            StudioSectionHeading(copy("Active campaigns", "الحملات النشطة"))
+            if active.isEmpty {
+                Text(copy("There are no campaigns in progress.", "لا توجد حملات قيد العمل حالياً."))
+                    .appFont(.secondary).foregroundStyle(AppColor.mutedForeground)
+            } else {
+                ForEach(active) { campaign in
+                    Button { Task { await model.openCampaign(campaign.id) } } label: {
+                        WorkspaceRow(icon: "calendar", title: campaign.displayName,
+                                     detail: campaign.stage(language: model.language), showsDisclosure: true)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+
+    private var studios: some View {
+        VStack(alignment: .leading, spacing: AppSpacing.xxs) {
+            StudioSectionHeading(copy("Creative studios", "الاستوديوهات الإبداعية"))
+            WorkspaceRow(icon: "swatchpalette", title: copy("Brand Studio", "استوديو العلامة"), detail: copy("Coming soon", "قريباً"))
+            WorkspaceRow(icon: "film", title: copy("Video Studio", "استوديو الفيديو"), detail: copy("Coming soon", "قريباً"))
+        }
+    }
+
+    private func copy(_ en: String, _ ar: String) -> String { Copy.text(en, ar, language: model.language) }
+}
 
 struct CreativeImage: View {
     @EnvironmentObject private var model: AppModel
     let id: String
     var name: String = ""
+    var allowsSharing = true
+    var maximumHeight: CGFloat? = nil
+    var onLoad: ((String, Bool) -> Void)? = nil
     @State private var image: UIImage?
     @State private var shareFile: URL?
     @State private var failed = false
+    @State private var retry = 0
 
     var body: some View {
         Group {
@@ -482,38 +258,48 @@ struct CreativeImage: View {
                 Image(uiImage: image)
                     .resizable()
                     .scaledToFit()
+                    .frame(maxHeight: maximumHeight)
                     .clipShape(RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous))
                     .overlay(alignment: .topLeading) {
                         AdNamePlate(name: name)
                             .padding(AppSpacing.sm)
                     }
-                if let file = shareFile {
+                if allowsSharing, let file = shareFile {
                     ShareLink(item: file) {
                         Text(Copy.text("Share", "مشاركة", language: model.language))
-                            .font(AppFont.button)
+                            .appFont(.button)
                             .frame(maxWidth: .infinity, minHeight: 44)
                     }
                     .accessibilityLabel(Copy.text("Share", "مشاركة", language: model.language))
                 }
             } else if failed {
                 Text(Copy.text("Image could not be loaded", "تعذر تحميل الصورة", language: model.language))
-                    .font(AppFont.secondary)
+                    .appFont(.secondary)
                     .foregroundStyle(AppColor.destructive)
+                Button(Copy.text("Retry image", "أعد تحميل الصورة", language: model.language)) { retry += 1 }
             } else {
                 AppSkeleton(rows: 1)
             }
         }
-        .task(id: id) {
+        .task(id: "\(id)-\(retry)-\(allowsSharing)") {
+            image = nil
+            failed = false
+            shareFile = nil
+            onLoad?(id, false)
             do {
                 let data = try await model.creativeData(id)
-                image = UIImage(data: data)
+                guard !Task.isCancelled else { return }
+                image = UIImage(data: data)?.preparingForDisplay()
                 failed = image == nil
-                if image != nil {
+                onLoad?(id, !failed)
+                if allowsSharing, let image, let jpeg = image.jpegData(compressionQuality: 0.98) {
                     let url = FileManager.default.temporaryDirectory.appendingPathComponent("adpilot-\(id).jpg")
-                    try? data.write(to: url)
-                    shareFile = url
+                    // Keep the delivered JPEG byte-for-byte when appropriate.
+                    let export = data.starts(with: [0xff, 0xd8]) ? data : jpeg
+                    if (try? export.write(to: url, options: .atomic)) != nil { shareFile = url }
                 }
             } catch {
+                guard !Task.isCancelled else { return }
                 failed = true
             }
         }
@@ -541,13 +327,13 @@ struct CreativeVideo: View {
                 if let file = shareFile {
                     ShareLink(item: file) {
                         Text(Copy.text("Share video", "شارك الفيديو", language: model.language))
-                            .font(AppFont.button)
+                            .appFont(.button)
                             .frame(maxWidth: .infinity, minHeight: 44)
                     }
                 }
             } else if failed {
                 Text(Copy.text("Video could not be loaded", "تعذر تحميل الفيديو", language: model.language))
-                    .font(AppFont.secondary)
+                    .appFont(.secondary)
                     .foregroundStyle(AppColor.destructive)
             } else {
                 AppSkeleton(rows: 1)
@@ -636,7 +422,7 @@ struct ReelsView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color.black)
+            .background(ads.isEmpty ? AppColor.background : Color.black)
             .navigationTitle(Copy.text("Reels", "ريلز", language: model.language))
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(AppColor.background, for: .navigationBar)
@@ -709,8 +495,7 @@ private struct ReelPage: View {
     let openAdvertiser: () -> Void
 
     var body: some View {
-        ZStack(alignment: .bottomLeading) {
-            Color.black
+        VStack(spacing: 0) {
             GeometryReader { geometry in
                 Group {
                     if reel.kind == "video" { ReelVideo(id: reel.id, playing: playing) }
@@ -719,69 +504,59 @@ private struct ReelPage: View {
                 .frame(width: geometry.size.width, height: geometry.size.height)
                 .clipped()
             }
-            LinearGradient(stops: [.init(color: .clear, location: 0.35), .init(color: .black.opacity(0.88), location: 1)],
-                           startPoint: .top, endPoint: .bottom)
-                .allowsHitTesting(false)
-            HStack(alignment: .bottom, spacing: AppSpacing.md) {
-                caption
-                Spacer(minLength: 0)
+            VStack(alignment: .leading, spacing: 0) {
+                Button(action: openAdvertiser) {
+                    HStack(spacing: AppSpacing.xs) {
+                        ReelAvatar(name: reel.advertiserName, size: 30)
+                        Text(reel.advertiserName).appFont(.fieldLabel, weight: .semibold).lineLimit(1)
+                        Image(systemName: "chevron.forward").font(.caption2.weight(.semibold))
+                    }
+                    .foregroundStyle(.white)
+                    .frame(minHeight: 44, alignment: .leading)
+                }
+                .buttonStyle(.plain)
+                if !reel.caption.isEmpty {
+                    Text(reel.caption)
+                        .appFont(.caption)
+                        .foregroundStyle(.white.opacity(0.72))
+                        .lineLimit(2)
+                }
                 actions
             }
             .padding(.horizontal, AppSpacing.lg)
-            .padding(.bottom, AppSpacing.xl + AppSpacing.lg)
+            .padding(.top, AppSpacing.xxs)
+            .padding(.bottom, AppSpacing.md)
         }
+        .background(Color.black)
         .clipped()
         .accessibilityElement(children: .contain)
     }
 
-    private var caption: some View {
-        VStack(alignment: .leading, spacing: AppSpacing.sm) {
-            Button(action: openAdvertiser) {
-                HStack(spacing: 5) {
-                    Text(reel.advertiserName).font(AppFont.section).lineLimit(2)
-                    Image(systemName: "chevron.right").font(.caption2.bold())
-                }
-                .foregroundStyle(.white)
-                .frame(minHeight: 44, alignment: .leading)
-            }
-            .buttonStyle(.plain)
-            if !reel.caption.isEmpty {
-                Text(reel.caption).font(AppFont.secondary).foregroundStyle(.white.opacity(0.9)).lineLimit(3)
-            }
-            if let url = reel.orderUrl {
-                Link(destination: url) {
-                    Label(Copy.text("Shop", "تسوّق", language: model.language), systemImage: "arrow.up.right")
-                        .font(.subheadline.weight(.semibold))
-                        .padding(.horizontal, 15)
-                        .frame(minHeight: 44)
-                        .foregroundStyle(.white)
-                        .background(.white.opacity(0.17), in: Capsule())
-                }
-            }
-        }
-        .multilineTextAlignment(.leading)
-    }
-
     private var actions: some View {
-        VStack(spacing: 13) {
-            Button(action: openAdvertiser) { ReelAvatar(name: reel.advertiserName, size: 48) }
-                .buttonStyle(.plain)
-                .accessibilityLabel(Copy.text("Open \(reel.advertiserName)’s profile", "افتح ملف \(reel.advertiserName)", language: model.language))
+        HStack(spacing: AppSpacing.xs) {
             Button(action: toggleLike) {
                 ReelAction(icon: reel.liked == true ? "heart.fill" : "heart", count: reel.likeCount ?? 0, active: reel.liked == true)
             }
-            .buttonStyle(.plain)
             .disabled(savingLike)
             .accessibilityLabel(reel.liked == true ? Copy.text("Unlike", "إلغاء الإعجاب", language: model.language) : Copy.text("Like", "إعجاب", language: model.language))
             .accessibilityValue((reel.likeCount ?? 0).formatted())
             Button(action: openComments) { ReelAction(icon: "bubble", count: reel.commentCount ?? 0) }
-                .buttonStyle(.plain)
                 .accessibilityLabel(Copy.text("Comments", "التعليقات", language: model.language))
                 .accessibilityValue((reel.commentCount ?? 0).formatted())
             ShareLink(item: reel.shareURL) { ReelAction(icon: "square.and.arrow.up") }
-                .buttonStyle(.plain)
                 .accessibilityLabel(Copy.text("Share ad", "مشاركة الإعلان", language: model.language))
+            Spacer(minLength: 0)
+            if let url = reel.orderUrl {
+                Link(destination: url) {
+                    Image(systemName: "arrow.up.right")
+                        .appFont(.button)
+                        .foregroundStyle(.white)
+                        .frame(width: 44, height: 44)
+                }
+                .accessibilityLabel(Copy.text("Shop", "تسوّق", language: model.language))
+            }
         }
+        .buttonStyle(.plain)
     }
 }
 
@@ -791,14 +566,10 @@ private struct ReelAvatar: View {
 
     var body: some View {
         Text(String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(1)).uppercased())
-            .font(.system(size: size * 0.4, weight: .heavy, design: .rounded))
-            .foregroundStyle(.white)
+            .font(.system(size: size * 0.4, weight: .semibold))
+            .foregroundStyle(AppColor.midnight)
             .frame(width: size, height: size)
-            .background {
-                Circle().fill(LinearGradient(colors: [Color(red: 0.66, green: 0.36, blue: 0.99), Color(red: 0.35, green: 0.18, blue: 0.78)],
-                                             startPoint: .topLeading, endPoint: .bottomTrailing))
-            }
-            .overlay { Circle().strokeBorder(.white.opacity(0.65), lineWidth: 2) }
+            .background(AppColor.lavender, in: Circle())
             .accessibilityHidden(true)
     }
 }
@@ -809,19 +580,15 @@ private struct ReelAction: View {
     var active = false
 
     var body: some View {
-        VStack(spacing: 3) {
-            Image(systemName: icon)
-                .font(.system(size: 21, weight: .semibold))
-                .foregroundStyle(active ? Color(red: 1, green: 0.40, blue: 0.57) : .white)
-                .frame(width: 46, height: 46)
-                .background(.black.opacity(0.38), in: Circle())
-                .overlay { Circle().strokeBorder(.white.opacity(0.2), lineWidth: 1) }
-            if let count {
-                Text(count.formatted(.number.notation(.compactName)))
-                    .font(.caption2.weight(.semibold)).foregroundStyle(.white)
-                    .shadow(color: .black, radius: 2)
+        HStack(spacing: AppSpacing.xxs) {
+            Image(systemName: icon).font(.body.weight(.medium))
+            if let count, count > 0 {
+                Text(count.formatted(.number.notation(.compactName))).appFont(.caption)
             }
         }
+        .foregroundStyle(active ? AppColor.lavender : .white)
+        .frame(minWidth: 44, minHeight: 44)
+        .contentShape(Rectangle())
         .accessibilityHidden(true)
     }
 }
@@ -844,7 +611,7 @@ private struct ReelCommentsView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: AppSpacing.md) {
                     if let error {
-                        Text(error).font(AppFont.caption).foregroundStyle(AppColor.destructive)
+                        Text(error).appFont(.caption).foregroundStyle(AppColor.destructive)
                         if !loaded {
                             Button(local("Retry", "أعد المحاولة")) { Task { await load() } }.disabled(busy)
                         }
@@ -973,7 +740,7 @@ private struct AdvertiserPage: View {
                         ProgressView().frame(maxWidth: .infinity)
                     }
                     if let error {
-                        Text(error).font(AppFont.caption).foregroundStyle(AppColor.destructive)
+                        Text(error).appFont(.caption).foregroundStyle(AppColor.destructive)
                         Button(local("Retry", "أعد المحاولة")) {
                             Task { await load(before: profile == nil ? nil : next) }
                         }
@@ -997,17 +764,17 @@ private struct AdvertiserPage: View {
             HStack(alignment: .center, spacing: AppSpacing.md) {
                 ReelAvatar(name: name, size: 68)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(name).font(AppFont.screenTitle)
+                    Text(name).appFont(.screenTitle)
                     if let profile {
                         Text(profile.isIndividual ? local("Creator", "منشئ محتوى") : local("Business", "شركة"))
-                            .font(AppFont.caption).foregroundStyle(AppColor.mutedForeground)
+                            .appFont(.caption).foregroundStyle(AppColor.mutedForeground)
                     }
                 }
             }
             if let url = orderURL {
                 Link(destination: url) {
                     Label(local("Visit store", "زيارة المتجر"), systemImage: "arrow.up.right")
-                        .font(AppFont.button)
+                        .appFont(.button)
                         .foregroundStyle(.white)
                         .frame(maxWidth: .infinity, minHeight: 46)
                         .background(AppColor.primary, in: Capsule())
@@ -1058,7 +825,7 @@ private struct AdvertiserPage: View {
             }
             LinearGradient(colors: [.clear, .black.opacity(0.86)], startPoint: .center, endPoint: .bottom)
             Text(ad.caption.isEmpty ? local(ad.kind == "video" ? "Video ad" : "Image ad", ad.kind == "video" ? "إعلان فيديو" : "إعلان مصوّر") : ad.caption)
-                .font(AppFont.caption).foregroundStyle(.white).lineLimit(2)
+                .appFont(.caption).foregroundStyle(.white).lineLimit(2)
                 .multilineTextAlignment(.leading).padding(AppSpacing.sm)
         }
         .frame(height: 190)
@@ -1075,9 +842,9 @@ private struct AdvertiserPage: View {
                     Image(systemName: "bag").foregroundStyle(AppColor.primary).padding(9)
                         .background(AppColor.primary.opacity(0.13), in: RoundedRectangle(cornerRadius: 10))
                     VStack(alignment: .leading, spacing: 5) {
-                        Text(product.name).font(AppFont.section)
+                        Text(product.name).appFont(.section)
                         if !product.description.isEmpty {
-                            Text(product.description).font(AppFont.secondary).foregroundStyle(AppColor.mutedForeground)
+                            Text(product.description).appFont(.secondary).foregroundStyle(AppColor.mutedForeground)
                         }
                     }
                 }
@@ -1128,7 +895,7 @@ private struct ReelAdDetail: View {
                 .frame(height: 460)
                 .background(.black)
                 .clipShape(RoundedRectangle(cornerRadius: AppRadius.card))
-                if !reel.caption.isEmpty { Text(reel.caption).font(AppFont.secondary) }
+                if !reel.caption.isEmpty { Text(reel.caption).appFont(.secondary) }
             }
             .padding(AppSpacing.lg)
         }
@@ -1169,12 +936,12 @@ private struct ReelStill: View {
             if let image {
                 Image(uiImage: image)
                     .resizable()
-                    .scaledToFill()
+                    .scaledToFit()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .clipped()
             } else if failed {
                 Text(Copy.text("Image could not be loaded", "تعذر تحميل الصورة", language: model.language))
-                    .font(AppFont.secondary)
+                    .appFont(.secondary)
                     .foregroundStyle(.white)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -1208,7 +975,7 @@ private struct ReelVideo: View {
                 ReelPlayerLayer(player: player)
             } else if failed {
                 Text(Copy.text("Video could not be loaded", "تعذر تحميل الفيديو", language: model.language))
-                    .font(AppFont.secondary)
+                    .appFont(.secondary)
                     .foregroundStyle(.white)
             } else {
                 ProgressView().tint(.white)
@@ -1259,7 +1026,7 @@ private struct ReelPlayerLayer: UIViewRepresentable {
     func makeUIView(context: Context) -> ReelPlayerView {
         let view = ReelPlayerView()
         view.playerLayer.player = player
-        view.playerLayer.videoGravity = .resizeAspectFill
+        view.playerLayer.videoGravity = .resizeAspect
         return view
     }
 
@@ -1299,7 +1066,7 @@ struct BusinessTab: View {
                             } label: {
                                 VStack(alignment: .leading, spacing: AppSpacing.xs) {
                                     Text(business.name.isEmpty ? Copy.text("New business", "عمل جديد", language: model.language) : business.name)
-                                        .font(AppFont.body)
+                                        .appFont(.body)
                                         .foregroundStyle(AppColor.foreground)
                                     if business.isActive {
                                         AppBadge(
@@ -1337,102 +1104,273 @@ struct BusinessTab: View {
 struct BusinessChat: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let businessId: String
+    var showsTabBar = false
+    var manageBusinesses: (() -> Void)? = nil
     @State private var business: Business?
+    @Environment(\.colorScheme) private var colorScheme
     @State private var draft = ""
+    @State private var loadedDraftScope: String?
+    @State private var sending = false
+    @State private var businessError: String?
+    @State private var catalog: [CatalogProduct] = []
+    @State private var currentCampaign: Campaign?
+    @State private var thread: AssistantConversation?
+    @State private var showConversations = false
+    @State private var showCatalog = false
+    @State private var switchingThread = false
+    private var threadKey: String { "adpilot.assistant.thread." + businessId }
+    private var draftScope: String {
+        showsTabBar ? "assistant-\(businessId)-\(thread?.id ?? "new")" : "workspace-\(businessId)"
+    }
+    private var workspaceMessages: [ChatMessage] {
+        showsTabBar ? thread?.messages ?? [] : business?.onboardingState.messages ?? []
+    }
+    private var activeCampaignID: String? {
+        showsTabBar ? thread?.campaignId : business?.onboardingState.marketingDraftId
+    }
+
+    @State private var pickedPhoto: PhotosPickerItem?
+    @State private var attachedPhoto: Data?
+    @State private var uploadedPhotoID: String?
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: AppSpacing.md) {
-                if let business {
-                    Text(business.name.isEmpty ? Copy.text("New business", "عمل جديد", language: model.language) : business.name)
-                        .font(AppFont.screenTitle)
-                        .foregroundStyle(AppColor.foreground)
-                    if !business.isActive {
-                        AppButton(Copy.text("Use for ads", "استخدمه للإعلانات", language: model.language)) {
-                            Task {
-                                model.errorMessage = nil
-                                await model.activateBusiness(business.id)
-                                await reload()
-                                AppHaptic.notify(success: model.errorMessage == nil)
+        ScrollViewReader { scroll in
+            ScrollView {
+                VStack(alignment: .leading, spacing: AppSpacing.md) {
+                    if let business {
+                        if !showsTabBar {
+                            Text(business.name.isEmpty ? copy("New business", "عمل جديد") : business.name)
+                                .appFont(.section).accessibilityAddTraits(.isHeader)
+                        }
+                        if !business.isActive || (!showsTabBar && model.localTestMode == nil) {
+                            DisclosureGroup(copy("Business settings", "إعدادات العمل")) {
+                                if !business.isActive {
+                                    AppButton(copy("Use for ads", "استخدمه للإعلانات")) {
+                                        Task {
+                                            await model.activateBusiness(business.id)
+                                            await reload()
+                                        }
+                                    }
+                                }
+                                if false { customerInstagramSection }
                             }
                         }
-                    }
-                    customerInstagramSection
-                    Text(Copy.text("Your business assistant", "مساعد أعمالك", language: model.language))
-                        .font(AppFont.section)
-                        .foregroundStyle(AppColor.foreground)
-                    ForEach(business.onboardingState.messages) { message in
-                        ChatBubble(text: message.text, isUser: message.role == "customer")
-                    }
-                    ChatComposer(
-                        text: $draft,
-                        placeholder: Copy.text("Describe your business or ask for advice", "صف عملك أو اطلب نصيحة", language: model.language),
-                        sendTitle: Copy.text("Send", "إرسال", language: model.language),
-                        onSend: {
+                        if thread?.archived == true {
+                            Label(copy("Archived conversation", "محادثة مؤرشفة"), systemImage: "archivebox")
+                                .appFont(.caption).foregroundStyle(AppColor.mutedForeground)
+                        }
+                        if workspaceMessages.isEmpty { assistantIntro }
+                        if !catalog.isEmpty && workspaceMessages.isEmpty { catalogAction }
+                        ChatMessages(messages: history, sending: sending, language: model.language, showsSavedAds: true,
+                                     reviewCampaignID: currentCampaign?.id == activeCampaignID ? activeCampaignID : nil) {
+                            guard let campaign = currentCampaign, campaign.id == activeCampaignID else { return }
                             Keyboard.dismiss()
-                            let text = draft
-                            draft = ""
-                            Task {
-                                model.errorMessage = nil
-                                await send(text: text)
-                                AppHaptic.notify(success: model.errorMessage == nil)
+                            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.20)) {
+                                if let image = campaign.creatives.first {
+                                    scroll.scrollTo(image.id, anchor: .top)
+                                } else if campaign.status == "confirmed", !campaign.hasSavedReference, campaign.mediaQuote != nil {
+                                    scroll.scrollTo("image-quote-" + campaign.id, anchor: .center)
+                                } else { scroll.scrollTo(campaign.id, anchor: .top) }
                             }
                         }
-                    )
-                } else {
-                    AppSkeleton(rows: 4)
+                        if let currentCampaign, currentCampaign.id == activeCampaignID,
+                           workspaceMessages.last?.advertisements?.isEmpty ?? true {
+                            AssistantWorkflow(campaign: Binding(
+                                get: { self.currentCampaign ?? currentCampaign },
+                                set: { self.currentCampaign = $0 }
+                            )) {
+                                if draft.isEmpty { draft = copy("I’d like to revise ", "أريد تعديل ") }
+                            }
+                            .id(currentCampaign.id)
+                        }
+                    } else if businessError != nil {
+                        Button(copy("Try loading the assistant again", "أعد تحميل المساعد")) { Task { await reload() } }
+                    } else {
+                        AppSkeleton(rows: 4)
+                    }
+                    if let businessError {
+                        Text(businessError).appFont(.caption).foregroundStyle(AppColor.destructive)
+                    }
+                    Color.clear.frame(height: 1).id("chat-bottom")
+                }
+                .padding(AppSpacing.lg)
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if business != nil && thread?.archived != true && !switchingThread {
+                    ChatComposer(text: $draft, sending: $sending, language: model.language,
+                                 picker: $pickedPhoto, hasPhoto: attachedPhoto != nil, attachmentPreview: attachedPhoto, onRemovePhoto: clearAttachment) { text in
+                        if uploadedPhotoID == nil, let attachedPhoto {
+                            uploadedPhotoID = try await model.uploadProductPhoto(businessId: businessId, data: attachedPhoto, filename: "assistant-photo.jpg")
+                        }
+                        try await sendMessage(text: text, photoID: uploadedPhotoID)
+                        clearAttachment()
+                        await loadCampaign()
+                    }
                 }
             }
-            .padding(AppSpacing.lg)
-        }
-        .scrollDismissesKeyboard(.interactively)
-        .background(AppColor.background)
-        .task { await reload() }
-        .onChange(of: scenePhase) { _, phase in
-            if phase == .active {
-                Task { await reload() }
+            .onChange(of: workspaceMessages.last?.id, initial: true) { _, id in
+                guard let id else { return }
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.20)) {
+                    if workspaceMessages.last?.reviewCampaignId == activeCampaignID, activeCampaignID != nil {
+                        scroll.scrollTo(id, anchor: .top)
+                    } else { scroll.scrollTo("chat-bottom", anchor: .bottom) }
+                }
+            }
+            .onChange(of: currentCampaign?.id) { _, id in
+                guard let id, let latest = workspaceMessages.last, latest.reviewCampaignId == id else { return }
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.20)) { scroll.scrollTo(latest.id, anchor: .top) }
+            }
+            .onChange(of: currentCampaign?.status) { previous, status in
+                guard previous == "brief_ready", status == "confirmed", let campaign = currentCampaign,
+                      campaign.id == activeCampaignID, campaign.mediaQuote != nil else { return }
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.20)) {
+                    scroll.scrollTo("image-quote-" + campaign.id, anchor: .center)
+                }
+            }
+            .onChange(of: currentCampaign?.creatives.first?.previewApproved) { _, approved in
+                guard approved == true, let image = currentCampaign?.creatives.first else { return }
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.20)) {
+                    scroll.scrollTo("image-review-" + image.id, anchor: .center)
+                }
+            }
+            .onChange(of: currentCampaign?.creatives.first?.id) { _, id in
+                guard let id, currentCampaign?.id == activeCampaignID else { return }
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.20)) { scroll.scrollTo(id, anchor: .top) }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.20)) { scroll.scrollTo("chat-bottom", anchor: .bottom) }
+            }
+            .onChange(of: sending) { _, active in
+                if active { withAnimation(reduceMotion ? nil : .easeOut(duration: 0.20)) { scroll.scrollTo("chat-bottom", anchor: .bottom) } }
             }
         }
+        .foregroundStyle(AppColor.foreground)
+        .background(AppColor.background.ignoresSafeArea())
+        .navigationTitle(copy("Assistant", "المساعد"))
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if showsTabBar {
+                ToolbarItemGroup(placement: .topBarLeading) {
+                    Button { Keyboard.dismiss(); toggleHistory(true) } label: { Image(systemName: "sidebar.leading") }
+                        .accessibilityLabel(copy("Conversations", "المحادثات"))
+                        .disabled(sending || switchingThread)
+                    Button { Task { await startThread() } } label: { Image(systemName: "square.and.pencil") }
+                        .accessibilityLabel(copy("New conversation", "محادثة جديدة"))
+                        .disabled(sending || switchingThread)
+                }
+            }
+            if !catalog.isEmpty || (model.customer?.usesPersonalWorkspace != true && manageBusinesses != nil) {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        if !catalog.isEmpty {
+                            Button(copy("Choose a product", "اختر منتجاً"), systemImage: "square.grid.2x2") {
+                                Keyboard.dismiss()
+                                showCatalog = true
+                            }
+                            .disabled(thread?.archived == true)
+                        }
+                        if model.customer?.usesPersonalWorkspace != true, let manageBusinesses {
+                            Button(copy("Manage businesses", "إدارة الأعمال"), systemImage: "building.2", action: manageBusinesses)
+                        }
+                    } label: { Image(systemName: "ellipsis") }
+                    .accessibilityLabel(copy("Assistant options", "خيارات المساعد"))
+                    .disabled(sending || switchingThread)
+                }
+            }
+            ToolbarItem(placement: .principal) {
+                VStack(spacing: 1) {
+                    Text(thread?.title ?? copy("Assistant", "المساعد"))
+                        .appFont(.fieldLabel, weight: .semibold)
+                        .lineLimit(1)
+                        .accessibilityAddTraits(.isHeader)
+                    if let label = model.localTestLabel {
+                        Text(label).font(.caption2).lineLimit(1).foregroundStyle(AppColor.mutedForeground)
+                    }
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .toolbarBackground(AppColor.background, for: .navigationBar)
+        .toolbarBackground(.visible, for: .navigationBar)
+        .toolbarColorScheme(colorScheme, for: .navigationBar)
+        .toolbar(showsTabBar ? .visible : .hidden, for: .tabBar)
+        .sheet(isPresented: $showCatalog) { productPicker }
+        .fullScreenCover(isPresented: $showConversations) {
+            conversationDrawer.presentationBackground(.clear)
+                .environment(\.layoutDirection, model.language == "ar" ? .rightToLeft : .leftToRight)
+        }
+        .task { await reload(); await consumeStarter() }
+        .onChange(of: draftScope, initial: true) { _, scope in loadDraft(scope) }
+        .onChange(of: draft) { _, text in
+            if loadedDraftScope == draftScope { ChatDraft.save(text, in: draftScope) }
+        }
+        .onChange(of: model.assistantStarter) { _, _ in
+            if showsTabBar { Task { await consumeStarter() } }
+        }
+        .onChange(of: model.assistantConversationToOpen) { _, id in
+            if showsTabBar, let id { Task { await openRequestedThread(id) } }
+        }
+        .task(id: pickedPhoto) {
+            guard let item = pickedPhoto else { return }
+            do {
+                guard let data = try await item.loadTransferable(type: Data.self),
+                      let image = UIImage(data: data),
+                      let jpeg = image.jpegData(compressionQuality: 0.85)
+                else { throw APIError.message(copy("The photo could not be read.", "تعذرت قراءة الصورة.")) }
+                guard !Task.isCancelled else { return }
+                attachedPhoto = jpeg
+                uploadedPhotoID = nil
+            } catch {
+                if !Task.isCancelled { businessError = error.localizedDescription }
+            }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active && !sending { Task { await reload() } }
+        }
     }
+
+    private func copy(_ en: String, _ ar: String) -> String { Copy.text(en, ar, language: model.language) }
 
     @ViewBuilder
     private var customerInstagramSection: some View {
         VStack(alignment: .leading, spacing: AppSpacing.sm) {
             Text(Copy.text("Your Instagram", "إنستغرامك", language: model.language))
-                .font(AppFont.section)
+                .appFont(.section)
                 .foregroundStyle(AppColor.foreground)
             Text(Copy.text(
                 "Connect your own Instagram for analysis. Facebook will ask you to sign in. Do not choose @adpilot.ae. That account is only for the agency.",
                 "اربط إنستغرامك للتحليل. سيطلب فيسبوك تسجيل الدخول. لا تختر @adpilot.ae. ذلك الحساب للوكالة فقط.",
                 language: model.language
             ))
-            .font(AppFont.caption)
+            .appFont(.caption)
             .foregroundStyle(AppColor.mutedForeground)
             Text(Copy.text(
                 "AdPilot never posts from your Instagram. Only an administrator connects the publishing account from the Queue tab.",
                 "أدبايلوت لا ينشر من إنستغرام الخاص بك. المسؤول وحده يربط حساب النشر من تبويب قائمة الانتظار.",
                 language: model.language
             ))
-            .font(AppFont.caption)
+            .appFont(.caption)
             .foregroundStyle(AppColor.mutedForeground)
             if let note = model.customerInstagram?.appReviewNote, !note.isEmpty {
                 Text(note)
-                    .font(AppFont.caption)
+                    .appFont(.caption)
                     .foregroundStyle(AppColor.mutedForeground)
             }
             if let ig = model.customerInstagram, ig.status == "connected" {
                 Text(Copy.text("Connected as", "متصل باسم", language: model.language) + " @" + (ig.username ?? ""))
-                    .font(AppFont.secondary)
+                    .appFont(.secondary)
                     .foregroundStyle(AppColor.primary)
             } else {
                 Text(Copy.text("Not connected", "غير متصل", language: model.language))
-                    .font(AppFont.secondary)
+                    .appFont(.secondary)
                     .foregroundStyle(AppColor.mutedForeground)
             }
             if let error = model.customerInstagram?.lastError, !error.isEmpty {
                 Text(error)
-                    .font(AppFont.caption)
+                    .appFont(.caption)
                     .foregroundStyle(AppColor.destructive)
             }
             AppButton(
@@ -1458,15 +1396,205 @@ struct BusinessChat: View {
         .clipShape(RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous))
     }
 
-    private func reload() async {
-        business = model.businesses.first { $0.id == businessId }
-        if business == nil { await model.refreshLists() }
-        business = model.businesses.first { $0.id == businessId }
-        await model.loadCustomerInstagram(businessId)
+    private var history: [ChatMessage] {
+        let workspace = workspaceMessages
+        let primaryIDs = Set(workspace.map(\.id))
+        let legacy = currentCampaign?.conversation.filter { !primaryIDs.contains($0.id) } ?? []
+        return (workspace + legacy).sorted { $0.at < $1.at }
     }
 
-    private func send(text: String? = nil, skipRemaining: Bool = false) async {
-        business = await model.sendBusiness(businessId, text: text, skipRemaining: skipRemaining) ?? business
+    private var assistantIntro: some View {
+        VStack(alignment: .leading, spacing: AppSpacing.sm) {
+            Text(copy("What would you like to create?", "ماذا تريد أن تصنع؟"))
+                .appFont(.largeTitle).accessibilityAddTraits(.isHeader)
+            Text(copy("Tell me what you’re promoting, or start with a product from your catalog.",
+                      "أخبرني بما تريد الترويج له أو اختر منتجاً من كتالوجك."))
+                .appFont(.secondary).foregroundStyle(AppColor.mutedForeground)
+            VStack(spacing: 0) {
+                Button {
+                    draft = copy("I’d like to create an advertisement.", "أريد إنشاء إعلان.")
+                } label: {
+                    WorkspaceRow(icon: "plus", title: copy("Create an ad", "أنشئ إعلاناً"), showsDisclosure: true)
+                }
+                StudioRule()
+                Button {
+                    draft = copy("Help me plan a campaign.", "ساعدني في تخطيط حملة.")
+                } label: {
+                    WorkspaceRow(icon: "calendar", title: copy("Plan a campaign", "خطّط لحملة"), showsDisclosure: true)
+                }
+            }
+            .buttonStyle(.plain)
+            .padding(.top, AppSpacing.sm)
+        }
+        .padding(.top, AppSpacing.xl)
+    }
+
+    private var catalogAction: some View {
+        Button { showCatalog = true } label: {
+            WorkspaceRow(icon: "square.grid.2x2", title: copy("Choose a product", "اختر منتجاً"), showsDisclosure: true)
+                .padding(AppSpacing.sm)
+                .background(AppColor.card, in: RoundedRectangle(cornerRadius: AppRadius.card))
+        }
+        .buttonStyle(.plain)
+        .disabled(sending || switchingThread || thread?.archived == true)
+    }
+
+    private var productPicker: some View {
+        NavigationStack {
+            ScrollView {
+                LazyVStack(spacing: AppSpacing.sm) {
+                    ForEach(catalog) { item in
+                        Button {
+                            showCatalog = false
+                            Task {
+                                guard !sending else { return }
+                                sending = true
+                                defer { sending = false }
+                                do {
+                                    try await sendMessage(productID: item.id)
+                                    await loadCampaign()
+                                } catch { businessError = error.localizedDescription }
+                            }
+                        } label: {
+                            CatalogProductRow(product: item, selected: currentCampaign?.assistantProductIDs.contains(item.id) == true)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(AppSpacing.lg)
+            }
+            .background(AppColor.background)
+            .navigationTitle(copy("Choose a product", "اختر منتجاً"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) {
+                Button(copy("Done", "تم")) { showCatalog = false }
+            }}
+        }
+        .environment(\.layoutDirection, model.language == "ar" ? .rightToLeft : .leftToRight)
+    }
+
+    private var conversationDrawer: some View {
+        GeometryReader { geometry in
+            ZStack(alignment: .leading) {
+                Button { toggleHistory(false) } label: {
+                    Color.black.opacity(0.38).ignoresSafeArea()
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(copy("Close conversation history", "أغلق سجل المحادثات"))
+                AssistantConversationPicker(businessID: businessId, activeID: thread?.id, onClose: { toggleHistory(false) }) { selected in
+                    await switchThread(selected)
+                }
+                .frame(width: min(370, geometry.size.width * 0.90))
+                .frame(maxHeight: .infinity)
+                .background(AppColor.card.ignoresSafeArea(edges: .vertical))
+                .accessibilityAddTraits(.isModal)
+            }
+        }
+    }
+
+    private func toggleHistory(_ open: Bool) {
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.19)) { showConversations = open }
+    }
+
+    private func clearAttachment() {
+        pickedPhoto = nil
+        attachedPhoto = nil
+        uploadedPhotoID = nil
+    }
+
+    private func loadCampaign() async {
+        guard let id = activeCampaignID else { currentCampaign = nil; return }
+        do {
+            let next = try await model.assistantCampaign(id)
+            if activeCampaignID == id { currentCampaign = next }
+        } catch { businessError = error.localizedDescription }
+    }
+
+    private func reload() async {
+        do {
+            business = try await model.assistantBusiness(businessId)
+            if model.customer?.usesPersonalWorkspace != true {
+                catalog = (try? await model.assistantCatalog(businessId)) ?? []
+                if model.localTestMode == nil { await model.loadCustomerInstagram(businessId) }
+            }
+            if showsTabBar {
+                if let requested = model.assistantConversationToOpen {
+                    await openRequestedThread(requested)
+                } else if let id = thread?.id ?? UserDefaults.standard.string(forKey: threadKey),
+                          let saved = try? await model.assistantConversation(businessId, id) {
+                    thread = saved
+                } else {
+                    let options = try await model.assistantConversations(businessId)
+                    if let recent = options.first(where: { !$0.archived }) {
+                        let saved = try await model.assistantConversation(businessId, recent.id)
+                        thread = saved
+                        UserDefaults.standard.set(saved.id, forKey: threadKey)
+                    }
+                }
+            }
+            await loadCampaign()
+        } catch { businessError = error.localizedDescription }
+    }
+
+    private func sendMessage(text: String = "", productID: String? = nil, photoID: String? = nil) async throws {
+        if showsTabBar {
+            let active: AssistantConversation
+            if let thread { active = thread }
+            else {
+                let pendingScope = draftScope
+                active = try await model.createAssistantConversation(businessId)
+                thread = active
+                ChatDraft.save(draft, in: draftScope)
+                ChatDraft.save("", in: pendingScope)
+                loadedDraftScope = draftScope
+                UserDefaults.standard.set(active.id, forKey: threadKey)
+            }
+            thread = try await model.assistantSend(businessId, threadID: active.id, text: text, productID: productID, photoID: photoID)
+        } else {
+            business = try await model.sendBusiness(businessId, text: text, productID: productID, photoID: photoID)
+        }
+    }
+
+    private func consumeStarter() async {
+        guard showsTabBar, business != nil, !sending, !switchingThread, let starter = model.assistantStarter else { return }
+        model.assistantStarter = nil
+        await startThread(prefill: starter)
+    }
+
+    private func startThread(prefill: String? = nil) async {
+        guard !sending && !switchingThread else { return }
+        switchingThread = true
+        defer { switchingThread = false }
+        do {
+            let created = try await model.createAssistantConversation(businessId)
+            await switchThread(created)
+            if let prefill { draft = prefill }
+        } catch { businessError = copy("Could not start a conversation.", "تعذّر بدء المحادثة.") }
+    }
+
+    private func switchThread(_ selected: AssistantConversation?) async {
+        if thread?.id != selected?.id {
+            clearAttachment()
+            currentCampaign = nil
+        }
+        businessError = nil
+        thread = selected
+        loadDraft(draftScope)
+        UserDefaults.standard.set(selected?.id, forKey: threadKey)
+        await loadCampaign()
+    }
+
+    private func loadDraft(_ scope: String) {
+        guard loadedDraftScope != scope else { return }
+        if let previous = loadedDraftScope { ChatDraft.save(draft, in: previous) }
+        loadedDraftScope = scope
+        draft = ChatDraft.read(scope)
+    }
+
+    private func openRequestedThread(_ id: String) async {
+        guard let selected = try? await model.assistantConversation(businessId, id) else { return }
+        model.assistantConversationToOpen = nil
+        await switchThread(selected)
     }
 }
 
@@ -1588,23 +1716,23 @@ private struct MarketingAgentCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: AppSpacing.sm) {
             Text(Copy.text("Marketing agent", "وكيل التسويق", language: model.language))
-                .font(AppFont.caption)
+                .appFont(.caption)
                 .foregroundStyle(AppColor.accent)
             Text(spoken)
-                .font(AppFont.secondary)
+                .appFont(.secondary)
                 .foregroundStyle(AppColor.foreground)
             ForEach(ideas) { idea in
                 VStack(alignment: .leading, spacing: 6) {
                     Text(idea.title)
-                        .font(AppFont.body)
+                        .appFont(.body)
                         .foregroundStyle(AppColor.foreground)
                     Text(idea.hook)
-                        .font(AppFont.caption)
+                        .appFont(.caption)
                         .foregroundStyle(AppColor.mutedForeground)
                     Button(Copy.text("Use this idea", "استخدم هذه الفكرة", language: model.language)) {
                         onConfirm(idea)
                     }
-                    .font(AppFont.button)
+                    .appFont(.button)
                     .frame(minHeight: 44)
                     .accessibilityHint(Copy.text(
                         "Starts a draft only. It does not buy media or publish.",
@@ -1800,7 +1928,7 @@ struct NewAdFlow: View {
                 "استخدم صورتك أو دعنا ننشئ الإعلان.",
                 language: language
             ))
-            .font(AppFont.secondary)
+            .appFont(.secondary)
             .foregroundStyle(muted)
             choiceCard(
                 selected: source == .photo,
@@ -1848,11 +1976,11 @@ struct NewAdFlow: View {
                     "إذا حلّلت ملفاً، نستخدم تلك الملاحظات لتكييف المحتوى الذي ننشئه.",
                     language: language
                 ))
-                .font(AppFont.caption)
+                .appFont(.caption)
                 .foregroundStyle(muted)
                 if let note = savedInsightLine {
                     Text(note)
-                        .font(AppFont.caption)
+                        .appFont(.caption)
                         .foregroundStyle(ink)
                 }
             }
@@ -1900,7 +2028,7 @@ struct NewAdFlow: View {
                     "راجع الفكرة المقترحة وسعرها في الخطوة التالية، ثم اضغط إنشاء الإعلان. ستظهر الصورة أو الفيديو الجاهز في الشاشة نفسها.",
                     language: model.language
                 ))
-                .font(AppFont.caption)
+                .appFont(.caption)
                 .foregroundStyle(muted)
             }
             .padding(AppSpacing.md)
@@ -1909,13 +2037,13 @@ struct NewAdFlow: View {
             .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
             if showsPersonalWorkspaceNote {
                 Text(personalWorkspaceNote)
-                    .font(AppFont.caption)
+                    .appFont(.caption)
                     .foregroundStyle(muted)
                     .accessibilityLabel(personalWorkspaceNote)
             }
             if !reviewError.isEmpty {
                 Text(reviewError)
-                    .font(AppFont.caption)
+                    .appFont(.caption)
                     .foregroundStyle(AppColor.destructive)
                     .accessibilityLabel(reviewError)
             }
@@ -1930,7 +2058,7 @@ struct NewAdFlow: View {
                     "ستراجع تفاصيلك قبل الإرسال.",
                     language: model.language
                 ))
-                .font(AppFont.caption)
+                .appFont(.caption)
                 .foregroundStyle(muted)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -2133,7 +2261,7 @@ struct NewAdFlow: View {
                         .font(.system(size: 16, weight: .semibold))
                         .foregroundStyle(ink)
                     Text(subtitle)
-                        .font(AppFont.caption)
+                        .appFont(.caption)
                         .foregroundStyle(muted)
                         .multilineTextAlignment(.leading)
                 }
@@ -2188,7 +2316,7 @@ struct NewAdFlow: View {
                     .foregroundStyle(purple)
             }
             Text(body)
-                .font(AppFont.secondary)
+                .appFont(.secondary)
                 .foregroundStyle(muted)
         }
         .padding(AppSpacing.md)
@@ -2198,180 +2326,7 @@ struct NewAdFlow: View {
     }
 }
 
-struct AccountView: View {
-    @EnvironmentObject private var model: AppModel
-    @State private var editing = false
-    @State private var profiles: [ProfileInstagram] = []
-    private let page = Color(red: 0.96, green: 0.96, blue: 0.97)
-    private let ink = Color(red: 0.09, green: 0.09, blue: 0.11)
-    private let muted = Color(red: 0.42, green: 0.42, blue: 0.46)
-    private let purple = Color(red: 0.45, green: 0.32, blue: 0.96)
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: AppSpacing.lg) {
-                    HStack(spacing: AppSpacing.sm) {
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .fill(purple)
-                            .frame(width: 36, height: 36)
-                            .overlay { Text("A").font(.system(size: 18, weight: .bold)).foregroundStyle(.white) }
-                        Text(Copy.text("Ad portal", "بوابة الإعلانات", language: model.language))
-                            .font(.system(size: 20, weight: .semibold))
-                            .foregroundStyle(ink)
-                        Spacer()
-                    }
-                    Text(Copy.text("Profile", "الملف", language: model.language))
-                        .font(.system(size: 34, weight: .bold))
-                        .foregroundStyle(ink)
-                    Text(Copy.text(
-                        "Manage your account and Instagram profiles.",
-                        "أدِر حسابك وملفات إنستغرام.",
-                        language: model.language
-                    ))
-                    .font(AppFont.secondary)
-                    .foregroundStyle(muted)
-                    Button { editing = true } label: {
-                        profileRow(
-                            title: Copy.text("Your account", "حسابك", language: model.language),
-                            subtitle: Copy.text("Edit your account details.", "عدّل تفاصيل حسابك.", language: model.language)
-                        )
-                    }
-                    .buttonStyle(.plain)
-                    VStack(alignment: .leading, spacing: AppSpacing.sm) {
-                        Text(Copy.text("Instagram profiles", "ملفات إنستغرام", language: model.language))
-                            .font(.system(size: 22, weight: .bold))
-                            .foregroundStyle(ink)
-                        Text(Copy.text(
-                            "We analyze your posts to help tailor your ads.",
-                            "نحلّل منشوراتك لنكيّف إعلاناتك.",
-                            language: model.language
-                        ))
-                        .font(AppFont.caption)
-                        .foregroundStyle(muted)
-                        Button {
-                            guard let id = model.activeBusiness?.id ?? model.businesses.first?.id else {
-                                model.tab = 3
-                                return
-                            }
-                            Task { await model.connectCustomerInstagram(id) }
-                        } label: {
-                            Text(Copy.text("+ Add Instagram profile", "+ أضف ملف إنستغرام", language: model.language))
-                                .font(.system(size: 15, weight: .semibold))
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 16)
-                                .frame(minHeight: 40)
-                                .background(Capsule().fill(purple))
-                        }
-                        if profiles.isEmpty {
-                            Text(Copy.text(
-                                "No connected Instagram profile yet.",
-                                "لا يوجد ملف إنستغرام متصل بعد.",
-                                language: model.language
-                            ))
-                            .font(AppFont.caption)
-                            .foregroundStyle(muted)
-                        } else {
-                            ForEach(profiles) { profile in
-                                VStack(alignment: .leading, spacing: 8) {
-                                    Text(profile.handle)
-                                        .font(.system(size: 16, weight: .semibold))
-                                        .foregroundStyle(ink)
-                                    Text(profile.businessName)
-                                        .font(AppFont.caption)
-                                        .foregroundStyle(muted)
-                                    Button(Copy.text("Analyze profile", "حلّل الملف", language: model.language)) {
-                                        Task {
-                                            await model.analyzeCustomerInstagram(profile.businessId)
-                                            await reloadProfiles()
-                                        }
-                                    }
-                                    .font(.system(size: 14, weight: .semibold))
-                                    .foregroundStyle(purple)
-                                }
-                                .padding(AppSpacing.md)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .background(Color.white)
-                                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                            }
-                        }
-                    }
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(Copy.text("What we look at", "ما ننظر إليه", language: model.language))
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundStyle(ink)
-                        Text(Copy.text(
-                            "We look at your post topics and visual style to guide the ads we create for you.",
-                            "ننظر إلى مواضيع منشوراتك وأسلوبها البصري لنوجّه الإعلانات التي ننشئها لك.",
-                            language: model.language
-                        ))
-                        .font(AppFont.caption)
-                        .foregroundStyle(muted)
-                    }
-                    .padding(AppSpacing.md)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color.white)
-                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                }
-                .padding(AppSpacing.lg)
-            }
-            .background(page)
-            .toolbar(.hidden, for: .navigationBar)
-            .sheet(isPresented: $editing) { AccountEditor() }
-            .task { await reloadProfiles() }
-            .onChange(of: model.customerInstagram?.status) { _, _ in
-                Task { await reloadProfiles() }
-            }
-        }
-        .preferredColorScheme(.light)
-    }
-
-    private func profileRow(title: String, subtitle: String) -> some View {
-        HStack {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(title)
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(ink)
-                Text(subtitle)
-                    .font(AppFont.caption)
-                    .foregroundStyle(muted)
-            }
-            Spacer()
-            Image(systemName: "chevron.right")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(muted)
-        }
-        .padding(AppSpacing.md)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.white)
-        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-    }
-
-    private func reloadProfiles() async {
-        var rows: [ProfileInstagram] = []
-        for business in model.businesses {
-            guard let payload = await model.customerInstagramProfile(business.id),
-                  payload.instagram.status == "connected" else { continue }
-            let raw = (payload.instagram.username ?? payload.instagram.name ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !raw.isEmpty else { continue }
-            let handle = raw.hasPrefix("@") ? raw : "@\(raw)"
-            let businessName = business.name.isEmpty
-                ? Copy.text("Business", "العمل", language: model.language)
-                : business.name
-            rows.append(ProfileInstagram(businessId: business.id, businessName: businessName, handle: handle))
-        }
-        profiles = rows
-    }
-}
-
-private struct ProfileInstagram: Identifiable {
-    var businessId: String
-    var businessName: String
-    var handle: String
-    var id: String { businessId }
-}
-
-private struct AccountEditor: View {
+struct AccountEditor: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @State private var name = ""
@@ -2383,7 +2338,7 @@ private struct AccountEditor: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: AppSpacing.md) {
                     Text(model.customer?.email ?? "")
-                        .font(AppFont.secondary)
+                        .appFont(.secondary)
                         .foregroundStyle(AppColor.mutedForeground)
                     AppTextField(label: Copy.text("Your name", "اسمك", language: model.language), text: $name)
                     AppButton(Copy.text("Save name", "احفظ الاسم", language: model.language)) {
@@ -2415,16 +2370,16 @@ private struct AccountEditor: View {
                     AppButton(Copy.text("Sign out", "تسجيل الخروج", language: model.language), role: .ghost) {
                         Task { await model.logout() }
                     }
-                    if model.customer?.isAdmin == true {
-                        AppButton(Copy.text("Open agency queue", "افتح قائمة الوكالة", language: model.language), role: .ghost) {
-                            dismiss()
-                            model.tab = 5
-                        }
-                    }
+
                 }
                 .padding(AppSpacing.lg)
             }
-            .navigationTitle(Copy.text("Your account", "حسابك", language: model.language))
+            .background(AppColor.background)
+            .foregroundStyle(AppColor.foreground)
+            .navigationTitle(Copy.text("Account settings", "إعدادات الحساب", language: model.language))
+            .toolbar { ToolbarItem(placement: .cancellationAction) {
+                Button(Copy.text("Done", "تم", language: model.language)) { dismiss() }
+            }}
             .navigationBarTitleDisplayMode(.inline)
             .onAppear { name = model.customer?.name ?? "" }
         }
@@ -2491,24 +2446,24 @@ struct AgencyQueueView: View {
         let canPublish = ig?.canPublish == true
         return VStack(alignment: .leading, spacing: AppSpacing.sm) {
             Text(Copy.text("Instagram destination", "وجهة إنستغرام", language: model.language))
-                .font(AppFont.caption)
+                .appFont(.caption)
                 .foregroundStyle(AppColor.mutedForeground)
             Text(destinationHandle)
-                .font(AppFont.screenTitle)
+                .appFont(.screenTitle)
                 .foregroundStyle(AppColor.foreground)
             Text(
                 connected && exact
                     ? Copy.text("Connected to @adpilot.ae", "متصل بـ @adpilot.ae", language: model.language)
                     : Copy.text("Not connected to @adpilot.ae", "غير متصل بـ @adpilot.ae", language: model.language)
             )
-            .font(AppFont.secondary)
+            .appFont(.secondary)
             .foregroundStyle(connected && exact ? AppColor.primary : AppColor.destructive)
             Text(Copy.text(
                 "Only an administrator connects the publishing account @adpilot.ae here, with Facebook Login for Business. Customers connect their own Instagram for analysis and cannot publish through this account.",
                 "المسؤول وحده يربط حساب النشر @adpilot.ae من هنا عبر Facebook Login for Business. يربط العميل إنستغرام الخاص به للتحليل ولا يستطيع النشر عبر هذا الحساب.",
                 language: model.language
             ))
-            .font(AppFont.caption)
+            .appFont(.caption)
             .foregroundStyle(AppColor.mutedForeground)
             Text(
                 canPublish
@@ -2523,16 +2478,16 @@ struct AgencyQueueView: View {
                         language: model.language
                     )
             )
-            .font(AppFont.caption)
+            .appFont(.caption)
             .foregroundStyle(AppColor.mutedForeground)
             if let id = ig?.igUserId, !id.isEmpty {
                 Text(Copy.text("Account id", "معرّف الحساب", language: model.language) + " · " + id)
-                    .font(AppFont.caption)
+                    .appFont(.caption)
                     .foregroundStyle(AppColor.mutedForeground)
             }
             if let error = ig?.lastError, !error.isEmpty {
                 Text(error)
-                    .font(AppFont.caption)
+                    .appFont(.caption)
                     .foregroundStyle(AppColor.destructive)
             }
         }
@@ -2574,16 +2529,16 @@ struct AgencyQueueView: View {
         VStack(alignment: .leading, spacing: AppSpacing.md) {
             HStack {
                 Text(item.productName?.isEmpty == false ? item.productName! : item.businessName)
-                    .font(AppFont.section)
+                    .appFont(.section)
                     .foregroundStyle(AppColor.foreground)
                 Spacer()
                 AppBadge(title: queueStatus(item.status), tone: item.adminAuthorized ? .accent : .neutral)
             }
             Text("\(item.businessName) · \(item.customerName)")
-                .font(AppFont.caption)
+                .appFont(.caption)
                 .foregroundStyle(AppColor.mutedForeground)
             Text(Copy.text("Instagram destination", "وجهة إنستغرام", language: model.language) + " · " + destinationHandle)
-                .font(AppFont.caption)
+                .appFont(.caption)
                 .foregroundStyle(AppColor.mutedForeground)
             if item.kind == "image" {
                 CreativeImage(
@@ -2592,10 +2547,10 @@ struct AgencyQueueView: View {
                 )
             }
             Text(Copy.text("Caption", "التعليق", language: model.language))
-                .font(AppFont.caption)
+                .appFont(.caption)
                 .foregroundStyle(AppColor.mutedForeground)
             Text(item.caption.isEmpty ? "—" : item.caption)
-                .font(AppFont.secondary)
+                .appFont(.secondary)
                 .foregroundStyle(AppColor.foreground)
             HStack {
                 Text(
@@ -2614,11 +2569,11 @@ struct AgencyQueueView: View {
                             : Copy.text("No", "لا", language: model.language))
                 )
             }
-            .font(AppFont.caption)
+            .appFont(.caption)
             .foregroundStyle(AppColor.mutedForeground)
             if !item.lastError.isEmpty {
                 Text(item.lastError)
-                    .font(AppFont.caption)
+                    .appFont(.caption)
                     .foregroundStyle(AppColor.destructive)
             }
             if item.customerApprovedAt != nil, ["pending_admin", "authorized", "failed", "declined"].contains(item.status) {
@@ -2637,7 +2592,7 @@ struct AgencyQueueView: View {
                 "الموافقة والنشر يرسل هذا الإعلان إلى حساب إنستغرام الخاص بالوكالة.",
                 language: model.language
             ))
-            .font(AppFont.caption)
+            .appFont(.caption)
             .foregroundStyle(AppColor.mutedForeground)
         }
         .padding(AppSpacing.md)

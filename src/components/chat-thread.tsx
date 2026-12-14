@@ -7,6 +7,7 @@ import { useSession } from "./providers";
 export function ChatThread({
   messages,
   onSend,
+  allowPhoto,
   onSkip,
   onSkipRemaining,
   disabled,
@@ -14,7 +15,8 @@ export function ChatThread({
   showSkipRemaining,
 }: {
   messages: ChatMessage[];
-  onSend: (text: string) => Promise<void>;
+  onSend: (text: string, photo?: File) => Promise<void>;
+  allowPhoto?: boolean;
   onSkip?: () => Promise<void>;
   onSkipRemaining?: () => Promise<void>;
   disabled?: boolean;
@@ -24,6 +26,8 @@ export function ChatThread({
   const { t } = useSession();
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
+  const [photo, setPhoto] = useState<File>();
+  const [error, setError] = useState("");
   const end = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -34,9 +38,13 @@ export function ChatThread({
     event.preventDefault();
     if (!text.trim() || busy) return;
     setBusy(true);
+    setError("");
     try {
-      await onSend(text.trim());
+      await onSend(text.trim(), photo);
       setText("");
+      setPhoto(undefined);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t("common.error"));
     } finally {
       setBusy(false);
     }
@@ -68,6 +76,29 @@ export function ChatThread({
           disabled={disabled || busy}
           className="w-full resize-none rounded-2xl border border-[var(--line)] bg-black/20 px-4 py-3 outline-none focus:border-[var(--gold)]"
         />
+        {allowPhoto && !disabled ? (
+          <div className="mt-2 flex flex-wrap items-center gap-2 text-sm">
+            <label className="cursor-pointer rounded-full px-4 py-2 text-[var(--gold)] focus-within:ring-2 focus-within:ring-[var(--gold)]">
+              {t("create.uploadProductPhoto")}
+              <input
+                type="file"
+                className="sr-only"
+                accept="image/jpeg,image/png,image/webp,image/gif"
+                disabled={busy}
+                onChange={(event) => {
+                  if (event.target.files?.[0]) setPhoto(event.target.files[0]);
+                  event.target.value = "";
+                }}
+              />
+            </label>
+            {photo ? (
+              <button type="button" disabled={busy} onClick={() => setPhoto(undefined)} className="break-all text-[var(--muted)]">
+                {photo.name} ×
+              </button>
+            ) : null}
+          </div>
+        ) : null}
+        {error ? <p role="alert" className="mt-2 text-sm text-[var(--danger)]">{error}</p> : null}
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
           <div className="flex gap-2">
             {showSkip && onSkip ? (

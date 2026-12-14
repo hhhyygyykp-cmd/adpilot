@@ -1,4 +1,4 @@
-import { DEFAULT_MARKETING_MODEL } from "../agent/runtime";
+import { DEFAULT_CREATIVE_TEXT_MODEL } from "../agent/runtime";
 import { PRODUCTION_SPEC_JSON_SCHEMA } from "./spec";
 import { sanitizeForDiagnostic } from "./diagnostic";
 import { chatCompletionBody, DIRECTOR_MAX_OUTPUT_TOKENS } from "./model-request";
@@ -15,7 +15,7 @@ export function createOpenAiDirector(options: {
   model?: string;
   fetchImpl?: typeof fetch;
 }): (instructions: string, payload: unknown) => Promise<unknown> {
-  const model = options.model?.trim() || DEFAULT_MARKETING_MODEL;
+  const model = options.model?.trim() || DEFAULT_CREATIVE_TEXT_MODEL;
   const fetchImpl = options.fetchImpl ?? fetch;
   return async (instructions, payload) => {
     if (!options.apiKey.trim()) {

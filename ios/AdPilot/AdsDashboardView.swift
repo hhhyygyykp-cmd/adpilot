@@ -1,6 +1,203 @@
 import SwiftUI
+import ImageIO
 
 struct AdsDashboardView: View {
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var filter: Filter = .all
+
+    private enum Filter: String, CaseIterable {
+        case all, previews, drafts
+
+        func label(_ language: String) -> String {
+            switch self {
+            case .all: return Copy.text("All", "الكل", language: language)
+            case .previews: return Copy.text("Saved ads", "المحفوظة", language: language)
+            case .drafts: return Copy.text("Drafts", "المسودات", language: language)
+            }
+        }
+
+        func includes(_ campaign: Campaign) -> Bool {
+            switch self {
+            case .all: return true
+            case .previews: return !campaign.creatives.isEmpty
+            case .drafts: return campaign.status == "drafting" || campaign.status == "brief_ready"
+            }
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: AppSpacing.md) {
+                    galleryFilter
+                    let results = model.campaigns.filter(filter.includes)
+                    if results.isEmpty {
+                        AppEmptyState(systemImage: "rectangle.stack",
+                                      message: filter == .all ? copy("Your campaigns and saved ads will appear here.", "ستظهر حملاتك وإعلاناتك المحفوظة هنا.")
+                                      : copy("There are no ads in this view.", "لا توجد إعلانات في هذا العرض."),
+                                      actionTitle: filter == .all ? copy("Create an ad", "أنشئ إعلاناً") : nil) {
+                            model.startAssistant(with: copy("I’d like to create an advertisement.", "أريد إنشاء إعلان."))
+                        }
+                    } else {
+                        let artwork = results.filter { !$0.creatives.isEmpty }
+                        let withoutArtwork = results.filter { $0.creatives.isEmpty }
+                        if !artwork.isEmpty {
+                            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: AppSpacing.sm, alignment: .top),
+                                                     count: typeSize.isAccessibilitySize ? 1 : 2), spacing: AppSpacing.lg) {
+                                ForEach(artwork) { campaign in
+                                    openCampaign(campaign) { CampaignTile(campaign: campaign) }
+                                }
+                            }
+                        }
+                        if !withoutArtwork.isEmpty {
+                            VStack(alignment: .leading, spacing: AppSpacing.xxs) {
+                                if !artwork.isEmpty {
+                                    StudioRule()
+                                    StudioSectionHeading(copy("Without artwork", "من دون تصميم"))
+                                }
+                                ForEach(withoutArtwork) { campaign in
+                                    openCampaign(campaign) {
+                                        WorkspaceRow(icon: "doc.text", title: campaign.displayName,
+                                                     detail: campaign.stage(language: model.language), showsDisclosure: true)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                .padding(.horizontal, AppSpacing.lg)
+                .padding(.bottom, AppSpacing.lg)
+                .frame(maxWidth: 760)
+                .frame(maxWidth: .infinity)
+            }
+            .background(AppColor.background)
+            .navigationTitle(copy("My Ads", "إعلاناتي"))
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    NavigationLink {
+                        AdsPerformanceView()
+                    } label: {
+                        Image(systemName: "chart.bar.xaxis")
+                    }
+                    .accessibilityLabel(copy("Performance", "الأداء"))
+                }
+            }
+            .refreshable { await model.refreshLists() }
+            .task(id: model.tab) { if model.tab == 1 { await model.refreshLists() } }
+        }
+    }
+
+    private func openCampaign<LabelContent: View>(_ campaign: Campaign, @ViewBuilder label: () -> LabelContent) -> some View {
+        Button { Task { await model.openCampaign(campaign.id) } } label: { label() }
+            .buttonStyle(.plain)
+            .disabled(model.busy)
+    }
+
+    @ViewBuilder
+    private var galleryFilter: some View {
+        if typeSize.isAccessibilitySize {
+            Picker(copy("Filter ads", "تصفية الإعلانات"), selection: $filter) {
+                ForEach(Filter.allCases, id: \.self) { Text($0.label(model.language)).tag($0) }
+            }
+            .pickerStyle(.menu)
+        } else {
+            HStack(spacing: AppSpacing.md) {
+                ForEach(Filter.allCases, id: \.self) { option in
+                    Button {
+                        filter = option
+                    } label: {
+                        Text(option.label(model.language))
+                            .appFont(.fieldLabel, weight: filter == option ? .semibold : .medium)
+                            .foregroundStyle(filter == option ? AppColor.foreground : AppColor.mutedForeground)
+                            .frame(minHeight: 44)
+                            .overlay(alignment: .bottom) {
+                                if filter == option { AppColor.primary.frame(height: 2) }
+                            }
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(filter == option ? .isSelected : [])
+                }
+                Spacer(minLength: 0)
+            }
+            .background(alignment: .bottom) { StudioRule() }
+        }
+    }
+
+    private func copy(_ en: String, _ ar: String) -> String { Copy.text(en, ar, language: model.language) }
+}
+
+extension Campaign {
+    func stage(language: String) -> String {
+        func copy(_ en: String, _ ar: String) -> String { Copy.text(en, ar, language: language) }
+        if publications.contains(where: { $0.status == "published" }) { return copy("Published", "منشور") }
+        if creatives.first?.previewApproved == true { return copy("Approved", "معتمد") }
+        if generationStatus == "review_required" { return copy("Review needed", "بانتظار المراجعة") }
+        if generationStatus == "generating" { return copy("In progress", "قيد العمل") }
+        if generationStatus == "failed" { return copy("Needs attention", "يتطلب المتابعة") }
+        if status == "brief_ready" { return copy("Brief ready", "الموجز جاهز") }
+        if !creatives.isEmpty { return copy("Ready", "جاهز") }
+        return status == "confirmed" ? copy("Brief approved", "الموجز معتمد") : copy("Draft", "مسودة")
+    }
+}
+
+struct CampaignTile: View {
+    @EnvironmentObject private var model: AppModel
+    let campaign: Campaign
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: AppSpacing.xs) {
+            CampaignThumbnail(creative: campaign.creatives.first)
+                .clipShape(RoundedRectangle(cornerRadius: AppRadius.field))
+            Text(campaign.displayName).appFont(.fieldLabel).foregroundStyle(AppColor.foreground)
+                .lineLimit(2).fixedSize(horizontal: false, vertical: true)
+            StudioStatus(title: campaign.stage(language: model.language),
+                         emphasized: campaign.generationStatus == "review_required")
+        }
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+private struct CampaignThumbnail: View {
+    @EnvironmentObject private var model: AppModel
+    var creative: Creative?
+    @State private var image: UIImage?
+
+    var body: some View {
+        Color.clear.aspectRatio(4 / 5, contentMode: .fit)
+            .overlay {
+                if let image {
+                    GeometryReader { frame in
+                        Image(uiImage: image).resizable().scaledToFit()
+                            .frame(width: frame.size.width, height: frame.size.height)
+                    }
+                } else {
+                    AppColor.muted.overlay {
+                        Image(systemName: creative?.kind == "video" ? "play.rectangle" : "photo")
+                            .font(.title2.weight(.light)).foregroundStyle(AppColor.mutedForeground)
+                    }
+                }
+            }
+            .background(AppColor.card)
+            .clipped()
+            .accessibilityHidden(true)
+            .task(id: creative?.id) {
+                image = nil
+                guard let creative, creative.kind == "image", let data = try? await model.creativeData(creative.id),
+                      !Task.isCancelled, let source = CGImageSourceCreateWithData(data as CFData, nil),
+                      let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                          kCGImageSourceCreateThumbnailFromImageAlways: true,
+                          kCGImageSourceCreateThumbnailWithTransform: true,
+                          kCGImageSourceThumbnailMaxPixelSize: 600,
+                      ] as CFDictionary)
+                else { return }
+                image = UIImage(cgImage: thumbnail)
+            }
+    }
+}
+
+private struct AdsPerformanceView: View {
     @EnvironmentObject private var model: AppModel
 
     private func copy(_ en: String, _ ar: String) -> String {
@@ -8,7 +205,6 @@ struct AdsDashboardView: View {
     }
 
     var body: some View {
-        NavigationStack {
             Group {
                 if model.adsLoading && model.customerAds.isEmpty {
                     AppSkeleton()
@@ -17,7 +213,7 @@ struct AdsDashboardView: View {
                     VStack(spacing: AppSpacing.md) {
                         if let adsError = model.adsError, !adsError.isEmpty {
                             Text(adsError)
-                                .font(AppFont.caption)
+                                .appFont(.caption)
                                 .foregroundStyle(AppColor.destructive)
                                 .multilineTextAlignment(.center)
                             AppButton(copy("Try again", "حاول مجدداً"), role: .outline, isEnabled: !model.adsLoading) {
@@ -41,14 +237,14 @@ struct AdsDashboardView: View {
                                 "These numbers are from your ads published on @adpilot.ae. If Instagram did not measure a number, it stays unavailable.",
                                 "هذه الأرقام من إعلاناتك المنشورة على @adpilot.ae. إذا لم يقس إنستغرام رقماً، يبقى غير متاح."
                             ))
-                            .font(AppFont.secondary)
+                            .appFont(.secondary)
                             .foregroundStyle(AppColor.mutedForeground)
                             if model.customerAds.contains(where: { $0.clicksNote == "instagram_does_not_report_caption_username_taps" }) {
                                 Text(copy(
                                     "Clicks are taps on your username in the caption. Instagram does not report that count, so clicks stay unavailable.",
                                     "النقرات هي الضغط على اسم المستخدم في التعليق. إنستغرام لا يُبلغ عن هذا العدد، لذلك تبقى النقرات غير متاحة."
                                 ))
-                                .font(AppFont.secondary)
+                                .appFont(.secondary)
                                 .foregroundStyle(AppColor.mutedForeground)
                             }
                             if model.adsRefreshSkipped {
@@ -56,19 +252,19 @@ struct AdsDashboardView: View {
                                     "Performance was not updated just now. The numbers shown are the last ones Instagram measured.",
                                     "لم يُحدَّث الأداء الآن. الأرقام المعروضة هي آخر ما قاسه إنستغرام."
                                 ))
-                                .font(AppFont.caption)
+                                .appFont(.caption)
                                 .foregroundStyle(AppColor.mutedForeground)
                             } else if model.adsRefreshLimited {
                                 Text(copy(
                                     "Some published ads were not updated just now. Pull to update the rest. Shown numbers are the last measured ones.",
                                     "لم تُحدَّث بعض الإعلانات المنشورة الآن. اسحب لتحديث الباقي. الأرقام المعروضة هي آخر ما تم قياسه."
                                 ))
-                                .font(AppFont.caption)
+                                .appFont(.caption)
                                 .foregroundStyle(AppColor.mutedForeground)
                             }
                             if let adsError = model.adsError, !adsError.isEmpty {
                                 Text(adsError)
-                                    .font(AppFont.caption)
+                                    .appFont(.caption)
                                     .foregroundStyle(AppColor.destructive)
                             }
                             ForEach(model.customerAds) { ad in
@@ -81,23 +277,19 @@ struct AdsDashboardView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(AppColor.background)
-            .navigationTitle(copy("My Ads", "إعلاناتي"))
+            .navigationTitle(copy("Performance", "الأداء"))
             .refreshable { await model.loadAds(refresh: true) }
-            .task(id: model.tab) {
-                guard model.tab == 1 else { return }
-                await model.openAdsDashboard()
-            }
-        }
+            .task { await model.openAdsDashboard() }
     }
 
     private func adCard(_ ad: CustomerAd) -> some View {
         VStack(alignment: .leading, spacing: AppSpacing.md) {
             VStack(alignment: .leading, spacing: AppSpacing.xs) {
                 Text(ad.title)
-                    .font(AppFont.section)
+                    .appFont(.section)
                     .foregroundStyle(AppColor.foreground)
                 Text(place(ad))
-                    .font(AppFont.caption)
+                    .appFont(.caption)
                     .foregroundStyle(AppColor.mutedForeground)
                 HStack(spacing: AppSpacing.xs) {
                     AppBadge(title: statusTitle(ad.status), tone: ad.status == "published" ? .positive : .neutral)
@@ -128,18 +320,18 @@ struct AdsDashboardView: View {
             }
             if let note = ad.metricsNote, !note.isEmpty {
                 Text(note)
-                    .font(AppFont.caption)
+                    .appFont(.caption)
                     .foregroundStyle(AppColor.mutedForeground)
             }
             if let url = instagramURL(ad.instagramPost) {
                 Link(destination: url) {
                     Label(copy("View Instagram post", "عرض منشور إنستغرام"), systemImage: "arrow.up.right")
-                        .font(AppFont.secondary)
+                        .appFont(.secondary)
                 }
                 .accessibilityHint(copy("Opens the published post on Instagram.", "يفتح المنشور المنشور على إنستغرام."))
             } else {
                 Text(copy("Instagram post unavailable", "منشور إنستغرام غير متاح"))
-                    .font(AppFont.caption)
+                    .appFont(.caption)
                     .foregroundStyle(AppColor.mutedForeground)
             }
             AppButton(copy("Open ad", "فتح الإعلان"), role: .outline, isEnabled: !model.busy) {
@@ -168,11 +360,11 @@ struct AdsDashboardView: View {
     private func dateRow(_ label: String, _ iso: String?) -> some View {
         HStack(alignment: .firstTextBaseline) {
             Text(label)
-                .font(AppFont.caption)
+                .appFont(.caption)
                 .foregroundStyle(AppColor.mutedForeground)
             Spacer(minLength: AppSpacing.sm)
             Text(dateText(iso))
-                .font(AppFont.caption)
+                .appFont(.caption)
                 .foregroundStyle(AppColor.foreground)
                 .multilineTextAlignment(.trailing)
         }
@@ -182,16 +374,16 @@ struct AdsDashboardView: View {
     private func metricCell(_ label: String, _ metric: MeasuredMetric, detail: String? = nil) -> some View {
         VStack(alignment: .leading, spacing: AppSpacing.xxs) {
             Text(label)
-                .font(AppFont.caption)
+                .appFont(.caption)
                 .foregroundStyle(AppColor.mutedForeground)
             if let detail {
                 Text(detail)
-                    .font(AppFont.caption)
+                    .appFont(.caption)
                     .foregroundStyle(AppColor.mutedForeground)
                     .fixedSize(horizontal: false, vertical: true)
             }
             Text(metricText(metric))
-                .font(AppFont.section)
+                .appFont(.section)
                 .foregroundStyle(metric.count == nil ? AppColor.mutedForeground : AppColor.foreground)
                 .minimumScaleFactor(0.7)
                 .lineLimit(1)

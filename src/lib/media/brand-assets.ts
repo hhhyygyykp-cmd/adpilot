@@ -47,8 +47,9 @@ export async function loadOwnedImages(
   const images: Buffer[] = [];
   for (const id of ids) {
     const rows = await sql<{ customer_id: string; business_id: string; kind: string; storage_key: string }>(
-      `select customer_id, business_id, kind, storage_key from business_assets where id = $1`,
-      [id],
+      `select customer_id, business_id, kind, storage_key from business_assets
+       where id = $1 and customer_id = $2 and business_id = $3 and kind = $4`,
+      [id, customerId, businessId, kind],
     );
     const row = rows[0];
     const buffer = row ? await readUpload(row.storage_key).catch(() => null) : null;

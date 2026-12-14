@@ -1,0 +1,357 @@
+{
+  "source": "Live Luna run, 22 HTTP 200 responses, $0.0100931. These are retained application outputs. Raw provider responses are unavailable.",
+  "cases": {
+    "natural-arabic": [
+      {
+        "reason": null,
+        "reply": "أكيد! بجهّز إعلان تعريفي هادئ وأنيق لقلم نون ومفكرة السطر، يبرز تفاصيلهما ويدعو محبّي القرطاسية لاستكشاف التشكيلة عبر موقعكم.",
+        "brief": {
+          "objective": "التعريف بالتشكيلة وجذب محبي القرطاسية في الإمارات لاستكشاف المنتجات عبر الموقع.",
+          "productIds": [
+            "studio-pen",
+            "studio-notebook"
+          ],
+          "audience": "محبو القرطاسية في الإمارات",
+          "insight": "قد يساعد عرض منتجين عمليين معاً في مشهد مكتبي بسيط الجمهور على تخيّل التشكيلة ضمن روتينه اليومي.",
+          "sellingProposition": null,
+          "verifiedOffer": null,
+          "message": "تفاصيل بسيطة لروتينك المكتبي.",
+          "concept": "مشهد مكتبي هادئ يجمع قلم نون ومفكرة السطر كرفيقين بسيطين لليوم؛ إبراز الحبر الأسود وكون المفكرة تضم ٨٠ صفحة.",
+          "artDirection": "تصميم تحريري بسيط وأنيق، متوافق مع شخصية العلامة الهادئة؛ استخدام درجات البني والأسود مع لمسات بيج دافئة، من دون ادعاءات أو تفاصيل تغليف غير مؤكدة.",
+          "composition": "لقطة علوية بزاوية خفيفة: المفكرة مفتوحة في منتصف الإطار مع صفحات غير مكتوبة، والقلم بمحاذاتها. ضع العنوان في مساحة فارغة واضحة، وأبقِ المنتجين بارزين وغير محجوبين.",
+          "lighting": "ضوء ناعم جانبي يوحي بضوء النهار، مع ظلال خفيفة وتباين لطيف.",
+          "environment": "سطح مكتب بسيط ونظيف بدرجات محايدة؛ تجنّب إضافة عناصر تحمل ادعاءات أو توحي بمواصفات غير مؤكدة.",
+          "mood": "هادئ، أنيق، وبسيط.",
+          "palette": [
+            "#201B18",
+            "#C5A786"
+          ],
+          "productAssetIds": [
+            "studio-pen-photo",
+            "studio-notebook-photo"
+          ],
+          "brandAssetIds": [],
+          "headline": "ابدأ يومك على طريقتك",
+          "supportingCopy": "قلم نون بحبر أسود، ومفكرة السطر بـ٨٠ صفحة. تفاصيل بسيطة لمكتبك.",
+          "cta": "تسوّق الآن على satr.example.test",
+          "caption": "لأفكارك وملاحظاتك اليومية: قلم نون بحبر أسود، ومفكرة السطر التي تضم ٨٠ صفحة. اكتشفهما ضمن تشكيلة دار السطر على موقعنا.",
+          "language": "ar",
+          "format": "image",
+          "aspectRatio": "4:5",
+          "channel": "instagram",
+          "brandConstraints": [],
+          "prohibitedClaims": [
+            "Do not invent prices, offers, testimonials, or performance."
+          ],
+          "verification": "catalog_context",
+          "noOffers": false,
+          "insightBasis": "حبر أسود"
+        },
+        "strategies": [
+          {
+            "title": "تفاصيل يومك، ببساطة",
+            "hook": "مساحة هادئة لأفكارك وملاحظاتك اليومية",
+            "headline": "ابدأ يومك على طريقتك",
+            "supportingCopy": "قلم نون بحبر أسود، ومفكرة السطر بـ٨٠ صفحة. تفاصيل بسيطة لمكتبك.",
+            "benefit": "تعريف واضح بمنتجين من التشكيلة مع إبراز مواصفاتهما المعروفة.",
+            "visualDirection": "تصميم تحريري بسيط وأنيق، متوافق مع شخصية العلامة الهادئة؛ استخدام درجات البني والأسود مع لمسات بيج دافئة، من دون ادعاءات أو تفاصيل تغليف غير مؤكدة.",
+            "cta": "تسوّق الآن على satr.example.test",
+            "format": "image"
+          }
+        ]
+      },
+      {
+        "reason": "invalid_reply",
+        "reply": "ما اكتمل موجز الحملة بصيغة صالحة للإنتاج. لم أحفظ مسودة أو أبدأ التوليد."
+      },
+      {
+        "reason": "missing_brief",
+        "reply": "ما اكتمل موجز الحملة بصيغة صالحة للإنتاج. لم أحفظ مسودة أو أبدأ التوليد."
+      },
+      {
+        "reason": "missing_brief",
+        "reply": "ما اكتمل موجز الحملة بصيغة صالحة للإنتاج. لم أحفظ مسودة أو أبدأ التوليد."
+      },
+      {
+        "reason": "missing_brief",
+        "reply": "ما اكتمل موجز الحملة بصيغة صالحة للإنتاج. لم أحفظ مسودة أو أبدأ التوليد."
+      }
+    ],
+    "revision": [
+      {
+        "reason": null,
+        "reply": "Here’s a single 4:5 Instagram awareness ad direction for college students, with no discount.",
+        "brief": {
+          "objective": "Build product awareness among college students.",
+          "productIds": [
+            "atlas"
+          ],
+          "audience": "College students in Dubai.",
+          "insight": "A familiar study-desk scene may help college students picture the notebook in their everyday routine.",
+          "sellingProposition": null,
+          "verifiedOffer": null,
+          "message": "A place to begin capturing your ideas.",
+          "concept": "A study-desk moment that positions the Atlas Notebook as a place to begin capturing notes, plans, and new ideas.",
+          "artDirection": "Clean, contemporary stationery editorial with an authentic student study-desk feel. Feature the Atlas Notebook prominently and keep its appearance consistent with the supplied product photo.",
+          "composition": "4:5 portrait. Place the notebook as the central hero, angled slightly on a desk, with restrained handwritten notes and study materials around it. Leave clear negative space near the top for the headline and keep the product unobstructed.",
+          "lighting": "Soft natural window light with gentle shadows and legible detail.",
+          "environment": "A calm, organized college study desk; no specific campus or academic results implied.",
+          "mood": "Calm, focused, and inviting.",
+          "palette": [],
+          "productAssetIds": [
+            "atlas-photo"
+          ],
+          "brandAssetIds": [],
+          "headline": "Your next idea starts here.",
+          "supportingCopy": "Meet the Atlas Notebook: 80 pages for notes, plans, and ideas.",
+          "cta": "Explore the Atlas Notebook at https://papernorth.example.test",
+          "caption": "College days bring plenty to jot down. Meet the Atlas Notebook, with 80 pages for notes, plans, and ideas. Explore it at https://papernorth.example.test.",
+          "language": "en",
+          "format": "image",
+          "aspectRatio": "4:5",
+          "channel": "instagram",
+          "brandConstraints": [],
+          "prohibitedClaims": [
+            "Do not invent prices, offers, testimonials, or performance."
+          ],
+          "verification": "catalog_context",
+          "noOffers": true,
+          "insightBasis": "80 pages"
+        },
+        "strategies": [
+          {
+            "title": "A page for what’s next",
+            "hook": "College students: give your next big idea a place to begin.",
+            "headline": "Your next idea starts here.",
+            "supportingCopy": "Meet the Atlas Notebook: 80 pages for notes, plans, and ideas.",
+            "benefit": "A simple, dedicated place to write things down between classes.",
+            "visualDirection": "Clean, contemporary stationery editorial with an authentic student study-desk feel. Feature the Atlas Notebook prominently and keep its appearance consistent with the supplied product photo.",
+            "cta": "Explore the Atlas Notebook at https://papernorth.example.test",
+            "format": "image"
+          }
+        ]
+      },
+      {
+        "reason": "missing_strategy",
+        "reply": "The campaign brief still needs work before production. I haven’t saved a draft or started generation."
+      },
+      {
+        "reason": null,
+        "reply": "Updated the audience to new office workers in Dubai. I’ll keep the Atlas Notebook and your confirmed 4:5 Instagram image format and awareness direction."
+      },
+      {
+        "reason": "missing_strategy",
+        "reply": "The campaign brief still needs work before production. I haven’t saved a draft or started generation."
+      }
+    ],
+    "individual": [
+      {
+        "reason": "missing_brief",
+        "reply": "What kind of chair is it, and what are its standout features—such as material, style, condition, or anything else buyers should know?"
+      },
+      {
+        "reason": null,
+        "reply": "Absolutely—here’s a photo-led ad to help local buyers in Dubai picture the chair in their own reading nook. The Instagram message CTA makes it easy to ask about it.",
+        "brief": {
+          "objective": "Generate local buyer inquiries in Dubai through Instagram messages.",
+          "productIds": [],
+          "audience": "People in Dubai looking for a chair to create a comfortable reading corner at home.",
+          "insight": null,
+          "sellingProposition": null,
+          "verifiedOffer": null,
+          "message": "Make room for a good book.",
+          "concept": "A photo-led invitation to imagine the green reading chair as the centerpiece of a personal reading nook.",
+          "artDirection": "Warm, relaxed and editorial, using the customer's uploaded photo as the truthful product reference. Keep the chair's appearance accurate.",
+          "composition": "Make the chair the clear focal point. Frame the uploaded photo with breathing room for the headline and CTA; optional book or soft throw as subtle styling, without covering the chair.",
+          "lighting": "Soft natural window light with gentle shadows.",
+          "environment": "A calm, uncluttered home reading corner; avoid suggesting specific materials, dimensions, condition or included accessories.",
+          "mood": "Cozy, calm and inviting.",
+          "palette": [],
+          "productAssetIds": [
+            "personal-business-uploaded-photo"
+          ],
+          "brandAssetIds": [],
+          "headline": "Meet your new reading chair",
+          "supportingCopy": "A green chair for slow mornings, good books, and the little reading corner you’ve been meaning to make.",
+          "cta": "Message us on Instagram",
+          "caption": "Looking for a chair to make your reading corner feel a little more inviting? This green reading chair might be just the one. Based in Dubai? Message me on Instagram to ask about it.",
+          "language": "en",
+          "format": "image",
+          "aspectRatio": "4:5",
+          "channel": "instagram",
+          "brandConstraints": [],
+          "prohibitedClaims": [
+            "Do not invent prices, offers, testimonials, or performance."
+          ],
+          "verification": "catalog_context",
+          "noOffers": false,
+          "insightBasis": null
+        },
+        "strategies": [
+          {
+            "title": "Your new reading corner",
+            "hook": "A little corner, a lot more inviting.",
+            "headline": "Meet your new reading chair",
+            "supportingCopy": "A green chair for slow mornings, good books, and the little reading corner you’ve been meaning to make.",
+            "benefit": "Helps buyers imagine a cozy reading spot at home without claiming details about the chair that haven’t been provided.",
+            "visualDirection": "Warm, relaxed and editorial, using the customer's uploaded photo as the truthful product reference. Keep the chair's appearance accurate.",
+            "cta": "Message us on Instagram",
+            "format": "image"
+          }
+        ]
+      },
+      {
+        "reason": "missing_strategy",
+        "reply": "The campaign brief still needs work before production. I haven’t saved a draft or started generation."
+      }
+    ],
+    "restaurant": [
+      {
+        "reason": "invalid_reply",
+        "reply": "The campaign brief still needs work before production. I haven’t saved a draft or started generation."
+      },
+      {
+        "reason": "missing_strategy",
+        "reply": "The campaign brief still needs work before production. I haven’t saved a draft or started generation."
+      }
+    ],
+    "gym": [
+      {
+        "reason": null,
+        "reply": "Promote the Intro Lift Session. It’s a natural first step for adults who are new to lifting: a clear, manageable 45-minute session rather than a commitment to a full training programme. Focus the message on making that first visit feel approachable, and invite people to book by WhatsApp."
+      },
+      {
+        "reason": null,
+        "reply": "Here’s a short Reel direction focused on making a first visit feel approachable for adults new to lifting.",
+        "brief": {
+          "objective": "Drive trial bookings from adults new to lifting in Dubai.",
+          "productIds": [
+            "intro"
+          ],
+          "audience": "Adults in Dubai who are new to lifting.",
+          "insight": "For beginners, a clear and approachable first step may feel more inviting than a broad promise to get fit.",
+          "sellingProposition": null,
+          "verifiedOffer": null,
+          "message": "Your first step into lifting can be simple.",
+          "concept": "Make the first step feel approachable: invite viewers to begin with a focused 45-minute Intro Lift Session.",
+          "artDirection": "Short, welcoming Instagram Reel with natural movement and clear on-screen text.",
+          "composition": "Vertical 9:16 sequence: arrival, getting ready, a brief supervised lift, then a clean end card with the session name and WhatsApp booking details. Keep text large and uncluttered.",
+          "lighting": "Bright, natural-looking studio light with clear visibility of the person and equipment.",
+          "environment": "Local training studio; show a tidy, welcoming workout space.",
+          "mood": "Welcoming, encouraging, and grounded.",
+          "palette": [],
+          "productAssetIds": [
+            "intro-photo"
+          ],
+          "brandAssetIds": [],
+          "headline": "Start with a 45-minute Intro Lift Session",
+          "supportingCopy": "New to lifting? Take a focused first step in a welcoming training studio.",
+          "cta": "Message us on WhatsApp at +971 50 000 0000 to book your Intro Lift Session.",
+          "caption": "New to lifting? Begin with a focused 45-minute Intro Lift Session at North Gym in Dubai. Message us on WhatsApp at +971 50 000 0000 to book.",
+          "language": "en",
+          "format": "video",
+          "aspectRatio": "9:16",
+          "channel": "instagram",
+          "brandConstraints": [],
+          "prohibitedClaims": [
+            "Do not invent prices, offers, testimonials, or performance."
+          ],
+          "verification": "catalog_context",
+          "noOffers": false,
+          "insightBasis": "45-minute session"
+        },
+        "strategies": [
+          {
+            "title": "Your first lift, made simple",
+            "hook": "New to lifting? Start with one approachable session.",
+            "headline": "Start with a 45-minute Intro Lift Session",
+            "supportingCopy": "New to lifting? Take a focused first step in a welcoming training studio.",
+            "benefit": "Gives beginners a clear, manageable way to get started.",
+            "visualDirection": "Short, welcoming Instagram Reel with natural movement and clear on-screen text.",
+            "cta": "Message us on WhatsApp at +971 50 000 0000 to book your Intro Lift Session.",
+            "format": "video"
+          }
+        ]
+      }
+    ],
+    "retail": [
+      {
+        "reason": "missing_strategy",
+        "reply": "The campaign brief still needs work before production. I haven’t saved a draft or started generation."
+      },
+      {
+        "reason": null,
+        "reply": "The commute, in hand. A tote for the way you move Modern, editorial lifestyle photography with a natural, approachable feel. Keep the tote faithful to its actual appearance; do not add or imply unverified features. Shop now at canvas.example.test",
+        "brief": {
+          "objective": "Product discovery and awareness among commuters in Dubai",
+          "productIds": [
+            "tote"
+          ],
+          "audience": "Commuters in Dubai looking for a tote for everyday trips",
+          "insight": "A practical detail may help make a new everyday tote more relevant to commuters browsing for a bag.",
+          "sellingProposition": null,
+          "verifiedOffer": null,
+          "message": "Everyday movement, thoughtfully carried.",
+          "concept": "A polished everyday commute scene that introduces the Transit Tote and highlights its inside pocket as a practical product detail.",
+          "artDirection": "Modern, editorial lifestyle photography with a natural, approachable feel. Keep the tote faithful to its actual appearance; do not add or imply unverified features.",
+          "composition": "Vertical 4:5 image. Place a commuter carrying the Transit Tote prominently in the foreground on a Dubai city street. Keep the bag unobstructed and readable; add a small inset or adjacent crop showing the inside pocket, only if the product photo supports it. Leave clear negative space for headline and CTA.",
+          "lighting": "Soft, warm morning daylight with gentle, realistic shadows and enough light to show the bag’s material and details.",
+          "environment": "A contemporary Dubai pedestrian setting that suggests an everyday commute, without distracting signage or unverified location-specific claims.",
+          "mood": "Practical, calm, and urban",
+          "palette": [],
+          "productAssetIds": [
+            "tote-photo"
+          ],
+          "brandAssetIds": [],
+          "headline": "A tote for the way you move",
+          "supportingCopy": "Meet the Transit Tote, with an inside pocket for a little more organization on the go.",
+          "cta": "Shop now at canvas.example.test",
+          "caption": "Meet the Transit Tote: a tote bag for everyday commutes, with an inside pocket for smaller essentials. Discover it at canvas.example.test.",
+          "language": "en",
+          "format": "image",
+          "aspectRatio": "4:5",
+          "channel": "instagram",
+          "brandConstraints": [],
+          "prohibitedClaims": [
+            "Do not invent prices, offers, testimonials, or performance."
+          ],
+          "verification": "catalog_context",
+          "noOffers": true,
+          "insightBasis": "Has an inside pocket"
+        },
+        "strategies": [
+          {
+            "title": "The commute, in hand",
+            "hook": "Make the everyday commute feel a little more considered.",
+            "headline": "A tote for the way you move",
+            "supportingCopy": "Meet the Transit Tote, with an inside pocket for a little more organization on the go.",
+            "benefit": "An inside pocket gives commuters a handy place to keep smaller essentials.",
+            "visualDirection": "Modern, editorial lifestyle photography with a natural, approachable feel. Keep the tote faithful to its actual appearance; do not add or imply unverified features.",
+            "cta": "Shop now at canvas.example.test",
+            "format": "image"
+          }
+        ]
+      }
+    ],
+    "service": [
+      {
+        "reason": "invalid_reply",
+        "reply": "ما اكتمل موجز الحملة بصيغة صالحة للإنتاج. لم أحفظ مسودة أو أبدأ التوليد."
+      },
+      {
+        "reason": "missing_strategy",
+        "reply": "ما اكتمل موجز الحملة بصيغة صالحة للإنتاج. لم أحفظ مسودة أو أبدأ التوليد."
+      }
+    ],
+    "calendar": [
+      {
+        "reason": "missing_brief",
+        "reply": "The campaign brief still needs work before production. I haven’t saved a draft or started generation."
+      },
+      {
+        "reason": "missing_brief",
+        "reply": "The campaign brief still needs work before production. I haven’t saved a draft or started generation."
+      }
+    ]
+  }
+}

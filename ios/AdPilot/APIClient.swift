@@ -1,13 +1,25 @@
 import Foundation
 
+enum ChatWaitReason: String {
+    case hourlyLimit = "chat_hourly_limit"
+    case dailyLimit = "chat_daily_limit"
+    case burstLimit = "chat_burst_limit"
+    case providerLimit = "provider_rate_limit"
+    case spendingLimit = "local_test_budget"
+
+    var isLegacyConversationLimit: Bool { self == .hourlyLimit || self == .dailyLimit }
+}
+
 enum APIError: LocalizedError {
     case message(String)
+    case unauthorized(String)
+    case chatWait(message: String, retryAfter: TimeInterval?, reason: ChatWaitReason?)
     /// The live proxy answered with an HTML error page instead of JSON. Generation may still be running.
     case gateway(String)
 
     var errorDescription: String? {
         switch self {
-        case .message(let text), .gateway(let text): return text
+        case .message(let text), .unauthorized(let text), .gateway(let text), .chatWait(let text, _, _): return text
         }
     }
 
@@ -18,15 +30,94 @@ enum APIError: LocalizedError {
 }
 
 enum APIEnvironment {
-    /// Xcode Run talks to the live AdPilot server so Instagram linking and the agency queue match the connected account.
-    static let baseURL = URL(string: "https://adpilot.apps.grok.bot")!
+    static var isLocalSimulator: Bool {
+        #if targetEnvironment(simulator)
+        true
+        #else
+        false
+        #endif
+    }
+
+    static let baseURL = URL(string: isLocalSimulator
+                             ? "http://127.0.0.1:3149"
+                             : "https://adpilot.apps.grok.bot")!
+}
+
+struct LocalLiveBackend: Decodable {
+    struct Budget: Decodable {
+        let limitUsd: Double
+        let remainingUsd: Double
+    }
+    struct Runtime: Decodable {
+        struct ConversationBurst: Decodable {
+            let maxTurns: Int
+            let windowMs: Int
+        }
+
+        let assistantProtocol: Int
+        let configured: Bool
+        let marketingModel: String
+        let imageModel: String?
+        let conversationBurst: ConversationBurst?
+
+        var isCanonical: Bool {
+            assistantProtocol == 1 && configured &&
+                marketingModel == "gpt-6-luna" && imageModel == "gpt-image-2.6-sunburst"
+        }
+    }
+    let mode: String
+    let budget: Budget?
+    let runtime: Runtime?
+
+    func retires(_ reason: ChatWaitReason?) -> Bool {
+        guard reason?.isLegacyConversationLimit == true, mode == "full-live", budget?.limitUsd == 1,
+              let runtime, runtime.isCanonical, let burst = runtime.conversationBurst else { return false }
+        return burst.maxTurns > 0 && burst.windowMs > 0
+    }
+}
+
+// A loopback development backend must never redirect requests or session credentials to another host.
+private final class LocalBackendSessionDelegate: NSObject, URLSessionTaskDelegate {
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
+        completionHandler(nil)
+    }
 }
 
 struct APIClient {
     var baseURL = APIEnvironment.baseURL
     var token: String?
     var csrf: String?
-    var session = URLSession.shared
+    private static let localSession = URLSession(configuration: .ephemeral, delegate: LocalBackendSessionDelegate(), delegateQueue: nil)
+    var session = APIEnvironment.isLocalSimulator ? Self.localSession : .shared
+
+    func liveBackendStatus(language: String = "en") async throws -> LocalLiveBackend {
+        // The health check is intentionally unauthenticated.
+        let url = endpoint("/api/local-test-mode", query: [])
+        let request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 4)
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await session.data(for: request)
+        } catch {
+            throw APIError.message(Copy.text(
+                "Can’t connect to the local AD Pilot backend. Start it with the simulator launch command and try again.",
+                "تعذّر الاتصال بخادم أدبايلوت المحلي. شغّل الخادم ثم أعد المحاولة.", language: language))
+        }
+        guard (response as? HTTPURLResponse)?.statusCode == 200,
+              let status = try? JSONDecoder().decode(LocalLiveBackend.self, from: data),
+              status.mode == "full-live", status.budget?.limitUsd == 1 else {
+            throw APIError.message(Copy.text(
+                "The local backend must be in Full Live mode with the existing spending ledger. Start it with the simulator launch command.",
+                "شغّل خادم أدبايلوت بالوضع المباشر الكامل وبسجل الإنفاق الحالي.", language: language))
+        }
+        guard status.runtime?.isCanonical == true else {
+            throw APIError.message(Copy.text(
+                "The local server is out of date or its AI providers are not configured. Restart it with the AD Pilot launch command.",
+                "الخادم المحلي قديم أو لم يتم إعداد مزوّدي الذكاء الاصطناعي. أعد تشغيله بأمر تشغيل أدبايلوت.", language: language))
+        }
+        return status
+    }
 
     func send<T: Decodable>(
         _ method: String,
@@ -50,6 +141,7 @@ struct APIClient {
         timeout: TimeInterval = 60,
         query: [URLQueryItem] = []
     ) async throws -> Data {
+        if APIEnvironment.isLocalSimulator { _ = try await liveBackendStatus() }
         var request = URLRequest(url: endpoint(path, query: query), timeoutInterval: timeout)
         request.httpMethod = method
         request.cachePolicy = .reloadIgnoringLocalCacheData
@@ -69,6 +161,7 @@ struct APIClient {
     }
 
     func upload(path: String, kind: String, filename: String, mimeType: String, file: Data, timeout: TimeInterval = 60) async throws -> Data {
+        if APIEnvironment.isLocalSimulator { _ = try await liveBackendStatus() }
         let boundary = "Boundary-\(UUID().uuidString)"
         var body = Data()
         func add(_ text: String) { body.append(Data(text.utf8)) }
@@ -108,14 +201,31 @@ struct APIClient {
         let http = response as? HTTPURLResponse
         let status = http?.statusCode ?? 0
         let type = http?.value(forHTTPHeaderField: "Content-Type") ?? ""
+        if status == 429 {
+            struct WaitPayload: Decodable { var error: String?; var code: String?; var retryAfterSec: Double? }
+            let wait = try? JSONDecoder().decode(WaitPayload.self, from: data)
+            let headerText = http?.value(forHTTPHeaderField: "Retry-After")
+            let header = headerText.flatMap { text -> TimeInterval? in
+                if let seconds = Double(text.trimmingCharacters(in: .whitespaces)) { return seconds }
+                let format = DateFormatter()
+                format.locale = Locale(identifier: "en_US_POSIX")
+                format.dateFormat = "EEE, dd MMM yyyy HH:mm:ss 'GMT'"
+                format.timeZone = TimeZone(secondsFromGMT: 0)
+                return format.date(from: text)?.timeIntervalSinceNow
+            }
+            let retry = [wait?.retryAfterSec, header].compactMap { $0 }.first { $0.isFinite && $0 <= TimeInterval(Int.max / 2) }
+            let reason = wait?.code.flatMap(ChatWaitReason.init(rawValue:))
+            let seconds: TimeInterval? = reason == .spendingLimit ? nil : max(1, retry ?? 30)
+            throw APIError.chatWait(message: wait?.error ?? "Please wait before trying again.", retryAfter: seconds, reason: reason)
+        }
         if looksLikeGate(data) {
             throw APIError.message(
-                "This request did not reach AdPilot. Open ios/AdPilot.xcodeproj in Xcode and press Run."
+                "AD Pilot could not reach its app backend. Try again when the backend is available."
             )
         }
         if isJSON(data) {
             if status == 401 {
-                throw APIError.message(errorMessage(data) ?? "Please sign in")
+                throw APIError.unauthorized(errorMessage(data) ?? "Please sign in")
             }
             if status >= 400 {
                 throw APIError.message(errorMessage(data) ?? "Request failed (\(status))")
@@ -126,7 +236,7 @@ struct APIClient {
             throw APIError.gateway(appDataMessage)
         }
         if status == 401 {
-            throw APIError.message(errorMessage(data) ?? "Please sign in")
+            throw APIError.unauthorized(errorMessage(data) ?? "Please sign in")
         }
         if status >= 400 {
             throw APIError.message(errorMessage(data) ?? "Request failed (\(status))")

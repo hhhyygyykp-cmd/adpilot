@@ -2,21 +2,18 @@ import "server-only";
 
 import { conceptIntro, emptyConceptSet, isConceptSet } from "../agent/concepts";
 import { relevantHistory } from "../agent/context";
-import { emptyPlan, planSummary, reuseFromHistory } from "../agent/orchestrator";
+import { emptyPlan, reuseFromHistory } from "../agent/orchestrator";
 import { runCampaignMarketingTurn } from "../agent/marketing-server";
+import { modelResponseSource, type TurnSourceReporter } from "../agent/conversation-turn";
 import {
   applyFieldAnswer,
-  ask,
   awaitingFromFacts,
-  briefingFields,
   buildBrief,
   campaignFields,
   greeting,
   interpretCampaignPrompt,
   isSkip,
   message,
-  nextMissing,
-  summaryPrompt,
 } from "../conversation/engine";
 import { maybeRefreshInsights, listPublicationsForCustomer } from "../instagram/publications";
 import { draftInstagramCaption } from "../instagram/caption";
@@ -24,11 +21,12 @@ import { importMissingFalVideo, listCreatives, listCreativesForCustomer } from "
 import { redactFalMessage } from "../media/fal-key";
 import { buildMediaQuote, falKeyConfigured } from "../media/quote";
 import { emptyFacts } from "../conversation/extract";
-import { campaignLlmProvider } from "../conversation/llm";
 import { newId } from "../crypto";
 import { isoTimestamp } from "../db-recovery";
 import { parseJson, sql } from "../db";
 import { rememberConfirmedBrief } from "./memory";
+import { campaignState, campaignStateReply } from "../agent/campaign-state";
+import { hasPaidGenerationApproval } from "../paid-generation";
 import type {
   Business,
   Campaign,
@@ -41,7 +39,7 @@ import type {
   Language,
   MarketingPlan,
   ConceptSet,
-  ConceptLane,
+  ConceptId,
   GenerationStatus,
 } from "../types";
 
@@ -77,6 +75,7 @@ type CampaignRow = {
   caption_products_services?: string;
   caption_language?: Language;
   has_saved_video?: boolean;
+  has_saved_reference?: boolean;
 };
 
 function factsFromRow(row: CampaignRow): CampaignFacts {
@@ -91,11 +90,19 @@ function factsFromRow(row: CampaignRow): CampaignFacts {
   };
 }
 
+function customerChatText(prompt: string): string {
+  if (!/^Ad title:/m.test(prompt) || !/^Ad brief:/m.test(prompt)) return prompt;
+  return prompt.match(/^Ad brief:\s*(.*)$/m)?.[1]?.trim() || prompt.match(/^Ad title:\s*(.*)$/m)?.[1]?.trim() || "";
+}
+
 function mapCampaign(row: CampaignRow): Campaign {
   const facts = factsFromRow(row);
   const conversation = parseJson<ChatMessage[]>(row.conversation, []);
   const brief = parseJson<InterpretedBrief | Record<string, never>>(row.interpreted_brief, {});
-  const plan = parseJson<MarketingPlan | Record<string, never>>(row.marketing_plan, {});
+  const plan = parseJson<Partial<MarketingPlan>>(row.marketing_plan, {});
+  const verifiedBrief = plan.creativeBrief?.verification === "catalog_context" ? plan.creativeBrief : null;
+  const referenceAssetIds = Array.isArray(verifiedBrief?.productAssetIds) && verifiedBrief.productAssetIds.length
+    ? verifiedBrief.productAssetIds : row.product_photo_asset_id ? [row.product_photo_asset_id] : [];
   const conceptSet = isConceptSet(parseJson(row.concept_set, {}))
     ? (parseJson(row.concept_set, {}) as ConceptSet)
     : null;
@@ -117,14 +124,17 @@ function mapCampaign(row: CampaignRow): Campaign {
     originalPrompt: row.original_prompt,
     creativeSource: row.creative_source,
     productPhotoAssetId: row.product_photo_asset_id,
+    referenceAssetIds,
     ...facts,
-    conversation,
+    conversation: conversation.flatMap((item) => item.role === "customer"
+      ? [{ ...item, text: customerChatText(item.text) }] : item.role === "agent" ? [item] : []),
     interpretedBrief: brief,
-    marketingPlan: "framework" in plan || "verifiedFacts" in plan ? (plan as MarketingPlan) : null,
+    marketingPlan: "framework" in plan || "verifiedFacts" in plan || "referenceRenderCopy" in plan || plan.creativeBrief?.verification === "catalog_context" ? (plan as MarketingPlan) : null,
     conceptSet,
     creatives: [],
     publications: [],
     generationStatus: row.generation_status || "not_started",
+    ...(row.has_saved_reference !== undefined ? { hasSavedReference: row.has_saved_reference } : {}),
     generationNote: redactFalMessage(row.generation_note || ""),
     paidImageCount,
     paidVideoCount,
@@ -137,8 +147,10 @@ function mapCampaign(row: CampaignRow): Campaign {
         paidVideoCount,
       },
       keyConfigured: falKeyConfigured(),
-      hasReferencePhoto: row.creative_source === "photo" && Boolean(row.product_photo_asset_id),
+      hasReferencePhoto: referenceAssetIds.length > 0,
+      referenceCount: referenceAssetIds.length,
       hasSavedVideo: row.has_saved_video,
+      brief: verifiedBrief,
     }),
     interpreter: row.interpreter,
     awaiting,
@@ -157,6 +169,23 @@ function mapCampaign(row: CampaignRow): Campaign {
   return campaign;
 }
 
+function resolvedCampaignFacts(facts: CampaignFacts, brief: MarketingPlan["creativeBrief"], preferences?: MarketingPlan["campaignPreferences"]): CampaignFacts {
+  if (brief?.verification !== "catalog_context" && !preferences) return facts;
+  return {
+    ...facts,
+    productName: brief?.subject?.name || preferences?.productName || facts.productName,
+    objective: preferences?.objective || brief?.objective || facts.objective,
+    audienceNote: preferences?.audience || brief?.audience || facts.audienceNote,
+    offer: preferences ? preferences.verifiedOffer : brief?.verifiedOffer ?? null,
+    formatPreference: preferences?.format || brief?.format || facts.formatPreference,
+  };
+}
+
+function briefPhotoId(brief: MarketingPlan["creativeBrief"]): string | null {
+  return brief?.verification === "catalog_context" && brief.productIds.length <= 1 && brief.productAssetIds.length === 1
+    ? brief.productAssetIds[0] : null;
+}
+
 async function persist(row: {
   id: string;
   customerId: string;
@@ -168,7 +197,22 @@ async function persist(row: {
   plan: MarketingPlan | Record<string, never>;
   conceptSet?: ConceptSet | Record<string, never>;
   interpreter: string;
+  campaignRevision?: boolean;
+  selectedPhotoAssetId?: string;
+  expectedVersion?: string | null;
 }) {
+  const approvedBrief = (row.plan as Partial<MarketingPlan>).creativeBrief;
+  const preferences = (row.plan as Partial<MarketingPlan>).campaignPreferences;
+  const validatedPhotoId = briefPhotoId(approvedBrief);
+  const candidatePhoto = preferences?.productAssetIds.length === 1 && preferences.productIds.length <= 1 ? preferences.productAssetIds[0] : null;
+  const facts = resolvedCampaignFacts(row.facts, approvedBrief, preferences);
+  const productName = approvedBrief?.verification === "catalog_context"
+    ? approvedBrief.subject?.name || preferences?.productName || row.brief.productName || facts.productName
+    : facts.productName;
+  const interpreted = approvedBrief?.verification === "catalog_context" && "businessName" in row.brief
+    ? { ...row.brief, productName, objective: facts.objective, offer: facts.offer,
+      formatPreference: facts.formatPreference, audienceNote: facts.audienceNote ?? null }
+    : row.brief;
   await sql(
     `update campaigns set
        status = $3,
@@ -185,25 +229,32 @@ async function persist(row: {
        marketing_plan = $13::jsonb,
        interpreter = $14,
        concept_set = coalesce($15::jsonb, concept_set),
+       product_photo_asset_id = case when $19::boolean then $17::uuid else coalesce($17::uuid, product_photo_asset_id) end,
+       creative_source = case when $17::uuid is not null then 'photo' when $19::boolean then 'generated' else creative_source end,
        updated_at = now()
-     where id = $1 and customer_id = $2`,
+     where id = $1 and customer_id = $2 and (not $18::boolean or status = 'brief_ready')
+       and ($3 = 'confirmed' or status <> 'confirmed') and ($20::timestamptz is null or updated_at = $20::timestamptz)`,
     [
       row.id,
       row.customerId,
       row.status,
       row.originalPrompt,
-      row.facts.productName,
-      row.facts.offer,
-      row.facts.objective,
-      row.facts.formatPreference,
-      row.facts.existingPhotosNote,
-      row.facts.mustAppear,
+      productName,
+      facts.offer,
+      facts.objective,
+      facts.formatPreference,
+      facts.existingPhotosNote,
+      facts.mustAppear,
       JSON.stringify(row.conversation),
-      JSON.stringify(row.brief),
+      JSON.stringify(interpreted),
       JSON.stringify(row.plan ?? {}),
       row.interpreter,
       row.conceptSet === undefined ? null : JSON.stringify(row.conceptSet ?? {}),
-      row.facts.audienceNote ?? null,
+      facts.audienceNote ?? null,
+      approvedBrief?.verification === "catalog_context" ? validatedPhotoId : preferences ? candidatePhoto : row.selectedPhotoAssetId ?? null,
+      Boolean(row.campaignRevision),
+      approvedBrief?.verification === "catalog_context" || Boolean(preferences),
+      row.expectedVersion ?? null,
     ],
   );
   return loadCampaign(row.customerId, row.id);
@@ -271,6 +322,7 @@ async function readyPlan(input: {
   customerId: string;
   business: Business;
   campaignId: string;
+  selectedPhotoAssetId?: string | null;
   facts: CampaignFacts;
   prompt: string;
   history: HistoryItem[];
@@ -280,16 +332,22 @@ async function readyPlan(input: {
   conversation: ChatMessage[];
   paidImageCount: number;
   paidVideoCount: number;
+  reportTurn?: TurnSourceReporter;
 }): Promise<{
   brief: InterpretedBrief;
   plan: MarketingPlan;
   concepts: ConceptSet;
   conversation: ChatMessage[];
   interpreter: string;
+  preferencesChanged?: boolean;
+  invalidateBrief?: boolean;
+  invalidateCalendar?: boolean;
+  expectedVersion?: string | null;
 }> {
   const run = await runCampaignMarketingTurn({
     business: input.business,
     campaignId: input.campaignId,
+    selectedPhotoAssetId: input.selectedPhotoAssetId,
     text: input.prompt,
     language: input.language,
     history: input.conversation.map((item) => ({ role: item.role, text: item.text })),
@@ -304,25 +362,34 @@ async function readyPlan(input: {
     paidVideoCount: input.paidVideoCount,
   });
   const brief = buildBrief(input.business, input.facts, input.prompt, run.plan.orchestrator);
-  if (run.brief) {
+  if (run.brief?.verification === "catalog_context") {
+    brief.productName = run.productNames?.join(" / ") || brief.productName;
+    brief.objective = run.brief.objective;
+    brief.formatPreference = run.brief.format;
     brief.offer = run.brief.verifiedOffer;
     brief.audienceNote = run.brief.audience;
     brief.mustAppear = run.brief.headline;
   }
+  const responseSource = modelResponseSource(run);
+  input.reportTurn?.(responseSource, run.reason ?? undefined);
+  const agentResponse = { ...message("agent", run.reply), responseSource };
   const conversation = run.concepts.concepts.length >= 1
     ? [
         ...input.conversation,
-        summaryPrompt(input.language),
-        message("agent", planSummary(input.language, run.plan, input.business.name)),
-        message("agent", conceptIntro(input.language, run.concepts)),
+        agentResponse,
+        { ...message("agent", conceptIntro(input.language, run.concepts)), responseSource: "local_action" as const },
       ]
-    : [...input.conversation, message("agent", run.reply)];
+    : [...input.conversation, agentResponse];
   return {
     brief,
     plan: run.plan,
     concepts: run.concepts,
     conversation,
     interpreter: run.plan.orchestrator,
+    preferencesChanged: run.preferencesChanged,
+    invalidateBrief: run.invalidateBrief,
+    invalidateCalendar: run.invalidateCalendar,
+    expectedVersion: run.draftVersion,
   };
 }
 
@@ -364,7 +431,17 @@ export async function listCampaigns(customerId: string): Promise<Campaign[]> {
 
 export async function getCampaign(customerId: string, id: string) {
   const rows = await sql<CampaignRow>(
-    `select c.*, ${CAPTION_BUSINESS_COLUMNS}, ${SAVED_VIDEO}
+    `select c.*, ${CAPTION_BUSINESS_COLUMNS}, ${SAVED_VIDEO},
+       exists (
+         select 1 from fal_generations f
+         where f.campaign_id = c.id and f.customer_id = c.customer_id
+           and f.kind = 'image' and f.status = 'completed'
+           and (f.settings->>'assetId' = c.product_photo_asset_id::text
+             or f.settings->'assetIds' = c.marketing_plan->'creativeBrief'->'productAssetIds'
+             or (f.settings->>'imageMode' = 'text' and c.product_photo_asset_id is null
+               and c.marketing_plan->'creativeBrief'->'productAssetIds' = '[]'::jsonb))
+           and f.settings ? 'rawStorageKey'
+       ) as has_saved_reference
      from campaigns c
      join businesses b on b.id = c.business_id
      where c.id = $1 and c.customer_id = $2
@@ -376,7 +453,7 @@ export async function getCampaign(customerId: string, id: string) {
   campaign.creatives = await listCreatives(customerId, id);
   // A finished Reel only needs the creative rows. Importing a missing fal file or
   // refreshing Instagram here can run past the phone proxy and come back as HTML.
-  if (campaign.generationStatus === "generating" && (await importMissingFalVideo(campaign))) {
+  if (process.env.ADPILOT_LOCAL_TEST_MODE !== "full-live" && campaign.generationStatus === "generating" && (await importMissingFalVideo(campaign))) {
     return getCampaign(customerId, id);
   }
   const publications = await listPublicationsForCustomer(customerId, [id]);
@@ -390,13 +467,13 @@ export async function startCampaign(input: {
   prompt: string;
   language: Language;
   productPhotoAssetId?: string | null;
+  reportTurn?: TurnSourceReporter;
 }): Promise<Campaign> {
   const history = await listCampaignHistory(input.customerId, input.business.id);
   const interpreted = await interpretCampaignPrompt({
     prompt: input.prompt,
     business: input.business,
     language: input.language,
-    provider: await campaignLlmProvider(input.customerId),
   });
   const { facts, reused, historyNote } = reuseFromHistory(interpreted.facts, history, input.prompt);
   const interpreter = interpreted.interpreter;
@@ -410,7 +487,7 @@ export async function startCampaign(input: {
       : "";
   const conversation: ChatMessage[] = [
     greeting(input.language, input.business.name || "your business", historyLine, input.prompt),
-    message("customer", input.prompt),
+    message("customer", customerChatText(input.prompt)),
   ];
   const id = newId();
   let status: CampaignStatus = "drafting";
@@ -426,6 +503,7 @@ export async function startCampaign(input: {
     customerId: input.customerId,
     business: input.business,
     campaignId: id,
+    selectedPhotoAssetId: input.productPhotoAssetId,
     facts,
     prompt: input.prompt,
     history,
@@ -435,13 +513,16 @@ export async function startCampaign(input: {
     conversation,
     paidImageCount: 0,
     paidVideoCount: 0,
+    reportTurn: input.reportTurn,
   });
   brief = ready.brief;
   plan = ready.plan;
   concepts = ready.concepts;
   nextConversation = ready.conversation;
   nextInterpreter = ready.interpreter;
-  if (ready.concepts.concepts.length >= 1) status = "brief_ready";
+  if (ready.concepts.concepts.length >= 1 && ready.plan.creativeBrief?.verification === "catalog_context") status = "brief_ready";
+  const resolvedFacts = resolvedCampaignFacts(facts, ready.plan.creativeBrief, ready.plan.campaignPreferences);
+  const photoId = input.productPhotoAssetId || briefPhotoId(ready.plan.creativeBrief);
   await sql(
     `insert into campaigns (
        id, customer_id, business_id, status, original_prompt,
@@ -454,20 +535,20 @@ export async function startCampaign(input: {
       input.business.id,
       status,
       input.prompt,
-      facts.productName,
-      facts.offer,
-      facts.objective,
-      facts.formatPreference,
-      facts.existingPhotosNote,
-      facts.mustAppear,
-      facts.audienceNote,
+      ready.plan.creativeBrief?.verification === "catalog_context" ? ready.brief.productName : resolvedFacts.productName,
+      resolvedFacts.offer,
+      resolvedFacts.objective,
+      resolvedFacts.formatPreference,
+      resolvedFacts.existingPhotosNote,
+      resolvedFacts.mustAppear,
+      resolvedFacts.audienceNote,
       JSON.stringify(nextConversation),
       JSON.stringify(brief),
       JSON.stringify(plan),
       nextInterpreter,
       JSON.stringify(concepts),
-      input.productPhotoAssetId ? "photo" : "generated",
-      input.productPhotoAssetId ?? null,
+      photoId ? "photo" : "generated",
+      photoId,
     ],
   );
   return loadCampaign(input.customerId, id);
@@ -479,9 +560,12 @@ export async function continueCampaign(input: {
   text: string;
   skip: boolean;
   skipRemaining?: boolean;
+  selectedPhotoAssetId?: string;
   language: Language;
+  reportTurn?: TurnSourceReporter;
 }): Promise<Campaign> {
-  if (input.campaign.status !== "drafting") return input.campaign;
+  const revising = input.campaign.status === "brief_ready";
+  if (!revising && input.campaign.status !== "drafting") return input.campaign;
   const facts = {
     productName: input.campaign.productName,
     offer: input.campaign.offer,
@@ -497,6 +581,51 @@ export async function continueCampaign(input: {
   const conversation = [...input.campaign.conversation];
   const userText = input.text.trim();
 
+  if (!input.skip && !input.skipRemaining && userText && !isSkip(userText)) {
+    if (!userText || input.skip || input.skipRemaining) return input.campaign;
+    conversation.push(message("customer", userText));
+    const ready = await readyPlan({
+      business: input.business,
+      customerId: input.campaign.customerId,
+      campaignId: input.campaign.id,
+      selectedPhotoAssetId: input.selectedPhotoAssetId ?? input.campaign.productPhotoAssetId,
+      facts,
+      prompt: userText,
+      history: [],
+      reused: input.campaign.marketingPlan?.reusedFromHistory ?? [],
+      language: input.language,
+      conversation,
+      paidImageCount: input.campaign.paidImageCount,
+      paidVideoCount: input.campaign.paidVideoCount,
+      reportTurn: input.reportTurn,
+    });
+    const validated = ready.concepts.concepts.length > 0 && ready.plan.creativeBrief?.verification === "catalog_context";
+    if (!validated && !ready.plan.contentCalendar && !ready.preferencesChanged && !input.selectedPhotoAssetId) {
+      await sql(`update campaigns set conversation = $3::jsonb, updated_at = now()
+        where id = $1 and customer_id = $2 and status in ('drafting','brief_ready')
+          and ($4::timestamptz is null or updated_at = $4::timestamptz)`,
+      [input.campaign.id, input.campaign.customerId, JSON.stringify(ready.conversation), ready.expectedVersion ?? null]);
+      return loadCampaign(input.campaign.customerId, input.campaign.id);
+    }
+    return persist({
+      id: input.campaign.id,
+      customerId: input.campaign.customerId,
+      status: validated || (revising && !ready.invalidateBrief) ? "brief_ready" : "drafting",
+      originalPrompt: input.campaign.originalPrompt,
+      facts,
+      ...ready,
+      plan: {
+        ...ready.plan,
+        campaignPreferences: ready.plan.campaignPreferences ?? input.campaign.marketingPlan?.campaignPreferences,
+        creativeBrief: ready.plan.creativeBrief ?? (ready.invalidateBrief ? null : input.campaign.marketingPlan?.creativeBrief),
+        contentCalendar: ready.plan.contentCalendar ?? (ready.invalidateCalendar ? null : input.campaign.marketingPlan?.contentCalendar),
+      },
+      conceptSet: validated || ready.invalidateBrief ? ready.concepts : undefined,
+      campaignRevision: revising,
+      selectedPhotoAssetId: input.selectedPhotoAssetId,
+    });
+  }
+
   const history = await listCampaignHistory(
     input.campaign.customerId,
     input.business.id,
@@ -511,6 +640,7 @@ export async function continueCampaign(input: {
       customerId: input.campaign.customerId,
       business: input.business,
       campaignId: input.campaign.id,
+      selectedPhotoAssetId: input.campaign.productPhotoAssetId,
       facts,
       prompt: input.campaign.originalPrompt,
       history,
@@ -520,11 +650,12 @@ export async function continueCampaign(input: {
       conversation,
       paidImageCount: input.campaign.paidImageCount,
       paidVideoCount: input.campaign.paidVideoCount,
+      reportTurn: input.reportTurn,
     });
     return persist({
       id: input.campaign.id,
       customerId: input.campaign.customerId,
-      status: ready.concepts.concepts.length >= 1 ? "brief_ready" : "drafting",
+      status: ready.concepts.concepts.length >= 1 && ready.plan.creativeBrief?.verification === "catalog_context" ? "brief_ready" : "drafting",
       originalPrompt: input.campaign.originalPrompt,
       facts,
       conversation: ready.conversation,
@@ -536,10 +667,12 @@ export async function continueCampaign(input: {
   }
 
   if (!field) {
+    if (userText && !input.skip) conversation.push(message("customer", userText));
     const ready = await readyPlan({
       customerId: input.campaign.customerId,
       business: input.business,
       campaignId: input.campaign.id,
+      selectedPhotoAssetId: input.campaign.productPhotoAssetId,
       facts,
       prompt: input.campaign.originalPrompt,
       history,
@@ -549,11 +682,12 @@ export async function continueCampaign(input: {
       conversation,
       paidImageCount: input.campaign.paidImageCount,
       paidVideoCount: input.campaign.paidVideoCount,
+      reportTurn: input.reportTurn,
     });
     return persist({
       id: input.campaign.id,
       customerId: input.campaign.customerId,
-      status: ready.concepts.concepts.length >= 1 ? "brief_ready" : "drafting",
+      status: ready.concepts.concepts.length >= 1 && ready.plan.creativeBrief?.verification === "catalog_context" ? "brief_ready" : "drafting",
       originalPrompt: input.campaign.originalPrompt,
       facts,
       conversation: ready.conversation,
@@ -603,6 +737,7 @@ export async function continueCampaign(input: {
     customerId: input.campaign.customerId,
     business: input.business,
     campaignId: input.campaign.id,
+    selectedPhotoAssetId: input.campaign.productPhotoAssetId,
     facts: nextFacts,
     prompt: userText || input.campaign.originalPrompt,
     history,
@@ -612,11 +747,12 @@ export async function continueCampaign(input: {
     conversation,
     paidImageCount: input.campaign.paidImageCount,
     paidVideoCount: input.campaign.paidVideoCount,
+    reportTurn: input.reportTurn,
   });
   return persist({
     id: input.campaign.id,
     customerId: input.campaign.customerId,
-    status: ready.concepts.concepts.length >= 1 ? "brief_ready" : "drafting",
+    status: ready.concepts.concepts.length >= 1 && ready.plan.creativeBrief?.verification === "catalog_context" ? "brief_ready" : "drafting",
     originalPrompt: input.campaign.originalPrompt,
     facts: nextFacts,
     conversation: ready.conversation,
@@ -643,7 +779,7 @@ export async function chooseConcept(input: {
   const chosenBy: "customer" | "ai" = input.useRecommended ? "ai" : "customer";
   const selectedId = (
     input.useRecommended ? set.recommendedId : input.conceptId
-  ) as ConceptLane | "";
+  ) as ConceptId | "";
   const picked = set.concepts.find((item) => item.id === selectedId);
   if (!picked) return { error: "Unknown concept", status: 400 };
   const next: ConceptSet = { ...set, selectedId: picked.id, chosenBy };
@@ -717,7 +853,8 @@ export async function confirmCampaign(customerId: string, campaign: Campaign, bu
         prompt: campaign.originalPrompt,
         history,
         reused: campaign.marketingPlan?.reusedFromHistory ?? [],
-        language: "en",
+        language: business.preferredLanguage,
+        selectedPhotoAssetId: campaign.productPhotoAssetId,
         conversation: campaign.conversation,
         paidImageCount: campaign.paidImageCount,
         paidVideoCount: campaign.paidVideoCount,
@@ -728,13 +865,14 @@ export async function confirmCampaign(customerId: string, campaign: Campaign, bu
         concepts: campaign.conceptSet ?? row.concepts,
       }));
   const picked = campaign.conceptSet.concepts.find((item) => item.id === campaign.conceptSet?.selectedId);
+  const arabic = business.preferredLanguage === "ar";
+  const next = campaignState({ ...campaign, status: "confirmed", marketingPlan: ready.plan }, await hasPaidGenerationApproval(customerId));
   const conversation = [
     ...campaign.conversation,
-    message("customer", "Confirm brief"),
-    message(
-      "agent",
-      `The brief, marketing plan, and “${picked?.title ?? "selected"}” concept are stored. Review the fal.ai estimate, then authorize if you want a paid still or video. If FAL_KEY is not on the server, a local preview still is available and the brief is not sent out.`,
-    ),
+    message("customer", arabic ? "تأكيد الموجز" : "Confirm brief"),
+    message("agent", `${arabic
+      ? `حفظت موجز الحملة وفكرة «${picked?.title ?? "الإعلان"}».`
+      : `I saved the campaign brief and the “${picked?.title ?? "selected"}” concept.`} ${campaignStateReply(next, arabic ? "ar" : "en")}`),
   ];
   const saved = await persist({
     id: campaign.id,

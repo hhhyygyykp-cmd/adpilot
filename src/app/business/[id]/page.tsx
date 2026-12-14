@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { ChatThread } from "@/components/chat-thread";
@@ -18,12 +19,13 @@ export default function BusinessDetailPage() {
   const [error, setError] = useState("");
   const [overviewOpen, setOverviewOpen] = useState(false);
 
-  const load = useCallback(async () => {
-    const data = await api<{ business: Business; assets: BusinessAsset[] }>(
+  const load = useCallback(() => {
+    return api<{ business: Business; assets: BusinessAsset[] }>(
       `/api/businesses/${id}`,
-    );
-    setBusiness(data.business);
-    setAssets(data.assets);
+    ).then((data) => {
+      setBusiness(data.business);
+      setAssets(data.assets);
+    });
   }, [id]);
 
   useEffect(() => {
@@ -164,6 +166,11 @@ export default function BusinessDetailPage() {
         ) : null}
         </div>
         <div className="mt-6">
+          {business.onboardingState.marketingDraftId ? (
+            <Link href={`/create?id=${business.onboardingState.marketingDraftId}`} className="mb-3 inline-block text-sm text-[var(--gold)]">
+              {t("brief.reviewDraft")}
+            </Link>
+          ) : null}
           <ChatThread
             messages={business.onboardingState.messages}
             onSend={async (text) => {

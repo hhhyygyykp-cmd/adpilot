@@ -11,6 +11,7 @@ struct AppTextField: View {
     var isEnabled = true
     var axis: Axis = .horizontal
     var lineLimit: ClosedRange<Int>?
+    var contentType: UITextContentType? = nil
     var keyboardType: UIKeyboardType = .default
     var textInputAutocapitalization: TextInputAutocapitalization = .sentences
     @FocusState private var isFocused: Bool
@@ -18,13 +19,15 @@ struct AppTextField: View {
     var body: some View {
         VStack(alignment: .leading, spacing: AppSpacing.xs) {
             Text(label)
-                .font(AppFont.fieldLabel)
+                .appFont(.fieldLabel)
                 .foregroundStyle(AppColor.foreground)
                 .accessibilityHidden(true)
             field
-                .font(AppFont.body)
+                .appFont(.body)
                 .foregroundStyle(AppColor.foreground)
-                .padding(AppSpacing.md)
+                .textContentType(contentType)
+                .padding(.horizontal, AppSpacing.sm)
+                .padding(.vertical, 10)
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                 .background(AppColor.input)
                 .clipShape(RoundedRectangle(cornerRadius: AppRadius.field, style: .continuous))
@@ -36,12 +39,12 @@ struct AppTextField: View {
                 .accessibilityLabel(label)
             if let error, !error.isEmpty {
                 Text(error)
-                    .font(AppFont.caption)
+                    .appFont(.caption)
                     .foregroundStyle(AppColor.destructive)
                     .accessibilityLabel(error)
             } else if let hint, !hint.isEmpty {
                 Text(hint)
-                    .font(AppFont.caption)
+                    .appFont(.caption)
                     .foregroundStyle(AppColor.mutedForeground)
             }
         }

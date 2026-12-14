@@ -1,6 +1,6 @@
 import { requireCustomer } from "@/lib/auth";
 import { errorCode, isFilesystemError, publicDatabaseError } from "@/lib/db-recovery";
-import { errorJson } from "@/lib/http";
+import { errorJson, mediaDisposition } from "@/lib/http";
 import { getOwnedCreative } from "@/lib/queries/creatives";
 import { readUpload } from "@/lib/storage";
 
@@ -10,18 +10,26 @@ export async function GET(request: Request, ctx: { params: Promise<{ id: string 
   const auth = await requireCustomer(request);
   if ("error" in auth && auth.error) return auth.error;
   const { id } = await ctx.params;
+  let owned = false;
+  const missing = (reason: string) => {
+    if (process.env.ADPILOT_LOCAL_TEST_MODE === "full-live") {
+      console.info(JSON.stringify({ event: "creative_retrieval", status: 404, reason,
+        creativeId: /^[0-9a-f-]{36}$/i.test(id) ? id : null }));
+    }
+    return errorJson("File not found", 404);
+  };
   try {
     const asset = await getOwnedCreative(auth.customer.id, id, auth.customer.isAdmin);
-    if (!asset) return errorJson("File not found", 404);
+    if (!asset) return missing("missing_or_not_owned");
+    owned = true;
     const buffer = await readUpload(asset.storage_key);
     const download = new URL(request.url).searchParams.get("download");
-    const filename = asset.original_name.replace(/["\r\n]/g, "");
     return new Response(new Uint8Array(buffer), {
       headers: {
         "content-type": asset.mime_type,
         "cache-control": "private, max-age=3600",
         "x-content-type-options": "nosniff",
-        "content-disposition": `${download ? "attachment" : "inline"}; filename="${filename}"`,
+        "content-disposition": mediaDisposition(asset.original_name, Boolean(download)),
       },
     });
   } catch (error) {
@@ -31,6 +39,6 @@ export async function GET(request: Request, ctx: { params: Promise<{ id: string 
       console.error("database_query_failed", failure.code || "unknown");
       return errorJson(failure.message, failure.status);
     }
-    return errorJson("File not found", 404);
+    return missing(owned ? "stored_media_unavailable" : "missing_or_not_owned");
   }
 }

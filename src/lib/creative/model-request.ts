@@ -17,7 +17,7 @@ export function agentTurnCeilingUsd(): number {
 export function modelSupportsReasoning(model: string): boolean {
   const id = model.trim().toLowerCase();
   if (id.startsWith("gpt-4o") || id.startsWith("gpt-4.1") || id.startsWith("gpt-3.5") || id.startsWith("chatgpt-4o")) return false;
-  return /^(o\d|gpt-5)/.test(id);
+  return /^(o\d|gpt-[56])/.test(id);
 }
 
 export function responsesRequestBody(input: {
@@ -26,6 +26,7 @@ export function responsesRequestBody(input: {
   input: unknown;
   tools: Array<{ name: string; description: string; parameters: unknown }>;
   maxOutputTokens: number;
+  responseSchema?: Record<string, unknown>;
 }): Record<string, unknown> {
   const body: Record<string, unknown> = {
     model: input.model,
@@ -37,8 +38,17 @@ export function responsesRequestBody(input: {
       name: tool.name,
       description: tool.description,
       parameters: tool.parameters,
+      ...(input.responseSchema ? { strict: true } : {}),
     })),
   };
+  if (input.responseSchema) {
+    body.text = { format: { type: "json_schema", name: "adpilot_marketing_turn", strict: true, schema: input.responseSchema } };
+    body.store = false;
+    if (input.tools.length) {
+      body.include = ["reasoning.encrypted_content"];
+      body.parallel_tool_calls = false;
+    }
+  }
   if (modelSupportsReasoning(input.model)) body.reasoning = { effort: "low" };
   return body;
 }

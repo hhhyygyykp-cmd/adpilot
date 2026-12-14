@@ -8,8 +8,9 @@ export async function readCatalog(customerId: string, businessId: string) {
     [businessId, customerId],
   );
   if (!business) return null;
-  const products = await sql<{ id: string; name: string; description: string }>(
-    `select id, name, description from business_products where business_id = $1 order by created_at desc, id desc`,
+  const products = await sql<{ id: string; name: string; description: string; photoAssetId: string | null; verifiedFacts: string[] }>(
+    `select id, name, description, product_photo_asset_id as "photoAssetId", verified_facts as "verifiedFacts"
+     from business_products where business_id = $1 order by created_at desc, id desc`,
     [businessId],
   );
   return { storefrontUrl: business.storefront_url, products };
@@ -34,4 +35,18 @@ export async function removeProduct(customerId: string, businessId: string, prod
 export async function setStorefront(customerId: string, businessId: string, url: string) {
   await sql(`update businesses set storefront_url = $3 where id = $1 and customer_id = $2 and not personal_workspace`,
     [businessId, customerId, url]);
+}
+
+export async function setProductEvidence(customerId: string, businessId: string, productId: string, photoAssetId: string | null, verifiedFacts: string[]) {
+  const rows = await sql<{ id: string }>(
+    `update business_products p set product_photo_asset_id = $4::uuid, verified_facts = $5::jsonb
+     from businesses b
+     where p.id = $3 and p.business_id = b.id and b.id = $2 and b.customer_id = $1 and not b.personal_workspace
+       and ($4::uuid is null or exists (
+         select 1 from business_assets a where a.id = $4 and a.customer_id = $1 and a.business_id = $2 and a.kind = 'product_photo'
+       ))
+     returning p.id`,
+    [customerId, businessId, productId, photoAssetId, JSON.stringify(verifiedFacts)],
+  );
+  return Boolean(rows[0]);
 }

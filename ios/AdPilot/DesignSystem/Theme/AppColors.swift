@@ -1,6 +1,9 @@
 import SwiftUI
 
 enum AppColor {
+    static let midnight = Color(red: 16 / 255, green: 16 / 255, blue: 18 / 255)
+    static let violet = Color(red: 139 / 255, green: 92 / 255, blue: 246 / 255)
+    static let lavender = Color(red: 196 / 255, green: 181 / 255, blue: 253 / 255)
     static let background = Color("Background")
     static let foreground = Color("Foreground")
     static let card = Color("Card")
@@ -15,22 +18,4 @@ enum AppColor {
     static let accent = Color("BrandAccent")
     static let ring = Color("Ring")
 
-    static let brandGradient = LinearGradient(
-        colors: [
-            Color(red: 0.45, green: 0.32, blue: 0.98),
-            Color(red: 0.62, green: 0.35, blue: 0.96),
-        ],
-        startPoint: .leading,
-        endPoint: .trailing
-    )
-
-    static let heroGradient = LinearGradient(
-        colors: [
-            Color(red: 0.28, green: 0.18, blue: 0.62),
-            Color(red: 0.45, green: 0.22, blue: 0.72),
-            Color(red: 0.20, green: 0.16, blue: 0.42),
-        ],
-        startPoint: .topLeading,
-        endPoint: .bottomTrailing
-    )
 }

@@ -12,7 +12,7 @@ struct AppBadge: View {
 
     var body: some View {
         Text(title)
-            .font(AppFont.caption)
+            .appFont(.caption)
             .foregroundStyle(foreground)
             .padding(.horizontal, AppSpacing.sm)
             .padding(.vertical, AppSpacing.xxs)
@@ -25,7 +25,8 @@ struct AppBadge: View {
     private var foreground: Color {
         switch tone {
         case .neutral: return AppColor.mutedForeground
-        case .accent, .positive: return AppColor.primaryForeground
+        case .accent: return AppColor.primaryForeground
+        case .positive: return AppColor.primary
         }
     }
 
@@ -33,7 +34,7 @@ struct AppBadge: View {
         switch tone {
         case .neutral: return AppColor.muted
         case .accent: return AppColor.accent
-        case .positive: return AppColor.primary
+        case .positive: return AppColor.secondary
         }
     }
 
