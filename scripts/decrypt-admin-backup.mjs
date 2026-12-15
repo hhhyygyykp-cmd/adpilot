@@ -3,6 +3,9 @@
  * Decrypt a backup downloaded while signed in as admin. Pass the session id and CSRF
  * cookie values from the same browser session — never paste them into chat.
  *
+ * Session id: response header x-adpilot-backup-session-id from the same GET (DevTools → Network).
+ * CSRF: adpilot_csrf cookie or GET /api/auth/me field "csrf".
+ *
  *   node scripts/decrypt-admin-backup.mjs <file.enc> <session_id> <csrf_token> > backup.json.gz
  *   gunzip -c backup.json.gz > backup.json
  */
