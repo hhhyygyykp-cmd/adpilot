@@ -34,7 +34,11 @@ test.before(async () => {
   );
   await sql(
     `insert into agency_social_accounts (id, platform, ig_user_id, username, status, permissions, token_ciphertext)
-     values ($1, 'instagram', '17841459945097389', 'adpilot.ae', 'connected', '[]'::jsonb, 'ciphertext-not-a-secret-value-for-test')`,
+     values ($1, 'instagram', '17841459945097389', 'adpilot.ae', 'connected', '[]'::jsonb, 'ciphertext-not-a-secret-value-for-test')
+     on conflict (platform) do update set
+       ig_user_id = excluded.ig_user_id,
+       username = excluded.username,
+       status = excluded.status`,
     [randomUUID()],
   );
 });
@@ -44,6 +48,7 @@ test.after(async () => {
 });
 
 test("logical backup is non-empty and includes media and agency tables", async () => {
+  const { decryptBackupPayload, encryptBackupPayload } = await import("../src/lib/admin/backup-crypto.ts");
   const { buildLogicalBackup, verifyLogicalBackupManifest } = await import("../src/lib/admin/logical-backup.ts");
   const backup = await buildLogicalBackup(new Date("2026-12-15T18:00:00.000Z"));
   const verified = verifyLogicalBackupManifest(backup.manifest);
@@ -54,7 +59,13 @@ test("logical backup is non-empty and includes media and agency tables", async (
   assert.ok(backup.manifest.migrations.length >= 1);
   assert.ok(!backup.manifest.migrations.some((name) => /^02[0-4]_/.test(name)), "backup branch must not ship migrations 020-024");
 
-  const parsed = JSON.parse(gunzipSync(backup.body).toString("utf8"));
+  const sessionId = "session-fixture-id";
+  const csrf = "csrf-fixture-token-value";
+  const encrypted = encryptBackupPayload(backup.body, csrf, sessionId);
+  assert.throws(() => gunzipSync(encrypted), /invalid|unknown|incorrect/i);
+  assert.throws(() => decryptBackupPayload(encrypted, "wrong-csrf", sessionId));
+  const decrypted = decryptBackupPayload(encrypted, csrf, sessionId);
+  const parsed = JSON.parse(gunzipSync(decrypted).toString("utf8"));
   assert.equal(parsed.format, "adpilot-logical-backup-v1");
   assert.ok(Array.isArray(parsed.tables.media_objects));
   assert.ok(Array.isArray(parsed.tables.agency_social_accounts));

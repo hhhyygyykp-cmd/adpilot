@@ -1,4 +1,5 @@
 import { audit } from "@/lib/audit";
+import { encryptBackupPayload } from "@/lib/admin/backup-crypto";
 import { buildLogicalBackup, verifyLogicalBackupManifest } from "@/lib/admin/logical-backup";
 import { requireAdmin } from "@/lib/auth";
 import { errorJson } from "@/lib/http";
@@ -43,15 +44,20 @@ export async function GET(request: Request) {
     return errorJson("Backup snapshot failed validation.", 500, { issues: verified.issues });
   }
 
-  return new Response(new Uint8Array(backup.body), {
+  const encrypted = encryptBackupPayload(backup.body, auth.session.csrf_token, auth.session.id);
+  const filename = backup.filename.replace(/\.json\.gz$/, ".json.gz.enc");
+
+  return new Response(new Uint8Array(encrypted), {
     status: 200,
     headers: {
-      "content-type": "application/gzip",
+      "content-type": "application/octet-stream",
       "content-encoding": "identity",
-      "cache-control": "private, no-store",
-      "content-disposition": `attachment; filename="${backup.filename.replace(/"/g, "")}"`,
+      "cache-control": "private, no-store, max-age=0, must-revalidate",
+      "pragma": "no-cache",
+      "content-disposition": `attachment; filename="${filename.replace(/"/g, "")}"`,
       "x-adpilot-backup-format": backup.manifest.format,
       "x-adpilot-backup-tables": String(backup.manifest.tableCount),
+      "x-adpilot-backup-encrypted": "aes-256-gcm-session",
     },
   });
 }
