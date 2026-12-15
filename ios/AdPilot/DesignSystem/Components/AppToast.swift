@@ -10,7 +10,7 @@ struct AppToast: View {
                 .foregroundStyle(AppColor.destructive)
                 .accessibilityHidden(true)
             Text(message)
-                .font(AppFont.secondary)
+                .appFont(.secondary)
                 .foregroundStyle(AppColor.foreground)
                 .frame(maxWidth: .infinity, alignment: .leading)
             Button(action: onDismiss) {

@@ -4,18 +4,31 @@ import { newId } from "../crypto";
 import { isoTimestamp } from "../db-recovery";
 import { parseJson, sql } from "../db";
 import { selectedCopy } from "../agent/strategies";
+import { norm, safeProposedCopy } from "../agent/marketing-contract";
 import { advertisingThisBusiness } from "../agent/context";
-import { loadBrandMedia, realProductRequired, type BrandMedia } from "../media/brand-assets";
-import { composePanelAd, composeProductPhotoAd, composeStillAd, isPanelSource, packImagePanels } from "../media/compose-still";
+import { loadBrandMedia, loadOwnedImages, realProductRequired, type BrandMedia } from "../media/brand-assets";
+import { creativeDirectorMode, creativeEngineEnabled, creativeTier, visualReviewEnabled } from "../creative/flag";
+import { editReferenceImage, generateSunburstImage, referenceImagePrompt, referenceImageQuote, textImagePrompt, textImageQuote, REFERENCE_PREVIEW_PROVIDER, TEXT_PREVIEW_PROVIDER } from "../creative/reference-image";
+import { referenceDirection, referenceLooks } from "../creative/reference-direction";
+import { renderSceneTypography } from "../creative/scene-typography";
+import { reserveFalJob } from "../media/fal-jobs";
+import { falKeyProblem, readFalKey } from "../media/fal-key";
+import { briefFromCampaign, canvasFormatForBrief } from "../creative/director";
+import { generateCreativeScene } from "../creative/fal-scene";
+import { createOpenAiDirector } from "../creative/openai-director";
+import { runCreativeProduction } from "../creative/pipeline";
+import { createOpenAiVisualReviewer } from "../creative/visual-review";
+import { DEFAULT_CREATIVE_TEXT_MODEL } from "../agent/runtime";
+import { composeProductPhotoAd, composeStillAd } from "../media/compose-still";
 import { imagePanels } from "../media/image-layout";
 import { composeVideoAd } from "../media/compose-video";
-import { downloadFalFile, falGenerateStill, falGenerateVideo } from "../media/fal";
+import { downloadFalFile, falGenerateVideo } from "../media/fal";
 import { findCompletedFalVideos } from "../media/fal-recover";
 import { publicFalError } from "../media/fal-key";
 import { sniff } from "../media/sniff";
 import { localPreviewStill } from "../media/local-still";
 import { savedInstagramCreativeNotes } from "../instagram/customer";
-import { buildImagePrompt, buildPanelPrompt, buildVideoPrompt } from "../media/prompt";
+import { buildImagePrompt, buildVideoPrompt } from "../media/prompt";
 import type { GeneratedMedia } from "../media/provider";
 import {
   PAID_IMAGE_LIMIT,
@@ -27,7 +40,7 @@ import {
 } from "../media/quote";
 import { readUpload, saveGenerated } from "../storage";
 import { getBusiness } from "./businesses";
-import type { Business, Campaign, CampaignCreative, GenerationStatus } from "../types";
+import type { Business, Campaign, CampaignCreative, GenerationStatus, ReferencePreviewRequest, ReferenceTypography, SavedAdPreview } from "../types";
 
 type Row = {
   id: string;
@@ -39,6 +52,8 @@ type Row = {
   byte_size: number;
   original_name: string;
   note: string;
+  fidelity_reviewed_at: string | null;
+  preview_approved_at: string | null;
   created_at: string;
 };
 
@@ -58,11 +73,13 @@ function mapCreative(row: Row): CampaignCreative {
     byteSize: Number(row.byte_size),
     originalName: row.original_name,
     note: row.note,
+    fidelityReviewed: Boolean(row.fidelity_reviewed_at),
+    previewApproved: Boolean(row.preview_approved_at),
     createdAt: isoTimestamp(row.created_at) ?? new Date(0).toISOString(),
   };
 }
 
-const CREATIVE_COLUMNS = `id, campaign_id, kind, provider, prompt, mime_type, byte_size, original_name, note, created_at`;
+const CREATIVE_COLUMNS = `id, campaign_id, kind, provider, prompt, mime_type, byte_size, original_name, note, fidelity_reviewed_at, preview_approved_at, created_at`;
 
 export async function listCreativesForCustomer(
   customerId: string,
@@ -153,23 +170,6 @@ async function readSource(campaign: Campaign, kind: "image" | "video"): Promise<
   return rows[0] ? readUpload(rows[0].storage_key) : null;
 }
 
-async function generatePanelSource(campaign: Campaign, prompt: string): Promise<Buffer> {
-  const latestStill = campaign.creatives.find((creative) => creative.kind === "image" && creative.provider === "fal");
-  const jobs = await sql<{ media_urls: unknown }>(
-    `select media_urls from fal_generations
-     where customer_id = $1 and campaign_id = $2 and kind = 'image' and status = 'completed'
-       and prompt = $3 and created_at > $4::timestamptz
-     order by created_at desc limit 1`,
-    [campaign.customerId, campaign.id, prompt, latestStill?.createdAt ?? new Date(0).toISOString()],
-  );
-  const existingUrl = parseJson<string[]>(jobs[0]?.media_urls, [])[0];
-  if (existingUrl) {
-    const buffer = await downloadFalFile(existingUrl).catch(() => null);
-    if (buffer && sniff(buffer)?.startsWith("image/")) return buffer;
-  }
-  const rendered = await falGenerateStill(prompt, campaign.customerId, { campaignId: campaign.id });
-  return rendered.buffer;
-}
 
 export async function listCreatives(customerId: string, campaignId: string): Promise<CampaignCreative[]> {
   const rows = await sql<Row>(
@@ -180,6 +180,27 @@ export async function listCreatives(customerId: string, campaignId: string): Pro
     [customerId, campaignId],
   );
   return rows.map(mapCreative);
+}
+
+export async function findSavedAdPreviews(customerId: string, businessId: string, limit: number, campaignId?: string): Promise<SavedAdPreview[]> {
+  const rows = await sql<{ id: string; campaign_id: string; storage_key: string; mime_type: string }>(
+    `select cc.id, cc.campaign_id, cc.storage_key, cc.mime_type
+     from campaign_creatives cc join campaigns c on c.id = cc.campaign_id and c.customer_id = cc.customer_id
+     where c.customer_id = $1 and c.business_id = $2 and c.status = 'confirmed'
+       and ($3::uuid is null or c.id = $3::uuid)
+       and cc.kind = 'image' and cc.mime_type in ('image/jpeg', 'image/png', 'image/webp')
+     order by cc.created_at desc, cc.id desc limit 48`,
+    [customerId, businessId, campaignId ?? null],
+  );
+  const saved: SavedAdPreview[] = [];
+  for (const row of rows) {
+    if (saved.some(({ campaignId }) => campaignId === row.campaign_id)) continue;
+    const bytes = await readUpload(row.storage_key).catch(() => null);
+    if (!bytes || sniff(bytes) !== row.mime_type) continue;
+    saved.push({ campaignId: row.campaign_id, creativeId: row.id });
+    if (saved.length >= limit) break;
+  }
+  return saved;
 }
 
 export async function getOwnedCreative(customerId: string, id: string, isAdmin = false) {
@@ -224,11 +245,14 @@ async function storeCreative(input: {
   );
 }
 
-async function finish(campaign: Campaign, status: GenerationStatus, note: string) {
+async function finish(campaign: Campaign, status: GenerationStatus, note: string,
+  referenceCopy?: NonNullable<Campaign["marketingPlan"]>["referenceRenderCopy"]) {
   await sql(
-    `update campaigns set generation_status = $3, generation_note = $4, updated_at = now()
+    `update campaigns set generation_status = $3, generation_note = $4, updated_at = now(),
+       marketing_plan = case when $5::jsonb is null then marketing_plan
+         else coalesce(marketing_plan, '{}'::jsonb) || jsonb_build_object('referenceRenderCopy', $5::jsonb) end
      where id = $1 and customer_id = $2`,
-    [campaign.id, campaign.customerId, status, note],
+    [campaign.id, campaign.customerId, status, note, referenceCopy ? JSON.stringify(referenceCopy) : null],
   );
 }
 
@@ -290,8 +314,15 @@ export async function generateCampaignMedia(input: {
     if (brand.product) {
       return await generateReferenceAd({ campaign, business: input.business, wantsVideo, brand });
     }
+    if (creativeEngineEnabled() && campaignWantsStill(campaign) && !input.authorizePaid) {
+      const note = keyReady
+        ? "The creative engine is on. Confirm the quote before a scene is generated. No paid call was made."
+        : "The creative engine is on. FAL_KEY is missing, so no scene was generated.";
+      await finish(campaign, "not_started", note);
+      return { status: "not_started", note };
+    }
     if (input.authorizePaid) {
-      return await generatePaid({ campaign, business: input.business, prompt, videoPrompt, visualStyle, wantsVideo, keyReady, brand, regenerateStill: Boolean(input.regenerateStill) });
+      return await generatePaid({ campaign, business: input.business, prompt, videoPrompt, wantsVideo, keyReady, brand, regenerateStill: Boolean(input.regenerateStill) });
     }
     if (keyReady) {
       const note =
@@ -340,6 +371,197 @@ export async function generateCampaignMedia(input: {
     }
     await finish(campaign, "failed", message);
     return { status: "failed", note: message };
+  }
+}
+
+/** Reference edits remain private previews pending independent product verification. */
+export async function generateReferencePreview(input: {
+  campaign: Campaign;
+  business: Business;
+  request: ReferencePreviewRequest;
+}): Promise<{ status: GenerationStatus; note: string }> {
+  const { campaign, business, request } = input;
+  const assetIds = campaign.referenceAssetIds ?? (campaign.productPhotoAssetId ? [campaign.productPhotoAssetId] : []);
+  const brief = briefFromCampaign(campaign);
+  if (request.action === "render" && campaign.marketingPlan?.campaignPreferences?.pendingVisualRevision) {
+    return { status: "not_started", note: "Approve the revised image quote before editing its layout." };
+  }
+  const textMode = assetIds.length === 0;
+  const quote = textMode ? textImageQuote(brief) : referenceImageQuote(process.env, assetIds.length);
+  if (!quote || !campaignWantsStill(campaign)) {
+    return { status: "not_started", note: "Choose a supported ad subject or attach the original product photo." };
+  }
+  if (request.action === "generate" && request.campaignRevision !== undefined && request.campaignRevision !== campaign.updatedAt) {
+    return { status: "not_started", note: "The ad changed after you opened the quote. Review the latest brief and quote." };
+  }
+  const expectedAssets = request.action === "generate"
+    ? request.assetIds ?? (typeof request.assetId === "string" ? [request.assetId] : []) : [];
+  if (request.action === "generate" && ((request.imageMode ?? "reference") !== (textMode ? "text" : "reference") || !quote.available || request.model !== quote.model || request.usd !== quote.usd
+      || !Array.isArray(expectedAssets) || expectedAssets.length !== assetIds.length || !assetIds.every((id, i) => id === expectedAssets[i])
+      || (request.assetId !== undefined && (assetIds.length !== 1 || request.assetId !== assetIds[0])))) {
+    return { status: "not_started", note: "The image quote changed. Review the displayed quote before trying again." };
+  }
+  const key = quote.provider === "openai" ? process.env.OPENAI_API_KEY?.trim() : readFalKey();
+  if (request.action === "generate" && (!key || (quote.provider === "gemini" && falKeyProblem(key)))) {
+    return { status: "not_started", note: "The selected image provider is unavailable." };
+  }
+  const savedCopy = brief.verification === "catalog_context" && brief.headline && brief.cta
+    ? { headline: brief.headline, supportingCopy: brief.supportingCopy, cta: brief.cta }
+    : selectedCopy(campaign, business);
+  const currentText = request.action === "render" ? campaign.marketingPlan?.referenceRenderCopy : null;
+  const copy = { ...savedCopy, headline: currentText?.headline ?? savedCopy.headline,
+    supportingCopy: currentText?.supportingCopy ?? savedCopy.supportingCopy };
+  const requestedLook = request.action === "render" ? request.look ?? currentText?.look : undefined;
+  const look = requestedLook === "auto" ? undefined : requestedLook;
+  if (look !== undefined && !referenceLooks.includes(look)) return { status: "not_started", note: "Choose an available typography style." };
+  const direction = referenceDirection({ ...brief, mood: brief.mood || business.brandPersonality }, business.brandColors, look);
+  const elements = { ...(currentText?.elements ?? direction.elements) };
+  if (request.action === "render" && request.elements !== undefined) {
+    if (!request.elements || typeof request.elements !== "object" || Array.isArray(request.elements)
+        || Object.entries(request.elements).some(([key, value]) => !Object.hasOwn(elements, key) || typeof value !== "boolean")) {
+      return { status: "not_started", note: "Choose which text elements to display." };
+    }
+    Object.assign(elements, request.elements);
+  }
+  if (request.action === "render") {
+    const facts = campaign.marketingPlan?.verifiedFacts?.map(({ fact }) => fact) ?? [];
+    for (const key of ["headline", "supportingCopy"] as const) {
+      const value = request[key];
+      if (value === undefined) continue;
+      if (typeof value !== "string" || value.length > (key === "headline" ? 100 : 160)
+          || (key === "headline" && !value.trim()) || /https?:\/\//iu.test(value)
+          || !safeProposedCopy(value, brief.verifiedOffer, facts, Boolean(brief.noOffers))) {
+        return { status: "not_started", note: "Use short ad text that matches the verified product facts and offer." };
+      }
+      copy[key] = value.trim();
+    }
+  }
+  const started = await sql<{ id: string }>(
+    `update campaigns set generation_status = 'generating', generation_note = '', updated_at = now()
+     where id = $1 and customer_id = $2 and status = 'confirmed'
+       and ($5::timestamptz is null or date_trunc('milliseconds', updated_at) = $5::timestamptz)
+       and (generation_status <> 'generating' or updated_at < now() - interval '15 minutes')
+       and (not $3::boolean or $4::boolean or not exists (
+         select 1 from fal_generations where campaign_id = $1 and customer_id = $2 and kind = 'image'
+           and settings->>'imageMode' = 'text'
+           and (status = 'completed' or settings->>'chargeUncertain' = 'true')
+       ))
+     returning id`, [campaign.id, campaign.customerId, textMode && request.action === "generate",
+      campaign.marketingPlan?.campaignPreferences?.pendingVisualRevision === true,
+      request.action === "generate" ? request.campaignRevision ?? null : null],
+  );
+  if (!started.length) return { status: campaign.generationStatus, note: "This image is already saved, being generated, or awaiting a provider receipt." };
+  let jobId: string | null = null;
+  let claimed = false;
+  let providerStarted = false;
+  let rawSaved = false;
+  let providerStatus: number | null = null;
+  const format = canvasFormatForBrief(brief);
+  const plannedDirection = [brief.artDirection, brief.composition, brief.lighting, brief.environment, brief.cameraDirection].filter(Boolean).join(" ");
+  const productNames = assetIds.length > 1 ? (campaign.productName ?? "").split(" / ").filter(Boolean) : [];
+  const art = [direction.negativeSpace, plannedDirection || campaign.originalPrompt].join(" ");
+  let prompt = textMode ? textImagePrompt(brief.subject!, art) : referenceImagePrompt(art, productNames);
+  try {
+    const [brand, photos] = await Promise.all([
+      loadBrandMedia(campaign.customerId, campaign.businessId),
+      loadOwnedImages(campaign.customerId, campaign.businessId, assetIds, "product_photo"),
+    ]);
+    const [reference, ...additionalPhotos] = photos.map((photo) => ({ photo, mime: sniff(photo)! }));
+    let scene: Buffer;
+    if (request.action === "render") {
+      const rows = await sql<{ storage_key: string; prompt: string }>(
+        `select settings->>'rawStorageKey' as storage_key, prompt from fal_generations
+         where customer_id = $1 and campaign_id = $2 and kind = 'image' and status = 'completed'
+           and (($5::boolean and settings->>'imageMode' = 'text') or
+                 (not $5::boolean and (settings->>'assetId' = $3 or settings->'assetIds' = $4::jsonb)))
+           and settings ? 'rawStorageKey'
+         order by created_at desc limit 1`, [campaign.customerId, campaign.id, assetIds.length === 1 ? assetIds[0] : null, JSON.stringify(assetIds), textMode],
+      );
+      if (!rows[0]?.storage_key) throw new Error("There is no saved image for this brief.");
+      const saved = await readUpload(rows[0].storage_key);
+      if (!saved) throw new Error("The saved image is unavailable.");
+      scene = saved;
+      prompt = rows[0].prompt;
+      rawSaved = true;
+    } else {
+      claimed = await claimPaidSlot(campaign, "image", PAID_IMAGE_LIMIT);
+      if (!claimed) throw new Error("Paid image limit reached.");
+      const job = await reserveFalJob({
+        customerId: campaign.customerId, campaignId: campaign.id, modelId: quote.model, kind: "image", prompt,
+        costUsd: quote.usd, settings: { provider: quote.provider, imageMode: textMode ? "text" : "reference", assetIds, ...(assetIds.length === 1 ? { assetId: assetIds[0] } : {}), format, estimatedUsd: quote.usd, chargeUncertain: true },
+      });
+      if (!job) throw new Error("Testing budget reached.");
+      jobId = job.id;
+      providerStarted = true;
+      const receipt: Parameters<typeof generateSunburstImage>[0]["receipt"] = async (receipt) => {
+        providerStatus = receipt.status;
+        await sql(
+          `update fal_generations set request_id = $2, settings = settings || $3::jsonb,
+             cost_usd = coalesce($4::numeric, cost_usd), updated_at = now() where id = $1`,
+          [job.id, receipt.requestId, JSON.stringify(receipt), receipt.calculatedUsd],
+        );
+      };
+      scene = textMode
+        ? await generateSunburstImage({ prompt, format, key: key!, receipt })
+        : await editReferenceImage({ quote, ...reference, additionalPhotos, prompt, format, key: key!, download: downloadFalFile, receipt });
+      const sceneMime = sniff(scene);
+      if (!sceneMime?.startsWith("image/")) throw new Error("The provider did not return a valid image.");
+      const stored = await saveGenerated({ customerId: campaign.customerId, buffer: scene, mimeType: sceneMime });
+      await sql(
+        `update fal_generations set status = 'completed', settings = settings || $2::jsonb, updated_at = now() where id = $1`,
+        [job.id, JSON.stringify({ rawStorageKey: stored.storageKey, chargeUncertain: false })],
+      );
+      rawSaved = true;
+    }
+    const styles = { ...direction.styles };
+    const typography: ReferenceTypography = {};
+    if (request.action === "render") {
+      for (const role of ["headline", "support", "cta"] as const) {
+        typography[role] = { ...currentText?.typography?.[role], ...request.typography?.[role] };
+        styles[role] = { ...styles[role], ...typography[role] };
+      }
+    }
+    const rendered = await renderSceneTypography({
+      scene, logo: !textMode || norm(brief.subject!.name) === norm(business.name) ? brand.logo : null,
+      brandName: textMode ? brief.subject?.name : undefined, styles,
+      spec: {
+        format, headline: elements.headline ? copy.headline : "",
+        supportingCopy: elements.support ? copy.supportingCopy || "" : "", cta: elements.cta ? copy.cta : "",
+        layout: [],
+      },
+    });
+    const note = textMode ? "Ad preview saved for approval. Text placement and contrast checks passed."
+      : "Reference preview saved for separate product fidelity review. Text placement and contrast checks passed.";
+    await storeCreative({
+      campaign, media: { buffer: rendered.buffer, mimeType: "image/jpeg", provider: textMode ? TEXT_PREVIEW_PROVIDER : REFERENCE_PREVIEW_PROVIDER, kind: "image" },
+      prompt, note, filename: `${campaign.productName || "ad"}-preview.jpg`,
+    });
+    await finish(campaign, "review_required", note, { headline: copy.headline, supportingCopy: copy.supportingCopy || "", elements, look: direction.look, typography });
+    if (request.action === "generate") {
+      await sql(
+        `update campaigns set marketing_plan = coalesce(marketing_plan, '{}'::jsonb) || jsonb_build_object(
+           'campaignPreferences', coalesce(marketing_plan->'campaignPreferences', '{}'::jsonb) || '{"pendingVisualRevision":false}'::jsonb
+         ) where id = $1 and customer_id = $2`,
+        [campaign.id, campaign.customerId],
+      );
+    }
+    return { status: "review_required", note };
+  } catch (error) {
+    const message = publicFalError(error, "Reference preview failed.");
+    const rejected = !providerStarted || (providerStatus !== null && [400, 401, 403, 404, 413, 422, 429].includes(providerStatus));
+    if (jobId && !rawSaved) {
+      await sql(
+        `update fal_generations set status = 'failed', error = $2,
+           cost_usd = case when $3 then 0 else cost_usd end,
+           settings = settings || jsonb_build_object('chargeUncertain', not $3::boolean), updated_at = now() where id = $1`,
+        [jobId, message, rejected],
+      );
+    }
+    if (claimed && rejected) await releasePaidSlot(campaign, "image");
+    const status = rawSaved ? "review_required" : "failed";
+    const note = rawSaved ? `${message} The raw image is saved for layout revision.` : message;
+    await finish(campaign, status, note);
+    return { status, note };
   }
 }
 
@@ -413,12 +635,51 @@ async function generateReferenceAd(input: {
   return { status: "ready", note };
 }
 
+async function runFlaggedCreative(input: {
+  campaign: Campaign;
+  business: Business;
+  brand: BrandMedia;
+}): Promise<Awaited<ReturnType<typeof runCreativeProduction>>> {
+  const brief = briefFromCampaign(input.campaign);
+  const ids = [...new Set([...(brief.productAssetIds ?? []), input.campaign.productPhotoAssetId].filter((id): id is string => Boolean(id)))];
+  const products = ids.length
+    ? await loadOwnedImages(input.campaign.customerId, input.campaign.businessId, ids, "product_photo")
+    : [];
+  const directorMode = creativeDirectorMode();
+  const apiKey = process.env.OPENAI_API_KEY?.trim() || "";
+  const modelName = process.env.OPENAI_CREATIVE_MODEL?.trim() || process.env.OPENAI_MODEL?.trim() || DEFAULT_CREATIVE_TEXT_MODEL;
+  const evidence = [
+    input.campaign.offer ?? "",
+    input.campaign.productName ?? "",
+    input.business.name,
+    brief.verifiedOffer ?? "",
+    ...(input.campaign.marketingPlan?.verifiedFacts ?? []).map((fact) => `${fact.fact} ${fact.source}`),
+  ].join("\n");
+  return runCreativeProduction({
+    brief,
+    evidence,
+    businessName: input.business.name,
+    productName: input.campaign.productName || input.business.name,
+    tier: creativeTier(),
+    products,
+    productDataUris: products.map((buffer) => `data:${sniff(buffer) ?? "image/jpeg"};base64,${buffer.toString("base64")}`),
+    logo: input.brand.logo,
+    accent: input.business.brandColors.accent || input.business.brandColors.primary || "#e6c27a",
+    authorizedUsd: input.campaign.mediaQuote.totalUsd,
+    retries: 1,
+    directorMode,
+    model: directorMode === "model" ? createOpenAiDirector({ apiKey, model: modelName }) : undefined,
+    visualReviewer: visualReviewEnabled() && apiKey ? createOpenAiVisualReviewer({ apiKey, model: modelName }) : undefined,
+    logoDataUri: input.brand.logo ? `data:${sniff(input.brand.logo) ?? "image/png"};base64,${input.brand.logo.toString("base64")}` : null,
+    scene: (call) => generateCreativeScene(call, input.campaign.customerId, input.campaign.id),
+  });
+}
+
 async function generatePaid(input: {
   campaign: Campaign;
   business: Business;
   prompt: string;
   videoPrompt: string;
-  visualStyle: string;
   wantsVideo: boolean;
   keyReady: boolean;
   brand: BrandMedia;
@@ -427,11 +688,9 @@ async function generatePaid(input: {
   const { campaign, prompt, videoPrompt, wantsVideo, keyReady } = input;
   const quote = campaign.mediaQuote;
   const wantsStill = campaignWantsStill(campaign);
-  const panels = imagePanels(campaign.originalPrompt);
-  const compose = panels ? composePanelAd : composeStillAd;
   if (!keyReady) {
     const parts = [
-      wantsStill ? `FLUX.1 schnell ${formatUsd(quote.still.usd)}` : "",
+      wantsStill && quote.chargesStill ? `${quote.still.label} ${formatUsd(quote.still.usd)}` : "",
       quote.video ? `Kling ${formatUsd(quote.video.usd)}` : "",
     ].filter(Boolean);
     const note = `Waiting for FAL_KEY. Estimated ${formatUsd(quote.totalUsd)}${parts.length ? ` (${parts.join(", ")})` : ""}. No paid still or video was generated.`;
@@ -449,58 +708,47 @@ async function generatePaid(input: {
   }
 
   if (wantsStill && alreadyHasStill && !input.regenerateStill) {
-    const source = await readSource(campaign, "image");
-    if (source && (!panels || await isPanelSource(source))) {
-      const finished = await compose({ photo: source, logo: input.brand.logo, businessName: input.business.name, accentColor: input.business.brandColors.accent || input.business.brandColors.primary, ...selectedCopy(campaign, input.business) });
-      await storeCreative({ campaign, media: { buffer: finished, mimeType: "image/jpeg", provider: "fal", kind: "image" }, prompt, filename: `${campaign.productName || "ad"}.jpg`, note: "Updated ad using the existing generated image. No new image was charged." });
-      notes.push("Updated the still using the existing image. No new image was charged.");
-    } else if (source && panels) {
-      notes.push("This version has one combined photograph. Choose Create a different image to generate each planned photograph separately.");
-    } else {
-      notes.push("The original image for this older ad was not retained, so it cannot be refreshed without a new generation.");
-    }
+    notes.push("The existing still is saved. Use the reference preview tools to revise typography on newly edited product images.");
   }
 
   if (wantsStill && (!alreadyHasStill || input.regenerateStill)) {
-    const claimedImage = await claimPaidSlot(campaign, "image", PAID_IMAGE_LIMIT);
-    if (claimedImage) {
+    if (creativeEngineEnabled()) {
+      const claimedCreative = await claimPaidSlot(campaign, "image", PAID_IMAGE_LIMIT);
+      if (!claimedCreative) {
+        const note = `Paid still limit reached (${PAID_IMAGE_LIMIT} per campaign). No extra image was requested.`;
+        await finish(campaign, "failed", note);
+        return { status: "failed", note };
+      }
       try {
-        const saved = input.regenerateStill ? null : await readSource(campaign, "image");
-        let source = saved && (!panels || await isPanelSource(saved)) ? saved : null;
-        if (!source && panels) {
-          const first = await generatePanelSource(campaign, buildPanelPrompt(panels[0], input.visualStyle, 1));
-          const second = await generatePanelSource(campaign, buildPanelPrompt(panels[1], input.visualStyle, 2));
-          source = await packImagePanels(first, second);
-          await saveSource(campaign, "image", source, "image/jpeg");
-        } else if (!source) {
-          const still = await falGenerateStill(prompt, campaign.customerId);
-          source = still.buffer;
-          await saveSource(campaign, "image", source, still.mimeType);
+        const creative = await runFlaggedCreative(input);
+        if (creative.requests.length === 0) {
+          await releasePaidSlot(campaign, "image");
+          await finish(campaign, creative.status, creative.note);
+          return { status: creative.status, note: creative.note };
         }
-        const copy = selectedCopy(campaign, input.business);
-        const finished = await compose({
-          photo: source,
-          logo: input.brand.logo,
-          businessName: input.business.name,
-          accentColor: input.business.brandColors.accent || input.business.brandColors.primary,
-          ...copy,
-        });
+        if (creative.status !== "ready" || !creative.buffer) {
+          await finish(campaign, creative.status, creative.note);
+          return { status: creative.status, note: creative.note };
+        }
         await storeCreative({
           campaign,
-          media: { buffer: finished, mimeType: "image/jpeg", provider: "fal", kind: "image" },
-          prompt,
+          media: { buffer: creative.buffer, mimeType: "image/jpeg", provider: "fal", kind: "image" },
+          prompt: creative.spec?.generationPrompt ?? prompt,
           filename: `${campaign.productName || "ad"}.jpg`,
-          note: `Finished ad. ${panels ? "Two separate photographs" : "Photograph"}: FLUX.1 schnell (${formatUsd(quote.still.usd)}). Headline and call to action added in AdPilot.`,
+          note: creative.note,
         });
-        notes.push(`Finished image ad with ${panels ? "two separate photographs and an editorial layout" : "a product photograph and the ad layout"} (${formatUsd(quote.still.usd)}).`);
+        notes.push(creative.note);
       } catch (error) {
         await releasePaidSlot(campaign, "image");
         throw error;
       }
-    } else if (input.regenerateStill || !wantsVideo) {
-      const note = `Paid still limit reached (${PAID_IMAGE_LIMIT} per campaign). No extra fal image was requested.`;
-      await finish(campaign, "failed", note);
-      return { status: "failed", note };
+    } else {
+      const note = "Commercial stills require a selected product photograph or an enabled creative engine.";
+      if (input.regenerateStill || !wantsVideo) {
+        await finish(campaign, "not_started", note);
+        return { status: "not_started", note };
+      }
+      notes.push(note);
     }
   }
 

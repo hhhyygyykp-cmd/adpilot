@@ -1,6 +1,6 @@
 "use client";
 
-import type { Campaign, ConceptLane, MarketingConcept } from "@/lib/types";
+import type { Campaign, ConceptId, MarketingConcept } from "@/lib/types";
 import { useSession } from "./providers";
 
 export function ConceptPicker({
@@ -9,7 +9,7 @@ export function ConceptPicker({
   onConfirm,
 }: {
   campaign: Campaign;
-  onChoose?: (body: { conceptId?: ConceptLane; useRecommended?: boolean }) => Promise<void>;
+  onChoose?: (body: { conceptId?: ConceptId; useRecommended?: boolean }) => Promise<void>;
   onConfirm?: () => Promise<void>;
 }) {
   const { t } = useSession();

@@ -35,7 +35,7 @@ async function campaign(extra={}) {
 let generated=await campaign();
 assert.equal(generated.creativeSource,'generated');
 assert.equal(generated.productPhotoAssetId,null);
-assert.ok(generated.mediaQuote.totalUsd>0,'generated ad quote must not be zero just because another photo exists');
+assert.equal(generated.mediaQuote.chargesStill, false, 'legacy drafts must not offer a commercial Schnell still');
 generated=(await ok(`/api/campaigns/${generated.id}/generate`,'POST',{authorizePaid:false})).campaign;
 assert.equal(generated.creatives[0].provider,'local');
 assert.match(generated.creatives[0].prompt,/Macbook offer/i);

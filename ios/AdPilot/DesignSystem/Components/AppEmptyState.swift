@@ -9,11 +9,11 @@ struct AppEmptyState: View {
     var body: some View {
         VStack(spacing: AppSpacing.md) {
             Image(systemName: systemImage)
-                .font(AppFont.screenTitle)
+                .appFont(.screenTitle)
                 .foregroundStyle(AppColor.accent)
                 .accessibilityHidden(true)
             Text(message)
-                .font(AppFont.secondary)
+                .appFont(.secondary)
                 .foregroundStyle(AppColor.mutedForeground)
                 .multilineTextAlignment(.center)
             if let actionTitle, let action {

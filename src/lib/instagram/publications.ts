@@ -1,3 +1,4 @@
+import { REFERENCE_PREVIEW_PROVIDER, TEXT_PREVIEW_PROVIDER } from "../creative/reference-image";
 import "server-only";
 
 import { audit } from "../audit";
@@ -50,6 +51,9 @@ export type QueueItem = CampaignPublication & {
   offer: string | null;
   creativeKind: "image" | "video";
   creativeMimeType: string;
+  scheduledFor: string | null;
+  scheduleZone: string | null;
+  destinationUsername: string;
 };
 
 // Caption-username taps are not an Instagram media insight. Do not request
@@ -142,6 +146,12 @@ export async function approveCreative(input: {
   caption?: string;
   requestedAt?: unknown;
 }): Promise<CampaignPublication | { error: string; status: number }> {
+  if (input.creative.provider === REFERENCE_PREVIEW_PROVIDER) {
+    return { error: "This reference preview requires a separate product fidelity review before publishing.", status: 409 };
+  }
+  if (input.creative.provider === TEXT_PREVIEW_PROVIDER && !input.creative.previewApproved) {
+    return { error: "Approve the ad preview before requesting publishing.", status: 409 };
+  }
   const caption = (input.caption?.trim() || draftInstagramCaption(input.campaign, input.business)).slice(0, 2200);
   const requestedAt = parseRequestedAt(input.requestedAt);
   const existing = await sql<PublicationRow>(
@@ -254,26 +264,39 @@ export async function listPublishingQueue(): Promise<QueueItem[]> {
      order by
        case p.publish_status
          when 'pending_admin' then 0
-         when 'authorized' then 1
-         when 'failed' then 2
-         when 'publishing' then 3
-         else 4
+         when 'awaiting_customer' then 0
+         when 'awaiting_live_approval' then 0
+         when 'scheduled' then 1
+         when 'authorized' then 2
+         when 'failed' then 3
+         when 'publishing' then 4
+         else 5
        end,
        p.updated_at desc
      limit 200`,
   );
-  return rows.map((row) => ({
-    ...mapPublication(row),
-    customerId: row.customer_id,
-    customerEmail: row.customer_email,
-    customerName: row.customer_name,
-    businessId: row.business_id,
-    businessName: row.business_name,
-    productName: row.product_name,
-    offer: row.offer,
-    creativeKind: row.kind,
-    creativeMimeType: row.mime_type,
-  }));
+  return rows.map((row) => {
+    const extra = row as PublicationRow & {
+      scheduled_for?: string | null;
+      schedule_zone?: string | null;
+      destination_username?: string | null;
+    };
+    return {
+      ...mapPublication(row),
+      customerId: row.customer_id,
+      customerEmail: row.customer_email,
+      customerName: row.customer_name,
+      businessId: row.business_id,
+      businessName: row.business_name,
+      productName: row.product_name,
+      offer: row.offer,
+      creativeKind: row.kind,
+      creativeMimeType: row.mime_type,
+      scheduledFor: isoTimestamp(extra.scheduled_for),
+      scheduleZone: extra.schedule_zone ?? null,
+      destinationUsername: extra.destination_username ?? "adpilot.ae",
+    };
+  });
 }
 
 export async function getPublicationRow(id: string): Promise<PublicationRow | null> {
@@ -301,7 +324,7 @@ export async function authorizePublication(input: {
      where id = $1
        and customer_approved_at is not null
        and ig_media_id is null
-       and publish_status in ('pending_admin', 'authorized', 'failed', 'declined')
+       and publish_status in ('pending_admin', 'awaiting_customer', 'awaiting_live_approval', 'scheduled', 'authorized', 'failed', 'declined')
      returning *`,
     [input.publicationId, input.adminCustomerId, caption || null],
   );
@@ -311,6 +334,33 @@ export async function authorizePublication(input: {
   await audit({
     actorCustomerId: input.adminCustomerId,
     action: "instagram.admin_authorize",
+    entityType: "instagram_publication",
+    entityId: input.publicationId,
+  });
+  return mapPublication(rows[0]);
+}
+
+export async function approveScheduledPublication(input: {
+  adminCustomerId: string;
+  publicationId: string;
+}): Promise<CampaignPublication | { error: string; status: number }> {
+  const rows = await sql<PublicationRow>(
+    `update instagram_publications set
+       admin_authorized_at = now(),
+       admin_authorized_by = $2,
+       last_error = '',
+       updated_at = now()
+     where id = $1
+       and customer_approved_at is not null
+       and ig_media_id is null
+       and publish_status = 'scheduled'
+     returning *`,
+    [input.publicationId, input.adminCustomerId],
+  );
+  if (!rows[0]) return { error: "This scheduled advertisement is not waiting for approval.", status: 409 };
+  await audit({
+    actorCustomerId: input.adminCustomerId,
+    action: "instagram.admin_approve_schedule",
     entityType: "instagram_publication",
     entityId: input.publicationId,
   });
@@ -341,6 +391,30 @@ export async function revokeAuthorization(input: {
   return mapPublication(rows[0]);
 }
 
+export async function updatePublicationCaption(input: {
+  adminCustomerId: string;
+  publicationId: string;
+  caption: string;
+}): Promise<CampaignPublication | { error: string; status: number }> {
+  const caption = input.caption.trim().slice(0, 2200);
+  if (!caption) return { error: "Enter a caption before saving it.", status: 400 };
+  const rows = await sql<PublicationRow>(
+    `update instagram_publications set caption = $2, updated_at = now()
+     where id = $1 and ig_media_id is null
+       and publish_status in ('pending_admin', 'awaiting_customer', 'awaiting_live_approval', 'scheduled', 'authorized', 'failed', 'declined')
+     returning *`,
+    [input.publicationId, caption],
+  );
+  if (!rows[0]) return { error: "A published advertisement caption cannot be changed here.", status: 409 };
+  await audit({
+    actorCustomerId: input.adminCustomerId,
+    action: "instagram.admin_caption",
+    entityType: "instagram_publication",
+    entityId: input.publicationId,
+  });
+  return mapPublication(rows[0]);
+}
+
 export async function declinePublication(input: {
   adminCustomerId: string;
   publicationId: string;
@@ -351,7 +425,7 @@ export async function declinePublication(input: {
        admin_authorized_at = null,
        admin_authorized_by = null,
        updated_at = now()
-     where id = $1 and ig_media_id is null and publish_status in ('pending_admin', 'authorized', 'failed')
+     where id = $1 and ig_media_id is null and publish_status in ('pending_admin', 'awaiting_customer', 'awaiting_live_approval', 'scheduled', 'authorized', 'failed')
      returning *`,
     [input.publicationId],
   );

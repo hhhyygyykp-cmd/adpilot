@@ -6,13 +6,14 @@ struct Customer: Decodable, Identifiable, Equatable {
     var name: String
     var preferredLanguage: String
     var accountType: String
+    var paidGenerationApproved: Bool
     var isAdmin: Bool
     var createdAt: String
 
     var usesPersonalWorkspace: Bool { accountType == "individual" }
 
     enum CodingKeys: String, CodingKey {
-        case id, email, name, preferredLanguage, accountType, isAdmin, createdAt
+        case id, email, name, preferredLanguage, accountType, isAdmin, createdAt, paidGenerationApproved
     }
 
     init(from decoder: Decoder) throws {
@@ -22,6 +23,7 @@ struct Customer: Decodable, Identifiable, Equatable {
         name = try c.decode(String.self, forKey: .name)
         preferredLanguage = try c.decode(String.self, forKey: .preferredLanguage)
         accountType = (try c.decodeIfPresent(String.self, forKey: .accountType)) ?? "company"
+        paidGenerationApproved = (try? c.decode(Bool.self, forKey: .paidGenerationApproved)) ?? false
         isAdmin = try c.decode(Bool.self, forKey: .isAdmin)
         createdAt = try c.decode(String.self, forKey: .createdAt)
     }
@@ -59,7 +61,13 @@ struct AdvertiserPayload: Decodable {
     let next: String?
 }
 
-struct CatalogProduct: Decodable, Identifiable { let id: String; let name: String; let description: String }
+struct CatalogProduct: Decodable, Identifiable {
+    let id: String
+    let name: String
+    let description: String
+    let photoAssetId: String?
+    let verifiedFacts: [String]?
+}
 struct CatalogPayload: Decodable { let storefrontUrl: String; let products: [CatalogProduct] }
 
 struct AuthPayload: Decodable {
@@ -72,6 +80,12 @@ struct MePayload: Decodable {
     var customer: Customer?
 }
 
+struct SavedAdPreview: Decodable, Identifiable {
+    var campaignId: String
+    var creativeId: String
+    var id: String { creativeId }
+}
+
 struct ChatMessage: Decodable, Identifiable {
     let id: String
     var role: String
@@ -79,11 +93,47 @@ struct ChatMessage: Decodable, Identifiable {
     var at: String
     var field: String?
     var skipped: Bool?
+    var advertisements: [SavedAdPreview]?
+    var reviewCampaignId: String?
+}
+
+struct AssistantConversationSummary: Decodable, Identifiable {
+    let id: String
+    var title: String
+    var campaignId: String?
+    var archived: Bool
+    var updatedAt: String
+}
+
+struct AssistantConversation: Decodable, Identifiable {
+    let id: String
+    var title: String
+    var messages: [ChatMessage]
+    var campaignId: String?
+    var archived: Bool
+}
+
+struct AssistantConversationPayload: Decodable { var conversation: AssistantConversation }
+struct AssistantConversationsPayload: Decodable { var conversations: [AssistantConversationSummary] }
+
+struct AssistantMemory: Decodable {
+    var customerName: String
+    var businessName: String
+    var preferences: Preferences
+
+    struct Preferences: Decodable {
+        var preferredName: String?
+        var audience: String?
+        var objective: String?
+        var voice: String?
+        var noOffers: Bool?
+    }
 }
 
 struct OnboardingState: Decodable {
     var messages: [ChatMessage]
     var awaiting: String?
+    var marketingDraftId: String? = nil
 }
 
 struct AssetCounts: Decodable {
@@ -108,6 +158,7 @@ struct Business: Decodable, Identifiable {
     var brandPersonality: String
     var marketingGoals: String
     var isActive: Bool
+    var personalWorkspace: Bool?
     var onboardingComplete: Bool
     var onboardingState: OnboardingState
     var assetCounts: AssetCounts?
@@ -125,6 +176,7 @@ struct Business: Decodable, Identifiable {
         publicContact = c.str(.publicContact)
         brandPersonality = c.str(.brandPersonality)
         marketingGoals = c.str(.marketingGoals)
+        personalWorkspace = try? c.decode(Bool.self, forKey: .personalWorkspace)
         isActive = (try? c.decode(Bool.self, forKey: .isActive)) ?? false
         onboardingComplete = (try? c.decode(Bool.self, forKey: .onboardingComplete)) ?? false
         onboardingState = (try? c.decode(OnboardingState.self, forKey: .onboardingState))
@@ -135,7 +187,7 @@ struct Business: Decodable, Identifiable {
     enum CodingKeys: String, CodingKey {
         case id, name, category, description, productsServices, targetCustomers, location
         case website, publicContact, brandPersonality, marketingGoals
-        case isActive, onboardingComplete, onboardingState, assetCounts
+        case personalWorkspace, isActive, onboardingComplete, onboardingState, assetCounts
     }
 }
 
@@ -182,9 +234,13 @@ struct Creative: Decodable, Identifiable {
     let id: String
     var kind: String
     var provider: String?
+    var fidelityReviewed: Bool?
+    var previewApproved: Bool?
     var note: String
     var mimeType: String
     var originalName: String
+
+    var isAssistantPreview: Bool { provider == "reference-image-preview" || provider == "sunburst-text-preview" }
 }
 
 struct InsightValues: Decodable {
@@ -222,7 +278,18 @@ struct QuoteLine: Decodable {
     var seconds: Int?
 }
 
+struct ReferenceEditQuote: Decodable, Equatable {
+    let model: String
+    let label: String
+    let usd: Double
+    let available: Bool
+    var illustrative: Bool?
+}
+
 struct MediaQuote: Decodable {
+    var referenceEdit: ReferenceEditQuote?
+    var textImage: ReferenceEditQuote?
+    var imageBlocker: String?
     var keyConfigured: Bool
     var waitingForKey: Bool
     var wantsVideo: Bool
@@ -233,6 +300,44 @@ struct MediaQuote: Decodable {
     var video: QuoteLine?
 }
 
+struct ReferenceRenderCopy: Decodable {
+    var headline: String
+    var supportingCopy: String
+    var elements: Elements?
+    var look: String?
+    struct Elements: Decodable {
+        var headline: Bool
+        var support: Bool
+        var cta: Bool
+    }
+}
+
+struct AssistantBrief: Decodable {
+    struct Subject: Decodable { var name: String }
+    var subject: Subject?
+    var headline: String
+    var supportingCopy: String?
+    var objective: String
+    var audience: String
+    var cta: String
+}
+
+struct DraftCalendar: Decodable {
+    var strategyTitle: String
+    var entries: [Entry]
+
+    struct Entry: Decodable, Identifiable {
+        var date: String
+        var products: [String]
+        var objective: String
+        var format: String
+        var concept: String
+        var copyDirection: String
+        var visualDirection: String
+        var id: String { date }
+    }
+}
+
 struct Campaign: Decodable, Identifiable {
     let id: String
     var businessId: String
@@ -241,6 +346,7 @@ struct Campaign: Decodable, Identifiable {
     var originalPrompt: String
     var creativeSource: String?
     var productPhotoAssetId: String?
+    var referenceAssetIds: [String]
     var productName: String?
     var offer: String?
     var objective: String?
@@ -251,9 +357,15 @@ struct Campaign: Decodable, Identifiable {
     var suggestedCaption: String?
     var generationStatus: String
     var generationNote: String
+    var hasSavedReference: Bool
     var mediaQuote: MediaQuote?
     var awaiting: String?
     var updatedAt: String?
+    var contentCalendar: DraftCalendar?
+    var assistantBrief: AssistantBrief?
+    var referenceRenderCopy: ReferenceRenderCopy?
+    var assistantProductIDs: [String]
+    var pendingVisualRevision = false
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -264,6 +376,7 @@ struct Campaign: Decodable, Identifiable {
         originalPrompt = c.str(.originalPrompt)
         creativeSource = try? c.decode(String.self, forKey: .creativeSource)
         productPhotoAssetId = try? c.decode(String.self, forKey: .productPhotoAssetId)
+        referenceAssetIds = (try? c.decode([String].self, forKey: .referenceAssetIds)) ?? productPhotoAssetId.map { [$0] } ?? []
         productName = try? c.decode(String.self, forKey: .productName)
         offer = try? c.decode(String.self, forKey: .offer)
         objective = try? c.decode(String.self, forKey: .objective)
@@ -274,14 +387,44 @@ struct Campaign: Decodable, Identifiable {
         suggestedCaption = try c.decodeIfPresent(String.self, forKey: .suggestedCaption)
         generationStatus = c.str(.generationStatus)
         generationNote = c.str(.generationNote)
+        hasSavedReference = (try? c.decode(Bool.self, forKey: .hasSavedReference)) ?? false
         mediaQuote = try? c.decode(MediaQuote.self, forKey: .mediaQuote)
         awaiting = try? c.decode(String.self, forKey: .awaiting)
         updatedAt = try? c.decode(String.self, forKey: .updatedAt)
+        struct Preferences: Decodable {
+            var productIds: [String]?
+            var pendingVisualRevision: Bool?
+        }
+        struct Plan: Decodable {
+            var contentCalendar: DraftCalendar?
+            var creativeBrief: AssistantBrief?
+            var referenceRenderCopy: ReferenceRenderCopy?
+            var campaignPreferences: Preferences?
+        }
+        let plan = try? c.decode(Plan.self, forKey: .marketingPlan)
+        contentCalendar = plan?.contentCalendar
+        assistantBrief = plan?.creativeBrief
+        referenceRenderCopy = plan?.referenceRenderCopy
+        assistantProductIDs = plan?.campaignPreferences?.productIds ?? []
+        pendingVisualRevision = plan?.campaignPreferences?.pendingVisualRevision == true
     }
 
     enum CodingKeys: String, CodingKey {
+        case hasSavedReference, referenceAssetIds
         case id, businessId, businessName, status, originalPrompt, creativeSource, productPhotoAssetId, productName, offer, objective
-        case conversation, conceptSet, creatives, publications, suggestedCaption, generationStatus, generationNote, mediaQuote, awaiting, updatedAt
+        case conversation, conceptSet, creatives, publications, suggestedCaption, generationStatus, generationNote, mediaQuote, awaiting, updatedAt, marketingPlan
+    }
+
+    func localizedGenerationNote(language: String) -> String {
+        guard language == "ar" else { return generationNote }
+        switch generationStatus {
+        case "review_required":
+            return creatives.isEmpty ? "الصورة محفوظة. عدّل التنسيق لإكمال المعاينة." : "قارن الإعلان بالصور الأصلية قبل اعتماده."
+        case "ready": return "الإعلان جاهز للمعاينة."
+        case "generating": return "جارٍ تجهيز الإعلان…"
+        case "failed": return "تعذر تجهيز الإعلان. راجع حالة الصورة والتكلفة قبل المحاولة مجدداً."
+        default: return "راجع حالة الإعلان وحاول مجدداً."
+        }
     }
 
     var title: String {
@@ -290,6 +433,7 @@ struct Campaign: Decodable, Identifiable {
     }
 
     var displayName: String {
+        if let subject = assistantBrief?.subject?.name, !subject.isEmpty { return subject }
         let named = productName?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if !named.isEmpty { return named }
         let prompt = originalPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -328,12 +472,95 @@ struct QueueItem: Decodable, Identifiable {
         customerName = c.str(.customerName)
         businessName = c.str(.businessName)
         productName = try? c.decode(String.self, forKey: .productName)
+        permalink = try? c.decode(String.self, forKey: .permalink)
+        scheduledFor = try? c.decode(String.self, forKey: .scheduledFor)
+        scheduleZone = try? c.decode(String.self, forKey: .scheduleZone)
+        destinationUsername = try? c.decode(String.self, forKey: .destinationUsername)
+        insights = try? c.decode(PublicationInsights.self, forKey: .insights)
     }
+
+    var permalink: String?
+    var verifiedPublication: Bool { status == "published" && !(permalink ?? "").isEmpty }
+    var scheduledFor: String?
+    var scheduleZone: String?
+    var destinationUsername: String?
+    var insights: PublicationInsights?
 
     enum CodingKeys: String, CodingKey {
         case id, creativeId, kind, caption, customerApprovedAt, adminAuthorized, status, lastError
         case customerEmail, customerName, businessName, productName
+        case permalink, scheduledFor, scheduleZone, destinationUsername, insights
     }
+}
+
+struct PublicationInsights: Decodable {
+    var views: Int?
+    var impressions: Int?
+    var reach: Int?
+    var likes: Int?
+    var comments: Int?
+    var shares: Int?
+    var saves: Int?
+}
+
+struct AdminOverview: Decodable {
+    struct Counts: Decodable {
+        var customers: Int
+        var businesses: Int
+        var campaigns: Int
+        var pendingPublications: Int
+        var promotionRequests: Int
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            customers = (try? c.decode(Int.self, forKey: .customers)) ?? 0
+            businesses = (try? c.decode(Int.self, forKey: .businesses)) ?? 0
+            campaigns = (try? c.decode(Int.self, forKey: .campaigns)) ?? 0
+            pendingPublications = (try? c.decode(Int.self, forKey: .pendingPublications)) ?? 0
+            promotionRequests = (try? c.decode(Int.self, forKey: .promotionRequests)) ?? 0
+        }
+        enum CodingKeys: String, CodingKey {
+            case customers, businesses, campaigns, pendingPublications, promotionRequests
+        }
+    }
+    var counts: Counts
+}
+
+struct AdminCustomer: Decodable, Identifiable {
+    let id: String
+    var email: String
+    var name: String
+    var isAdmin: Bool
+    var paidGenerationApproved: Bool
+}
+
+struct AdminCampaign: Decodable, Identifiable {
+    let id: String
+    var status: String
+    var productName: String?
+    var customerEmail: String
+    var businessName: String
+    var updatedAt: String
+}
+
+struct AdminCustomersPayload: Decodable { var customers: [AdminCustomer] }
+struct AdminCampaignsPayload: Decodable { var campaigns: [AdminCampaign] }
+struct AdminPromotionsPayload: Decodable { var promotions: [AdminPromotion] }
+struct PaidGenerationPayload: Decodable { var paidGenerationApproved: Bool }
+struct PromotionActionPayload: Decodable { var promotion: AdminPromotion }
+
+struct AdminPromotion: Decodable, Identifiable {
+    let id: String
+    var customerEmail: String
+    var businessName: String
+    var productName: String?
+    var objective: String
+    var geo: String
+    var durationDays: Int
+    var budgetAmount: Double
+    var budgetCurrency: String
+    var budgetMode: String
+    var status: String
+    var metaCampaignId: String?
 }
 
 struct QueueDestination: Decodable {
@@ -382,6 +609,11 @@ struct AgencyInstagram: Decodable {
 
 struct AgencyInstagramPayload: Decodable { var instagram: AgencyInstagram }
 struct PublicationActionPayload: Decodable { var publication: Publication }
+struct OfficialIntakePayload: Decodable {
+    var publication: Publication
+    var published: Bool
+    var permalink: String?
+}
 struct ConnectPayload: Decodable { var url: String }
 
 struct CustomerInstagram: Decodable {

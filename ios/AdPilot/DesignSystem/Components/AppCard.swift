@@ -33,7 +33,6 @@ struct AppCard<Header: View, Content: View, Footer: View>: View {
             RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous)
                 .stroke(AppColor.border, lineWidth: 1)
         )
-        .appShadow(.card)
     }
 }
 
@@ -52,9 +51,9 @@ extension AppCard where Footer == EmptyView {
 #Preview("Content") {
     AppCard {
         Text("Harbor Coffee")
-            .font(AppFont.section)
+            .appFont(.section)
         Text("Weekday lunch brief")
-            .font(AppFont.secondary)
+            .appFont(.secondary)
             .foregroundStyle(AppColor.mutedForeground)
     }
     .padding(AppSpacing.lg)
@@ -63,13 +62,13 @@ extension AppCard where Footer == EmptyView {
 #Preview("Header and footer") {
     AppCard {
         Text("Brief")
-            .font(AppFont.fieldLabel)
+            .appFont(.fieldLabel)
     } content: {
         Text("Describe the offer.")
-            .font(AppFont.body)
+            .appFont(.body)
     } footer: {
         Text("Not sent yet")
-            .font(AppFont.caption)
+            .appFont(.caption)
             .foregroundStyle(AppColor.mutedForeground)
     }
     .padding(AppSpacing.lg)
@@ -78,7 +77,7 @@ extension AppCard where Footer == EmptyView {
 #Preview("Dark") {
     AppCard {
         Text("Harbor Coffee")
-            .font(AppFont.section)
+            .appFont(.section)
             .foregroundStyle(AppColor.foreground)
     }
     .padding(AppSpacing.lg)
@@ -89,7 +88,7 @@ extension AppCard where Footer == EmptyView {
 #Preview("Large text") {
     AppCard {
         Text("A longer campaign title that should wrap")
-            .font(AppFont.section)
+            .appFont(.section)
     }
     .padding(AppSpacing.lg)
     .environment(\.dynamicTypeSize, .accessibility3)

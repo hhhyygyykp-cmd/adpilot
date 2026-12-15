@@ -8,6 +8,7 @@
 /* Begin PBXBuildFile section */
 		B1000000000000000000001A /* AdsDashboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1000000000000000000001A /* AdsDashboardView.swift */; };
 		B10000000000000000000019 /* CampaignGenerationFlow.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000019 /* CampaignGenerationFlow.swift */; };
+		B1000000000000000000001B /* AssistantWorkflow.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1000000000000000000001B /* AssistantWorkflow.swift */; };
 		B10000000000000000000018 /* CampaignDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000018 /* CampaignDetailView.swift */; };
 		B10000000000000000000001 /* AdPilotApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000001 /* AdPilotApp.swift */; };
 		B10000000000000000000002 /* Design.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000002 /* Design.swift */; };
@@ -30,11 +31,15 @@
 		B10000000000000000000016 /* ChatComposer.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000016 /* ChatComposer.swift */; };
 		B10000000000000000000017 /* AppEmptyState.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000017 /* AppEmptyState.swift */; };
 		B10000000000000000000007 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000007 /* Assets.xcassets */; };
+		B1000000000000000000001C /* WorkspaceViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1000000000000000000001C /* WorkspaceViews.swift */; };
+		B1000000000000000000001E /* AdminDashboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1000000000000000000001E /* AdminDashboardView.swift */; };
+		B1000000000000000000001D /* Fonts in Resources */ = {isa = PBXBuildFile; fileRef = F1000000000000000000001D /* Fonts */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
 		F1000000000000000000001A /* AdsDashboardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdsDashboardView.swift; sourceTree = "<group>"; };
 		F10000000000000000000019 /* CampaignGenerationFlow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CampaignGenerationFlow.swift; sourceTree = "<group>"; };
+		F1000000000000000000001B /* AssistantWorkflow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AssistantWorkflow.swift; sourceTree = "<group>"; };
 		F10000000000000000000018 /* CampaignDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CampaignDetailView.swift; sourceTree = "<group>"; };
 		F10000000000000000000001 /* AdPilotApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdPilotApp.swift; sourceTree = "<group>"; };
 		F10000000000000000000002 /* Design.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Design.swift; sourceTree = "<group>"; };
@@ -59,6 +64,9 @@
 		F10000000000000000000007 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		F10000000000000000000008 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
 		F10000000000000000000009 /* AdPilot.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = AdPilot.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		F1000000000000000000001C /* WorkspaceViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceViews.swift; sourceTree = "<group>"; };
+		F1000000000000000000001E /* AdminDashboardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdminDashboardView.swift; sourceTree = "<group>"; };
+		F1000000000000000000001D /* Fonts */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Resources/Fonts; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -105,8 +113,12 @@
 				F10000000000000000000006 /* Views.swift */,
 				F10000000000000000000018 /* CampaignDetailView.swift */,
 				F10000000000000000000019 /* CampaignGenerationFlow.swift */,
+				F1000000000000000000001B /* AssistantWorkflow.swift */,
 				F1000000000000000000001A /* AdsDashboardView.swift */,
 				F10000000000000000000007 /* Assets.xcassets */,
+				F1000000000000000000001D /* Fonts */,
+				F1000000000000000000001C /* WorkspaceViews.swift */,
+				F1000000000000000000001E /* AdminDashboardView.swift */,
 				F10000000000000000000008 /* Info.plist */,
 			);
 			path = AdPilot;
@@ -179,6 +191,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				B10000000000000000000007 /* Assets.xcassets in Resources */,
+				B1000000000000000000001D /* Fonts in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -195,8 +208,11 @@
 				B10000000000000000000004 /* APIClient.swift in Sources */,
 				B10000000000000000000005 /* AppModel.swift in Sources */,
 				B10000000000000000000006 /* Views.swift in Sources */,
+				B1000000000000000000001C /* WorkspaceViews.swift in Sources */,
+				B1000000000000000000001E /* AdminDashboardView.swift in Sources */,
 				B10000000000000000000018 /* CampaignDetailView.swift in Sources */,
 				B10000000000000000000019 /* CampaignGenerationFlow.swift in Sources */,
+				B1000000000000000000001B /* AssistantWorkflow.swift in Sources */,
 				B1000000000000000000001A /* AdsDashboardView.swift in Sources */,
 				B1000000000000000000000A /* AppColors.swift in Sources */,
 				B1000000000000000000000B /* AppSpacing.swift in Sources */,

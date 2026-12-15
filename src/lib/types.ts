@@ -19,6 +19,10 @@ export type BrandColors = {
   accent?: string;
 };
 
+export type SavedAdPreview = { campaignId: string; creativeId: string };
+
+export type ConversationSource = "provider" | "local_action" | "validation_error" | "provider_failure" | "server_error" | "fixture";
+
 export type ChatMessage = {
   id: string;
   role: "agent" | "customer";
@@ -26,6 +30,9 @@ export type ChatMessage = {
   at: string;
   field?: string;
   skipped?: boolean;
+  advertisements?: SavedAdPreview[];
+  reviewCampaignId?: string;
+  responseSource?: ConversationSource;
 };
 
 export type Business = {
@@ -45,15 +52,37 @@ export type Business = {
   preferredLanguage: Language;
   isActive: boolean;
   onboardingComplete: boolean;
+  assistantPreferences?: AssistantPreferences;
+  personalWorkspace?: boolean;
   onboardingState: BusinessOnboardingState;
   createdAt: string;
   updatedAt: string;
   assetCounts?: { logo: number; productPhoto: number };
 };
 
+export type AssistantConversation = {
+  id: string;
+  title: string;
+  messages: ChatMessage[];
+  campaignId: string | null;
+  archived: boolean;
+  updatedAt: string;
+  pendingQuestion: { about: string; text: string } | null;
+};
+
+export type AssistantPreferences = {
+  preferredName?: string;
+  audience?: string;
+  objective?: string;
+  voice?: string;
+  noOffers?: boolean;
+};
+
 export type BusinessOnboardingState = {
   messages: ChatMessage[];
   awaiting: string | null;
+  marketingDraftId?: string | null;
+  pendingQuestion?: AssistantConversation["pendingQuestion"];
 };
 
 export type BusinessAsset = {
@@ -80,7 +109,7 @@ export type CampaignFacts = {
   audienceNote: string | null;
 };
 
-export type GenerationStatus = "not_started" | "generating" | "ready" | "failed";
+export type GenerationStatus = "not_started" | "generating" | "ready" | "failed" | "review_required";
 
 export type InterpretedBrief = CampaignFacts & {
   businessName: string;
@@ -100,6 +129,8 @@ export type CampaignCreative = {
   byteSize: number;
   originalName: string;
   note: string;
+  fidelityReviewed?: boolean;
+  previewApproved?: boolean;
   createdAt: string;
 };
 
@@ -151,7 +182,26 @@ export type MediaQuoteLine = {
   seconds?: number;
 };
 
+export type ReferenceElements = Record<"headline" | "support" | "cta", boolean>;
+
+export type ReferenceTypography = Partial<Record<"headline" | "support" | "cta", {
+  family?: "sans" | "editorial";
+  weight?: "regular" | "bold";
+  align?: "left" | "right" | "center";
+  size?: number;
+  colors?: string[];
+  position?: "top" | "middle" | "bottom";
+}>>;
+
+export type ReferencePreviewRequest =
+  | { action: "generate"; imageMode?: "reference" | "text"; campaignRevision?: string; model: string; usd: number; assetId?: string; assetIds?: string[] }
+  | { action: "render"; typography?: ReferenceTypography; headline?: string; supportingCopy?: string; elements?: Partial<ReferenceElements>; look?: import("./creative/reference-direction").ReferenceLook | "auto" };
+
 export type MediaQuote = {
+  textImage?: { model: string; label: string; usd: number; available: boolean; illustrative?: boolean };
+  referenceEdit?: { model: string; label: string; usd: number; available: boolean };
+  /** Why the assistant image pipeline cannot quote this campaign yet. */
+  imageBlocker?: "video_only" | "needs_subject" | "provider_unavailable";
   keyConfigured: boolean;
   waitingForKey: boolean;
   wantsVideo: boolean;
@@ -202,9 +252,11 @@ export type VerifiedFact = {
 
 export type ConceptLane = "appetite" | "offer" | "lifestyle";
 
+export type ConceptId = ConceptLane | `strategy-${number}`;
+
 export type MarketingConcept = {
-  id: ConceptLane;
-  lane: ConceptLane;
+  id: ConceptId;
+  lane: ConceptLane | "strategy";
   title: string;
   hook: string;
   headline?: string;
@@ -218,9 +270,9 @@ export type MarketingConcept = {
 
 export type ConceptSet = {
   concepts: MarketingConcept[];
-  recommendedId: ConceptLane | "";
+  recommendedId: ConceptId | "";
   recommendationReason: string;
-  selectedId: ConceptLane | null;
+  selectedId: ConceptId | null;
   chosenBy: "customer" | "ai" | null;
 };
 
@@ -247,6 +299,10 @@ export type MarketingPlan = {
   orchestrator: string;
   reusedFromHistory: string[];
   historyNote: string;
+  creativeBrief?: import("./agent/brief").CreativeBrief | null;
+  contentCalendar?: import("./agent/brief").ContentCalendar | null;
+  referenceRenderCopy?: { headline: string; supportingCopy: string; typography?: ReferenceTypography; elements?: ReferenceElements; look?: import("./creative/reference-direction").ReferenceLook };
+  campaignPreferences?: import("./agent/campaign-preferences").CampaignPreferences;
 };
 
 export type Campaign = {
@@ -258,6 +314,7 @@ export type Campaign = {
   originalPrompt: string;
   creativeSource: "generated" | "photo";
   productPhotoAssetId: string | null;
+  referenceAssetIds?: string[];
   productName: string | null;
   offer: string | null;
   objective: string | null;
@@ -274,6 +331,7 @@ export type Campaign = {
   suggestedCaption?: string;
   generationStatus: GenerationStatus;
   generationNote: string;
+  hasSavedReference?: boolean;
   paidImageCount: number;
   paidVideoCount: number;
   mediaQuote: MediaQuote;

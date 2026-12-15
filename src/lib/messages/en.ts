@@ -285,6 +285,8 @@ export const en = {
     no: "No",
   },
   brief: {
+    calendar: "Draft content calendar",
+    reviewDraft: "Review campaign draft",
     business: "Business",
     product: "Product or service",
     offer: "Offer",
@@ -343,6 +345,8 @@ export const en = {
     title: "Generated ad",
     generate: "Generate image",
     generateFromPhoto: "Create ad from photo",
+  "media.referencePreview": "Create reference edit preview",
+  "media.refreshReferenceLayout": "Refresh layout from saved image",
     workingPhoto: "Creating ad from photo…",
     photoNote: "AdPilot uses your selected photo. There is no fal.ai charge.",
     paidApprovalRequired: "An AdPilot administrator must approve your account for paid generation.",

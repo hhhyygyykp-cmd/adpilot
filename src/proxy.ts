@@ -7,6 +7,20 @@ const protectedPaths = ["/create", "/ads", "/business", "/account", "/admin"];
 
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
+  if (pathname.startsWith("/api/")) {
+    const mode = process.env.ADPILOT_LOCAL_TEST_MODE;
+    const blockAdmin = Boolean(mode) && mode !== "full-live";
+    if (mode && (
+      /^\/api\/(?:generate-(?:image|video|logo)|instagram\/)/.test(pathname) ||
+      (blockAdmin && pathname.startsWith("/api/admin/")) ||
+      /^\/api\/campaigns\/[^/]+\/(?:approve|publication)(?:\/|$)/.test(pathname) ||
+      /^\/api\/businesses\/[^/]+\/instagram(?:\/|$)/.test(pathname)
+    )) return NextResponse.json({ error: "Publishing and standalone generation are disabled in local testing." }, { status: 403 });
+    if (mode === "live" && /\/api\/campaigns\/[^/]+\/generate$/.test(pathname)) {
+      return NextResponse.json({ error: "Media generation is disabled in the local live AI test." }, { status: 403 });
+    }
+    return NextResponse.next();
+  }
   const token = request.cookies.get(SESSION_COOKIE)?.value;
   const hasSession = await hasValidSession(token);
   const needsAuth = protectedPaths.some(
@@ -32,5 +46,8 @@ function clearSession(response: NextResponse) {
 }
 
 export const config = {
-  matcher: ["/create/:path*", "/ads/:path*", "/business/:path*", "/account/:path*", "/admin/:path*", "/login", "/register"],
+  matcher: ["/create/:path*", "/ads/:path*", "/business/:path*", "/account/:path*", "/admin/:path*", "/login", "/register",
+    "/api/generate-image", "/api/generate-video", "/api/generate-logo", "/api/admin/:path*",
+    "/api/instagram/:path*", "/api/campaigns/:id/generate", "/api/campaigns/:id/approve",
+    "/api/campaigns/:id/publication", "/api/businesses/:id/instagram/:path*"],
 };

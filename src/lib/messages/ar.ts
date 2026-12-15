@@ -286,6 +286,8 @@ export const ar: typeof en = {
     no: "لا",
   },
   brief: {
+    calendar: "مسودة تقويم المحتوى",
+    reviewDraft: "مراجعة مسودة الحملة",
     business: "العمل",
     product: "المنتج أو الخدمة",
     offer: "العرض",
@@ -344,6 +346,8 @@ export const ar: typeof en = {
     title: "الإعلان المُولَّد",
     generate: "توليد صورة",
     generateFromPhoto: "إنشاء إعلان من الصورة",
+  "media.referencePreview": "إنشاء معاينة بتعديل صورة المنتج",
+  "media.refreshReferenceLayout": "تحديث التصميم من الصورة المحفوظة",
     workingPhoto: "جارٍ إنشاء الإعلان من الصورة…",
     photoNote: "يستخدم أدبايلوت صورتك المحددة دون رسوم من fal.ai.",
     paidApprovalRequired: "يجب أن يوافق مسؤول أدبايلوت على حسابك للتوليد المدفوع.",

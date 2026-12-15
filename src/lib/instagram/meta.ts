@@ -271,6 +271,35 @@ async function paginateGraph<T>(
   }
 }
 
+export async function listAuthorizedAdAccounts(token: string): Promise<Array<{
+  id: string;
+  name: string;
+  accountStatus: number | null;
+  currency: string | null;
+  timezone: string | null;
+}>> {
+  const accounts: Array<{ id: string; name: string; accountStatus: number | null; currency: string | null; timezone: string | null }> = [];
+  await paginateGraph<{ id?: string; name?: string; account_status?: number; currency?: string; timezone_name?: string }>(
+    token, "/me/adaccounts", "id,name,account_status,currency,timezone_name", (row) => {
+      if (!row.id) return;
+      accounts.push({
+        id: row.id,
+        name: row.name ?? "",
+        accountStatus: typeof row.account_status === "number" ? row.account_status : null,
+        currency: row.currency ?? null,
+        timezone: row.timezone_name ?? null,
+      });
+    },
+  );
+  return accounts;
+}
+
+export async function readOfficialIdentity(token: string, igUserId: string): Promise<{ id: string; username: string } | null> {
+  const profile = await instagramGet<{ id?: string; username?: string }>(`/${igUserId}`, token, { fields: "id,username" });
+  if (!profile.id || !profile.username) return null;
+  return { id: profile.id, username: profile.username };
+}
+
 export async function listAssignedInstagramAccounts(token: string): Promise<InstagramAccount[]> {
   const accounts: InstagramAccount[] = [];
   await paginateGraph<{ id?: string; username?: string }>(

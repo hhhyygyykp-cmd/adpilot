@@ -16,7 +16,9 @@ function stage(rel) {
   writeFileSync(dest, code);
   return pathToFileURL(dest).href;
 }
-for (const rel of ["types.ts", "media/fal-models.ts", "media/fal-key.ts", "media/quote.ts", "media/image-layout.ts", "conversation/extract.ts"]) {
+delete process.env.ADPILOT_CREATIVE_ENGINE;
+delete process.env.ADPILOT_CREATIVE_TIER;
+for (const rel of ["types.ts", "agent/brief.ts", "media/fal-models.ts", "media/fal-key.ts", "media/quote.ts", "media/image-layout.ts", "conversation/extract.ts", "creative/flag.ts", "creative/cost.ts", "creative/spec.ts", "creative/providers.ts", "creative/reference-cost.ts", "creative/reference-image.ts"]) {
   stage(rel);
 }
 const { extractFormat } = await import(pathToFileURL(path.join(scratch, "conversation/extract.ts")).href);
@@ -44,13 +46,13 @@ test("an iPhone video request stays video even when the brief mentions an image"
   assert.equal(extractFormat("Requested format: image\nCreative: Do not buy a replacement image or video."), "image");
 });
 
-test("two separate images have an explicit quote without changing a normal still quote", () => {
+test("legacy single and panel briefs do not quote commercial Schnell stills", () => {
   const campaign = { formatPreference: "image", conceptSet: null, paidImageCount: 0, paidVideoCount: 0 };
   const single = buildMediaQuote({ campaign, keyConfigured: true });
   const pair = buildMediaQuote({ campaign: { ...campaign, originalPrompt: "Ad brief: Use two editorial examples, an iced coffee ad and an unbranded sneaker ad." }, keyConfigured: true });
-  assert.equal(pair.totalUsd, 0.006);
-  assert.equal(pair.still.label, "Two photographs");
-  assert.ok(single.totalUsd < pair.totalUsd);
+  assert.equal(pair.totalUsd, 0);
+  assert.equal(single.totalUsd, 0);
+  assert.equal(pair.chargesStill, false);
 });
 
 test("a video brief is quoted as a Kling Reel and not as a still", () => {
@@ -69,12 +71,12 @@ test("a video brief is quoted as a Kling Reel and not as a still", () => {
   assert.equal(quote.totalUsd, Number((FAL_VIDEO_USD_PER_SEC * FAL_VIDEO_SECONDS).toFixed(4)));
 });
 
-test("image and both briefs still include the formats they name", () => {
+test("unavailable commercial stills do not change video quoting", () => {
   const image = buildMediaQuote({
     campaign: { formatPreference: "image", conceptSet: null, paidImageCount: 0, paidVideoCount: 0 },
     keyConfigured: true,
   });
-  assert.equal(image.chargesStill, true);
+  assert.equal(image.chargesStill, false);
   assert.equal(image.wantsVideo, false);
   assert.equal(image.video, null);
   assert.equal(campaignWantsStill({ formatPreference: "both" }), true);
@@ -82,7 +84,7 @@ test("image and both briefs still include the formats they name", () => {
     campaign: { formatPreference: "both", conceptSet: null, paidImageCount: 0, paidVideoCount: 0 },
     keyConfigured: true,
   });
-  assert.equal(both.chargesStill, true);
+  assert.equal(both.chargesStill, false);
   assert.equal(both.chargesVideo, true);
   assert.ok(both.totalUsd > both.still.usd);
 });
@@ -106,8 +108,7 @@ test("paid generation does not buy a still for a video-only brief", () => {
   assert.match(source, /falGenerateVideo\(videoPrompt, campaign\.customerId, campaign\.id, \{ aspectRatio: "9:16" \}\)/);
   const videoCall = source.indexOf('falGenerateVideo(videoPrompt');
   const guard = source.indexOf("if (wantsStill && (!alreadyHasStill || input.regenerateStill))");
-  const stillCall = source.indexOf("falGenerateStill(prompt, campaign.customerId)", guard);
-  const panelCall = source.indexOf("generatePanelSource(campaign, buildPanelPrompt(", guard);
+  const stillCall = source.indexOf("await runFlaggedCreative(input)", guard);
   assert.ok(guard !== -1 && guard < stillCall && stillCall < videoCall);
-  assert.ok(guard < panelCall && panelCall < videoCall);
+  assert.doesNotMatch(source, /falGenerateStill|generatePanelSource/);
 });

@@ -84,7 +84,7 @@ test("Unified Login callback and secret names are exact", () => {
   );
 });
 
-test("OAuth URL uses configuration_id and the hosted callback, not Instagram Login scopes", () => {
+test("OAuth URL uses configuration_id and the hosted callback, not Instagram Login scopes", async () => {
   const url = new URL(
     buildAuthorizationUrl({
       clientId: "dummy-app-id",
@@ -97,6 +97,11 @@ test("OAuth URL uses configuration_id and the hosted callback, not Instagram Log
   assert.equal(url.searchParams.get("client_id"), "dummy-app-id");
   assert.equal(url.searchParams.get("config_id"), "dummy-config-id");
   assert.equal(url.searchParams.get("redirect_uri"), HOSTED_CALLBACK);
+  const { redirectUriForOrigin } = await import("../src/lib/instagram/oauth.ts");
+  assert.equal(redirectUriForOrigin(undefined), HOSTED_CALLBACK);
+  assert.equal(redirectUriForOrigin("http://127.0.0.1:3149"), HOSTED_CALLBACK);
+  assert.equal(redirectUriForOrigin("https://adpilot.apps.grok.bot"), HOSTED_CALLBACK);
+  assert.equal(redirectUriForOrigin("https://media.example.com"), "https://media.example.com/api/admin/instagram/callback");
   assert.equal(url.searchParams.get("response_type"), "code");
   assert.equal(url.searchParams.has("scope"), false);
 });

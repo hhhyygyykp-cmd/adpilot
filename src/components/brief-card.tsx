@@ -1,6 +1,6 @@
 "use client";
 
-import type { Campaign, ConceptLane, InterpretedBrief } from "@/lib/types";
+import type { Campaign, ConceptId, InterpretedBrief } from "@/lib/types";
 import { ConceptPicker } from "./concept-picker";
 import { MediaCard } from "./media-card";
 import { StrategyCard } from "./strategy-card";
@@ -19,10 +19,10 @@ export function BriefCard({
   campaign: Campaign;
   onConfirm?: () => Promise<void>;
   onChooseConcept?: (body: {
-    conceptId?: ConceptLane;
+    conceptId?: ConceptId;
     useRecommended?: boolean;
   }) => Promise<void>;
-  onGenerate?: (body: { authorizePaid?: boolean; video?: boolean; regenerateStill?: boolean }) => Promise<void>;
+  onGenerate?: (body: { authorizePaid?: boolean; video?: boolean; regenerateStill?: boolean; referencePreview?: import("@/lib/types").ReferencePreviewRequest }) => Promise<void>;
   onUploadArtwork?: (file: File) => Promise<void>;
   onApprove?: (body: {
     creativeId: string;
@@ -47,6 +47,7 @@ export function BriefCard({
     campaign.audienceNote ? [t("brief.audience"), campaign.audienceNote] : null,
   ].filter(Boolean) as string[][];
   const canConfirm = campaign.status === "brief_ready" && Boolean(onConfirm) && Boolean(campaign.conceptSet?.selectedId);
+  const calendar = campaign.marketingPlan?.contentCalendar;
   return (
     <div className="space-y-4">
       <section className="panel rounded-3xl p-5">
@@ -79,6 +80,24 @@ export function BriefCard({
         ) : null}
       </section>
       {campaign.marketingPlan?.framework ? <StrategyCard plan={campaign.marketingPlan} /> : null}
+      {calendar?.entries.length ? (
+        <details className="panel rounded-3xl p-5">
+          <summary className="cursor-pointer font-medium">{t("brief.calendar")} · {calendar.entries.length}</summary>
+          <ol className="mt-4 grid gap-4 divide-y divide-[var(--line)]">
+            {calendar.entries.map((entry) => (
+              <li key={entry.date} className="pt-3 text-sm">
+                <div className="flex flex-wrap justify-between gap-2">
+                  <strong>{entry.concept}</strong>
+                  <time dateTime={entry.date} className="text-[var(--muted)]">{entry.date}</time>
+                </div>
+                <p className="mt-1 text-[var(--muted)]">{[...entry.products, entry.objective, t(`brief.${entry.format}`)].join(" · ")}</p>
+                <p className="mt-2">{entry.copyDirection}</p>
+                <p className="mt-1 text-[var(--muted)]">{entry.visualDirection}</p>
+              </li>
+            ))}
+          </ol>
+        </details>
+      ) : null}
       <ConceptPicker
         campaign={campaign}
         onChoose={campaign.status === "brief_ready" ? onChooseConcept : undefined}

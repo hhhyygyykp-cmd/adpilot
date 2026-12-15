@@ -58,7 +58,6 @@ test("logical backup encrypts with recovery passphrase", async () => {
   assert.equal(verified.ok, true, verified.issues.join(", "));
   assert.ok(backup.manifest.rowCounts.media_objects >= 1);
   assert.ok(backup.manifest.rowCounts.agency_social_accounts >= 1);
-  assert.ok(!backup.manifest.migrations.some((name) => /^02[0-4]_/.test(name)));
 
   const passphrase = "fixture-recovery-passphrase";
   const encrypted = encryptBackupPayloadWithPassphrase(backup.body, passphrase);

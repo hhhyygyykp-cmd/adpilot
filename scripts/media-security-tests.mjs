@@ -12,8 +12,8 @@ import sharp from "sharp";
 const run = promisify(execFile);
 const hook = registerHooks({
   resolve(specifier, context, next) {
-    if (specifier === "./compose-still" && context.parentURL?.endsWith("/compose-video.ts")) {
-      return next("./compose-still.ts", context);
+    if (specifier.startsWith("./") && !specifier.endsWith(".ts") && context.parentURL?.includes("/src/lib/media/")) {
+      return next(`${specifier}.ts`, context);
     }
     return next(specifier, context);
   },

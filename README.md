@@ -42,6 +42,37 @@ Optional:
 - `FAL_GLOBAL_BUDGET_USD` — optional ceiling for all fal spend on this server (defaults to the per-account testing budget so extra signups cannot multiply cost)
 - `FAL_TEST_BUDGET_MODE=unlimited` — turns off both the per-account and shared testing caps. Generated media is still billed to the fal account configured on the server.
 
+## AD Pilot on the iPhone simulator
+
+Use the existing `AdPilot` target and scheme, with bundle ID `com.adpilot.ios`.
+Boot an iPhone simulator, then run:
+
+```bash
+bash scripts/ios-local-simulator.sh <BOOTED_SIMULATOR_UDID>
+```
+
+Find the device ID with `xcrun simctl list devices booted`. The command reuses
+the Full Live backend on port 3149 or starts it with the existing
+`data/adpilot-ios.full-live` database and $1.00 spending ledger. It verifies
+the guarded Luna and Sunburst configuration before updating the app in place.
+The simulator accepts only Full Live mode. If port 3149 has an older copy of the
+backend, stop it in its terminal and rerun the command to stage the current
+sources. The Full Live database and spending ledger are reused. Sign in once with your existing Full Live account to resume
+saved work. The simulator sign-in is stored separately from the hosted session.
+
+If the backend needs to start, export `OPENAI_API_KEY` in the local terminal or
+save a generic password in macOS Keychain Access with service
+`AD Pilot Local OpenAI` and account set to your macOS short username. The key
+is needed only by the backend. The launch command makes no provider calls.
+Sending an Assistant message uses GPT-6 Luna. Image generation uses OpenAI
+Sunburst after the displayed quote is approved. Use the fixture backend only
+for automated tests.
+
+Watch the server log for `assistant_turn` and its `source` field. A regular
+chat turn records `provider`; a saved-ad lookup records `local_action`.
+Provider usage appears separately as `local_provider_usage`. The health
+endpoint checks configuration and the ledger without contacting OpenAI.
+
 ## Scripts
 
 - `npm run dev` — development server

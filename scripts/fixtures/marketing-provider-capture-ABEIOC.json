@@ -1,0 +1,799 @@
+{
+  "calendar": {
+    "1": {
+      "reply": "I’ve planned a 30-day Instagram calendar starting January 2, 2027, alternating elegant image and video concepts and mixing awareness with site visits. It features مفكرة السطر and قلم نون, with no discounts.",
+      "intent": "create_calendar",
+      "question": null,
+      "strategies": [],
+      "brief": null,
+      "adEdit": null,
+      "preferences": null,
+      "calendar": {
+        "title": "30 Days of Quiet Desk Inspiration",
+        "products": [
+          "مفكرة السطر",
+          "قلم نون"
+        ],
+        "format": "image",
+        "days": 30,
+        "startDate": "2027-01-02",
+        "frequency": "daily",
+        "themes": [
+          {
+            "concept": "A Calm Start",
+            "objective": "Awareness",
+            "format": "image",
+            "copyDirection": "Introduce مفكرة السطر and قلم نون as simple companions for a considered desk routine; mention the notebook’s 80 pages and the pen’s black ink.",
+            "visualDirection": "Elegant overhead still life on a warm, uncluttered desk; notebook open beside the pen, soft natural window light and generous negative space."
+          },
+          {
+            "concept": "From Blank Page to First Note",
+            "objective": "Site visits",
+            "format": "video",
+            "copyDirection": "Show a quiet moment of starting a fresh page, then invite viewers to explore the products on the website.",
+            "visualDirection": "Slow close-up video: open مفكرة السطر, place قلم نون alongside it, and write a short generic heading; gentle daylight, restrained movement, no unsupported product claims."
+          },
+          {
+            "concept": "The Details of a Desk",
+            "objective": "Awareness",
+            "format": "video",
+            "copyDirection": "Focus on the tactile, visual details of the notebook and pen, identifying the غلاف قماشي of دفتر السطر?",
+            "visualDirection": "Minimal macro sequence of مفكرة السطر’s pages and قلم نون’s black ink in use; warm, directional light and quiet transitions."
+          },
+          {
+            "concept": "A Pair for Everyday Notes",
+            "objective": "Site visits",
+            "format": "image",
+            "copyDirection": "Present مفكرة السطر and قلم نون together for everyday notes; direct interested viewers to the website to see the collection.",
+            "visualDirection": "Refined product composition on a neutral surface, notebook open with a few non-personal handwritten words and pen placed diagonally; soft shadows, calm palette."
+          },
+          {
+            "concept": "One Thought, One Page",
+            "objective": "Awareness",
+            "format": "image",
+            "copyDirection": "Share a simple prompt to write down one thought today, featuring the 80-page مفكرة السطر and قلم نون’s black ink.",
+            "visualDirection": "Close crop of a single notebook page with a short generic prompt, pen nearby; understated styling, natural side light, ample breathing room."
+          },
+          {
+            "concept": "A Quiet Writing Ritual",
+            "objective": "Site visits",
+            "format": "video",
+            "copyDirection": "Capture a brief writing ritual with مفكرة السطر and قلم نون, ending with an invitation to browse online.",
+            "visualDirection": "Short, unhurried video from overhead to close-up: set down the pen, open the notebook, write a few generic words; warm daylight and elegant pacing."
+          }
+        ]
+      },
+      "action": "none"
+    },
+    "2": {
+      "reply": "I’ll keep both products and the January 2, 2027 start date, and refresh the month with varied visual concepts so the posts feel distinct. The plan mixes awareness and site visits, uses both image and video, and stays elegant without discounts.",
+      "intent": "revise_calendar",
+      "question": null,
+      "strategies": [],
+      "brief": null,
+      "adEdit": null,
+      "preferences": null,
+      "calendar": {
+        "title": "A Month of Notes — Instagram Calendar",
+        "products": [
+          "مفكرة السطر",
+          "قلم نون"
+        ],
+        "format": "both",
+        "days": 30,
+        "startDate": "2027-01-02",
+        "frequency": "daily",
+        "themes": [
+          {
+            "concept": "Still-Life Studies",
+            "objective": "Awareness",
+            "format": "image",
+            "copyDirection": "Introduce the products through quiet, tactile details; keep copy minimal and focused on the pleasure of a considered desk.",
+            "visualDirection": "Elegant overhead still lifes on warm neutral surfaces. Alternate close crops of مفكرة السطر’s pages and قلم نون, using soft side light and generous negative space."
+          },
+          {
+            "concept": "The Page in Motion",
+            "objective": "Site visits",
+            "format": "video",
+            "copyDirection": "Invite viewers to explore the collection online, showing a simple transition from an untouched page to a handwritten note without implying product performance.",
+            "visualDirection": "Slow, close-up video of a hand opening the 80-page notebook and writing with the black-ink pen. Use steady framing, gentle natural light, and a final clear view of both products."
+          },
+          {
+            "concept": "Changing Desk, Same Pair",
+            "objective": "Awareness",
+            "format": "image",
+            "copyDirection": "Show how the pair sits naturally in different everyday settings; vary the setting and composition while keeping the tone calm and refined.",
+            "visualDirection": "Create distinct scenes at a home desk, café table, and reading nook. Use restrained props, varied camera angles, and the brand’s dark brown and muted gold palette."
+          },
+          {
+            "concept": "A Note from Start to Finish",
+            "objective": "Site visits",
+            "format": "video",
+            "copyDirection": "Follow one small written note from opening the notebook to the finished page, then direct viewers to see the products on the website.",
+            "visualDirection": "Short sequence of crisp, varied shots: notebook cover, blank page, pen in hand, and the completed note. Use natural window light and uncluttered backgrounds."
+          },
+          {
+            "concept": "Material and Mark-Making",
+            "objective": "Awareness",
+            "format": "image",
+            "copyDirection": "Focus on verified product details: مفكرة السطر has 80 pages and قلم نون uses black ink. Keep descriptions factual and avoid unverified material claims.",
+            "visualDirection": "Graphic close-ups pairing the notebook’s visible pages with a black handwritten line. Use soft shadows, a warm neutral backdrop, and editorial-style framing."
+          },
+          {
+            "concept": "One Pair, Many Moments",
+            "objective": "Site visits",
+            "format": "video",
+            "copyDirection": "Show the notebook and pen appearing in a few distinct note-taking moments, then invite viewers to browse the products online.",
+            "visualDirection": "A polished, gentle montage with changing locations and rhythms—morning planning, a midday note, and an evening reflection. Alternate wide shots with intimate detail shots; end on both products and the website destination."
+          }
+        ]
+      },
+      "action": "none"
+    }
+  },
+  "individual": {
+    "1": {
+      "reply": "Absolutely! What’s the chair’s style or standout feature—such as its material, design, or where it works best? That’ll help me make the ad specific.",
+      "intent": "clarification",
+      "question": {
+        "about": "product",
+        "text": "What’s the chair’s style or standout feature—such as its material, design, or where it works best?"
+      },
+      "strategies": [],
+      "brief": null,
+      "adEdit": null,
+      "preferences": null,
+      "calendar": null,
+      "action": "none"
+    },
+    "2": {
+      "reply": "I’ll build the ad around your uploaded chair photo, with a local-buyer focus and an Instagram message CTA.",
+      "intent": "create_ad",
+      "question": null,
+      "strategies": [],
+      "brief": {
+        "products": [
+          "Green reading chair"
+        ],
+        "objective": "Generate inquiries from local buyers in Dubai",
+        "audience": "People in Dubai looking for a reading chair",
+        "concept": "A calm, inviting reading-corner ad that makes the green chair the focal point and invites local buyers to ask about it.",
+        "artDirection": "Use the uploaded photo as the hero image. Keep the chair’s appearance true to the photo; add only clean, understated text overlays.",
+        "composition": "Feature the chair prominently, with a clear view of its shape and green color. Leave uncluttered negative space for the headline and CTA.",
+        "lighting": "Preserve the photo’s natural lighting and colors; keep text legible without obscuring the chair.",
+        "environment": "Use the uploaded photo’s setting without adding unsupported details.",
+        "headline": "A cozy spot for your next read",
+        "supportingCopy": "Green reading chair available in Dubai.",
+        "cta": "Message me on Instagram",
+        "caption": "Looking for a reading chair in Dubai? Take a look at this green chair. Message me on Instagram to ask about it.",
+        "insight": null,
+        "insightBasis": null,
+        "sellingProposition": null,
+        "message": "A green reading chair is available for local buyers in Dubai.",
+        "mood": "Warm, calm, inviting",
+        "palette": [
+          "Green",
+          "Warm neutral tones"
+        ],
+        "format": "image",
+        "aspectRatio": "4:5",
+        "channel": "Instagram"
+      },
+      "adEdit": null,
+      "preferences": null,
+      "calendar": null,
+      "action": "none"
+    },
+    "3": {
+      "reply": "Here’s a simple image-ad direction using your uploaded photo, with the chair as the focus and a clear invitation for local buyers to message you on Instagram.",
+      "intent": "create_ad",
+      "question": null,
+      "strategies": [],
+      "brief": {
+        "products": [
+          "Green reading chair"
+        ],
+        "objective": "Generate inquiries from local buyers in Dubai",
+        "audience": "People in Dubai looking for a reading chair",
+        "concept": "A warm, inviting image ad that presents the green reading chair as a cozy spot to settle in with a book.",
+        "artDirection": "Use the uploaded photo as the hero image. Keep the chair’s appearance true to the photo and use clean, understated text overlays.",
+        "composition": "Make the chair the clear focal point; keep the headline and Instagram message prompt simple and easy to read without covering the chair.",
+        "lighting": "Preserve the photo’s natural look; use a warm, calm treatment without altering the chair’s color.",
+        "environment": "Use the setting shown in the uploaded photo.",
+        "headline": "A cozy spot for your next read",
+        "supportingCopy": "Looking for a reading chair in Dubai? Take a look.",
+        "cta": "Message me on Instagram",
+        "caption": "Looking for a reading chair in Dubai? Message me on Instagram to ask about this green chair.",
+        "insight": "A simple, cozy reading-chair message may appeal to local people furnishing a comfortable reading spot.",
+        "insightBasis": "Creative hypothesis based on the product and stated goal of generating inquiries from local buyers in Dubai; not a measured result.",
+        "sellingProposition": "Green reading chair",
+        "message": "Find a cozy spot for your next read.",
+        "mood": "Warm, calm, inviting",
+        "palette": [
+          "green",
+          "warm neutrals"
+        ],
+        "format": "image",
+        "aspectRatio": "4:5",
+        "channel": "instagram"
+      },
+      "adEdit": null,
+      "preferences": null,
+      "calendar": null,
+      "action": "save_draft"
+    }
+  },
+  "natural-arabic": {
+    "1": {
+      "reply": "يا هلا! جهزت لك فكرة إعلان هادئة وأنيقة تعرّف بتشكيلة قلم نون ومفكرة السطر، وتبرز تفاصيلهما ببساطة.",
+      "intent": "create_ad",
+      "question": null,
+      "strategies": [],
+      "brief": {
+        "products": [
+          "قلم نون",
+          "مفكرة السطر"
+        ],
+        "objective": "التعريف بالتشكيلة وزيادة الوعي بالمنتجات",
+        "audience": "محبو القرطاسية في الإمارات",
+        "concept": "لحظاتك اليومية تبدأ من اختيار أدواتك: قلم نون ومفكرة السطر على مكتب هادئ وأنيق.",
+        "artDirection": "تصوير تحريري بسيط وأنيق، مع إبراز المنتجات كما هي دون إضافة تفاصيل غير مؤكدة على العبوات أو المنتجات.",
+        "composition": "لقطة علوية لمفكرة السطر مفتوحة بجانب قلم نون، مع مساحة فارغة واضحة في أعلى التصميم للنص. إظهار صفحات المفكرة والقلم بوضوح.",
+        "lighting": "ضوء طبيعي ناعم من الجانب، وظلال خفيفة ودافئة.",
+        "environment": "مكتب مرتب بخلفية محايدة ولمسات من لون الخشب، دون عناصر تشغل الانتباه عن المنتجين.",
+        "headline": "مساحتك لأفكارك تبدأ هنا",
+        "supportingCopy": "مفكرة السطر بـ٨٠ صفحة، وقلم نون بحبر أسود—رفيقان لتفاصيل يومك.",
+        "cta": "اكتشف التشكيلة",
+        "caption": "اكتب خطتك، دوّن فكرة عابرة، أو رتّب يومك على طريقتك. اكتشف قلم نون ومفكرة السطر من دار السطر عبر موقعنا.",
+        "insight": "قد تساعد صورة تجمع المفكرة والقلم في مشهد استخدام يومي على تقديم التشكيلة كخيار متكامل لمحبي القرطاسية.",
+        "insightBasis": "فرضية إبداعية مبنية على هدف التعريف بالتشكيلة وجمهور محبي القرطاسية في الإمارات، وليست نتيجة أداء مقاسة.",
+        "sellingProposition": "قلم نون بحبر أسود، ومفكرة السطر من ٨٠ صفحة.",
+        "message": "تفاصيل بسيطة لمساحة أوسع للأفكار.",
+        "mood": "هادئ وأنيق",
+        "palette": [
+          "#201B18",
+          "#C5A786",
+          "عاجي دافئ"
+        ],
+        "format": "image",
+        "aspectRatio": "4:5",
+        "channel": "Instagram؛ الموقع: https://satr.example.test"
+      },
+      "adEdit": null,
+      "preferences": null,
+      "calendar": null,
+      "action": "none"
+    },
+    "2": {
+      "reply": "بما إن هدف دار السطر هو التعريف بالتشكيلة، بنصحك بإعلان توعوي يجمع المنتجات الثلاثة بدل التركيز على عرض أو خصم. نعرض قلم نون ومفكرة السطر ودفتر أفق على مكتب أنيق وهادئ، مع إبراز الحبر الأسود، صفحات المفكرة الـ٨٠، والغلاف القماشي للدفتر. هيك بتاخد كل قطعة مساحة وتعرّف الناس بتنوع التشكيلة. ممكن تكون الدعوة: «اكتشفوا التشكيلة» وتوجّه إلى موقعكم.",
+      "intent": "advice",
+      "question": null,
+      "strategies": [],
+      "brief": null,
+      "adEdit": null,
+      "preferences": null,
+      "calendar": null,
+      "action": "none"
+    },
+    "3": {
+      "reply": "أكيد! بجهّز لك تقويم إعلانات يومي لمدة شهر للتعريف بتشكيلة دار السطر، مع تنويع الأفكار بين الأقلام والمفكرات والدفاتر.",
+      "intent": "create_calendar",
+      "question": null,
+      "strategies": [],
+      "brief": null,
+      "adEdit": null,
+      "preferences": null,
+      "calendar": {
+        "title": "شهر من القرطاسية الهادئة والأنيقة",
+        "products": [
+          "قلم نون",
+          "مفكرة السطر",
+          "دفتر أفق"
+        ],
+        "format": "image",
+        "days": 30,
+        "startDate": null,
+        "frequency": "daily",
+        "themes": [
+          {
+            "concept": "تفاصيل قلم نون",
+            "objective": "التعريف بالمنتج",
+            "format": "image",
+            "copyDirection": "قدّم قلم نون بوصفه خيارًا بسيطًا للكتابة اليومية، مع ذكر أن حبره أسود فقط.",
+            "visualDirection": "لقطة قريبة للقلم على مكتب هادئ، مع إبراز شكله دون اختراع تفاصيل عن تصميمه أو عبوته."
+          },
+          {
+            "concept": "صفحات مفكرة السطر",
+            "objective": "التعريف بالمنتج",
+            "format": "image",
+            "copyDirection": "ركّز على حقيقة أن المفكرة تضم ٨٠ صفحة، وشجّع الجمهور على اكتشافها.",
+            "visualDirection": "المفكرة مفتوحة على مكتب بسيط، مع إظهار الصفحات من دون ادعاء وجود ميزات غير مؤكدة."
+          },
+          {
+            "concept": "ملمس دفتر أفق",
+            "objective": "التعريف بالمنتج",
+            "format": "image",
+            "copyDirection": "سلّط الضوء على الغلاف القماشي لدفتر أفق، بلغة هادئة وأنيقة.",
+            "visualDirection": "صورة تبرز الغلاف القماشي بوضوح ضمن مشهد مكتبي بسيط."
+          },
+          {
+            "concept": "تشكيلة دار السطر على المكتب",
+            "objective": "التعريف بالعلامة والتشكيلة",
+            "format": "image",
+            "copyDirection": "اجمع المنتجات الثلاثة في تقديم واحد، مع ذكر الحقائق المؤكدة لكل منتج دون إضافة مزايا غير موثقة.",
+            "visualDirection": "ترتيب متوازن لقلم نون ومفكرة السطر ودفتر أفق على سطح مكتبي بسيط."
+          },
+          {
+            "concept": "لحظة كتابة هادئة",
+            "objective": "التفاعل",
+            "format": "video",
+            "copyDirection": "دعوة الجمهور لمشاركة ما يفضلون تدوينه، مع ظهور قلم نون ومفكرة السطر.",
+            "visualDirection": "مشهد قصير وهادئ للكتابة، من دون إظهار نصوص أو استخدامات توحي بميزات غير مؤكدة."
+          },
+          {
+            "concept": "اختيار من التشكيلة",
+            "objective": "زيارة الموقع",
+            "format": "image",
+            "copyDirection": "عرّف الجمهور بخيارات التشكيلة ووجّههم إلى الموقع للاطلاع عليها.",
+            "visualDirection": "عرض المنتجات الثلاثة بتكوين أنيق ومساحة واضحة للنص والدعوة لزيارة الموقع."
+          }
+        ]
+      },
+      "action": "none"
+    },
+    "4": {
+      "reply": "أكيد—بنوّع بين قلم نون ومفكرة السطر، وبخلي الطابع هادئ وفخم مع تصوير يبرز تفاصيل كل منتج. هذا تقويم يومي لمدة ٣٠ يومًا يبدأ في ١١ ديسمبر ٢٠٢٦، وبأفكار مختلفة للتعريف بالتشكيلة.",
+      "intent": "create_calendar",
+      "question": null,
+      "strategies": [],
+      "brief": null,
+      "adEdit": null,
+      "preferences": null,
+      "calendar": {
+        "title": "٣٠ يومًا من تفاصيل دار السطر",
+        "products": [
+          "قلم نون",
+          "مفكرة السطر"
+        ],
+        "format": "image",
+        "days": 30,
+        "startDate": "2026-12-11",
+        "frequency": "daily",
+        "themes": [
+          {
+            "concept": "حبر قلم نون الأسود على ورق عاجي",
+            "objective": "التعريف بالمنتج",
+            "format": "image",
+            "copyDirection": "قلم نون بحبر أسود، لتوثيق أفكارك ببساطة. اكتشفه على الموقع.",
+            "visualDirection": "لقطة مقرّبة للقلم وهو يترك سطرًا واضحًا على ورق عاجي؛ تكوين نظيف ومساحة واسعة للنص، بإضاءة جانبية ناعمة وظلال دافئة."
+          },
+          {
+            "concept": "مفكرة السطر: ٨٠ صفحة للأفكار",
+            "objective": "التعريف بالمنتج",
+            "format": "image",
+            "copyDirection": "٨٠ صفحة تنتظر أفكارك. تعرّف على مفكرة السطر.",
+            "visualDirection": "المفكرة مفتوحة على صفحاتها فوق سطح حجري فاتح، مع قلم بجانبها؛ زاوية علوية مرتبة وإضاءة منتشرة ناعمة."
+          },
+          {
+            "concept": "طقس كتابة هادئ",
+            "objective": "بناء صورة العلامة",
+            "format": "image",
+            "copyDirection": "مساحة هادئة لفكرة جديدة، مع قلم نون ومفكرة السطر.",
+            "visualDirection": "المنتجان في مشهد مكتبي بسيط بألوان ترابية، لقطة متوازنة وإضاءة صباحية ذهبية خفيفة."
+          },
+          {
+            "concept": "تفصيل القلم",
+            "objective": "إبراز ميزة المنتج",
+            "format": "image",
+            "copyDirection": "حبر أسود، وتفصيل يرافق لحظات الكتابة. شاهد قلم نون على الموقع.",
+            "visualDirection": "لقطة ماكرو للقلم قرب سطر مكتوب، خلفية داكنة أنيقة وإضاءة مركزة تكشف التفاصيل دون تغيير شكل المنتج."
+          },
+          {
+            "concept": "صفحات جاهزة للبداية",
+            "objective": "تشجيع الاستكشاف",
+            "format": "image",
+            "copyDirection": "افتح مفكرة السطر وابدأ من الصفحة الأولى. اكتشفها عبر الموقع.",
+            "visualDirection": "المفكرة مفتوحة عند أول صفحة على مكتب مرتب؛ تكوين بسيط مع فراغ بصري حول المنتج وإضاءة ناعمة."
+          },
+          {
+            "concept": "اختيار من دار السطر",
+            "objective": "التعريف بالتشكيلة",
+            "format": "image",
+            "copyDirection": "قلم نون ومفكرة السطر—تفاصيل مكتبية بتصميم بسيط. استكشف التشكيلة على الموقع.",
+            "visualDirection": "عرض أنيق للمنتجين جنبًا إلى جنب على خلفية بلون عاجي ولمسات بنية، بإضاءة استوديو ناعمة."
+          }
+        ]
+      },
+      "action": "none"
+    },
+    "5": {
+      "reply": "تمام، بلا خصومات. بخلي التقويم يركّز على فخامة المنتجات وتفاصيلها، مع تنويع بين قلم نون ومفكرة السطر وبدون أي عروض سعرية.",
+      "intent": "revise_calendar",
+      "question": null,
+      "strategies": [],
+      "brief": null,
+      "adEdit": null,
+      "preferences": {
+        "products": [
+          "قلم نون",
+          "مفكرة السطر"
+        ],
+        "audience": null,
+        "objective": null,
+        "format": null,
+        "channel": null,
+        "aspectRatio": null,
+        "mood": "فخم",
+        "noOffers": true
+      },
+      "calendar": {
+        "title": "تقويم يومي أنيق لدار السطر",
+        "products": [
+          "قلم نون",
+          "مفكرة السطر"
+        ],
+        "format": "image",
+        "days": 30,
+        "startDate": "2026-12-11",
+        "frequency": "daily",
+        "themes": [
+          {
+            "concept": "حبر أسود على ورق عاجي",
+            "objective": "التعريف بقلم نون",
+            "format": "image",
+            "copyDirection": "إبراز حقيقة الحبر الأسود بصياغة راقية بلا مبالغة.",
+            "visualDirection": "لقطة قريبة للقلم فوق ورق عاجي، مع مساحة واسعة للنص وإضاءة جانبية ناعمة."
+          },
+          {
+            "concept": "ثمانون صفحة للأفكار",
+            "objective": "التعريف بمفكرة السطر",
+            "format": "image",
+            "copyDirection": "تقديم المفكرة عبر عدد صفحاتها: ٨٠ صفحة.",
+            "visualDirection": "المفكرة مفتوحة على سطح داكن أنيق، تُظهر الصفحات بوضوح وإضاءة دافئة مركزة."
+          },
+          {
+            "concept": "لحظة كتابة هادئة",
+            "objective": "بناء صورة العلامة",
+            "format": "image",
+            "copyDirection": "ربط الكتابة بروتين يومي هادئ دون وعود أو ادعاءات.",
+            "visualDirection": "القلم والمفكرة على مكتب بسيط بألوان العلامة، وتكوين مرتب مع ظلال ناعمة."
+          },
+          {
+            "concept": "تفصيل قلم نون",
+            "objective": "التعريف بالمنتج",
+            "format": "image",
+            "copyDirection": "دعوة لاكتشاف تصميم القلم، مع ذكر الحبر الأسود فقط كحقيقة مؤكدة.",
+            "visualDirection": "لقطة ماكرو للقلم على خلفية محايدة فاخرة، بإضاءة جانبية تبرز تفاصيله دون تغيير شكله."
+          },
+          {
+            "concept": "صفحة لبداية جديدة",
+            "objective": "تشجيع زيارة الموقع",
+            "format": "image",
+            "copyDirection": "دعوة لطيفة لتصفح مفكرة السطر ذات ٨٠ صفحة.",
+            "visualDirection": "صفحة مفكرة مفتوحة مع قلم قريب منها، ومساحة هادئة لإظهار العنوان."
+          },
+          {
+            "concept": "اختيار من دار السطر",
+            "objective": "التعريف بالتشكيلة المختارة",
+            "format": "image",
+            "copyDirection": "عرض قلم نون ومفكرة السطر معًا كخيارين أنيقين للكتابة والتدوين.",
+            "visualDirection": "ترتيب المنتجين بتوازن على خلفية بلون داكن ولمسات دافئة، وإضاءة استوديو ناعمة."
+          }
+        ]
+      },
+      "action": "none"
+    }
+  },
+  "restaurant": {
+    "1": {
+      "reply": "Focus on making the lunch decision easy for nearby office workers: feature the Roast Chicken Bowl in a clear lunch-time post, show the bowl prominently, and link directly to your order page. Keep the message practical—available at lunch—and share it shortly before the midday break so people can order while deciding what to eat. The Roast Chicken Bowl is a good fit because it’s your listed lunch product. You could also test a simple reminder post against a food-focused post and compare orders from each.",
+      "intent": "advice",
+      "question": null,
+      "strategies": [],
+      "brief": null,
+      "adEdit": null,
+      "preferences": null,
+      "calendar": null,
+      "action": "none"
+    },
+    "2": {
+      "reply": "Here’s an Instagram image ad concept for the Roast Chicken Bowl, focused on making lunch ordering easy for nearby office workers.",
+      "intent": "create_ad",
+      "question": null,
+      "strategies": [],
+      "brief": {
+        "products": [
+          "Roast Chicken Bowl"
+        ],
+        "objective": "Drive lunch orders from nearby office workers in Dubai",
+        "audience": "Office workers nearby in Dubai",
+        "concept": "A clear, appetizing lunch-time feature that makes the Roast Chicken Bowl easy to choose and order.",
+        "artDirection": "Bright, approachable neighborhood-kitchen food photography; show the actual Roast Chicken Bowl without adding unverified ingredients or packaging details.",
+        "composition": "Portrait 4:5 image. Place the bowl large and centered on a lunch table, viewed at a gentle overhead angle. Keep uncluttered space at the top for the headline and a clear lower area for the CTA.",
+        "lighting": "Soft natural daylight with gentle, appetizing highlights and realistic colors.",
+        "environment": "Simple, welcoming lunch-table setting with a subtle office-lunch feel; keep the background quiet so the bowl remains the focus.",
+        "headline": "Lunch made easy",
+        "supportingCopy": "Roast Chicken Bowl, available at lunch.",
+        "cta": "Order now",
+        "caption": "Taking a lunch break nearby? The Roast Chicken Bowl is available at lunch. Place your order at https://kitchen.example.test/order.",
+        "insight": "A direct lunch-time reminder may help nearby office workers notice the bowl when they are choosing what to eat.",
+        "insightBasis": "Marketing hypothesis based on the stated audience of nearby office workers and the product being available at lunch; not a measured result.",
+        "sellingProposition": "The Roast Chicken Bowl is available at lunch.",
+        "message": "A simple lunch choice, ready to order.",
+        "mood": "Fresh, welcoming, practical",
+        "palette": [
+          "Natural food tones",
+          "Warm neutrals",
+          "Soft daylight"
+        ],
+        "format": "image",
+        "aspectRatio": "4:5",
+        "channel": "Instagram"
+      },
+      "adEdit": null,
+      "preferences": null,
+      "calendar": null,
+      "action": "none"
+    }
+  },
+  "retail": {
+    "1": {
+      "reply": "Here’s a product-discovery ad for commuters, highlighting the Transit Tote’s inside pocket without relying on an offer.",
+      "intent": "create_ad",
+      "question": null,
+      "strategies": [],
+      "brief": {
+        "products": [
+          "Transit Tote"
+        ],
+        "objective": "Product discovery",
+        "audience": "Commuters in Dubai",
+        "concept": "Make the everyday commute feel more organized by introducing the Transit Tote and its inside pocket.",
+        "artDirection": "Modern, uncluttered lifestyle photography with the tote as the clear hero. Show the inside pocket naturally, without adding unverified product details.",
+        "composition": "Portrait 4:5 frame. Place the Transit Tote prominently in the foreground, slightly open so the inside pocket is visible; suggest a commuter setting in the background, kept softly out of focus. Leave clear space above for the headline.",
+        "lighting": "Soft natural daylight with gentle shadows and realistic fabric texture.",
+        "environment": "A bright, contemporary Dubai transit setting; no visible brand marks or specific transit claims.",
+        "headline": "Meet your new commute companion",
+        "supportingCopy": "The Transit Tote has an inside pocket to keep a little everyday organization close at hand.",
+        "cta": "Shop Now",
+        "caption": "Discover the Transit Tote—a tote bag with an inside pocket, made for your everyday commute. Explore it online at https://canvas.example.test.",
+        "insight": "Commuters may be drawn to a tote that offers a simple way to keep everyday essentials organized.",
+        "insightBasis": "Marketing hypothesis based on the stated commuter audience and the product’s verified inside-pocket feature; not a measured result.",
+        "sellingProposition": "The Transit Tote has an inside pocket.",
+        "message": "Everyday carry, with a place inside for essentials.",
+        "mood": "Practical, welcoming, contemporary",
+        "palette": [
+          "Natural canvas tones",
+          "Warm neutrals",
+          "Soft transit blues"
+        ],
+        "format": "image",
+        "aspectRatio": "4:5",
+        "channel": "Website"
+      },
+      "adEdit": null,
+      "preferences": null,
+      "calendar": null,
+      "action": "none"
+    },
+    "2": {
+      "reply": "Here’s an Instagram image concept introducing the Transit Tote to commuters, with no discount or offer.",
+      "intent": "create_ad",
+      "question": null,
+      "strategies": [],
+      "brief": {
+        "products": [
+          "Transit Tote"
+        ],
+        "objective": "Product discovery",
+        "audience": "Commuters in Dubai",
+        "concept": "Introduce the Transit Tote as a practical companion for the everyday commute, featuring its inside pocket as a useful detail.",
+        "artDirection": "Contemporary, welcoming lifestyle photography. Use the supplied Transit Tote photo as the product reference; keep the bag and its details true to the image. Show the inside pocket naturally without implying other unverified features.",
+        "composition": "Vertical 4:5 image. Make the tote the clear hero, with a commuter interacting with it in a simple Dubai transit setting. Keep the inside pocket visible if the supplied photo supports it; leave clean space for the headline.",
+        "lighting": "Soft, natural daylight with gentle, realistic shadows.",
+        "environment": "A clean, contemporary Dubai commute setting, kept understated so attention stays on the tote.",
+        "headline": "Meet your commute companion",
+        "supportingCopy": "The Transit Tote has an inside pocket for a little extra everyday organization.",
+        "cta": "Shop Now",
+        "caption": "Discover the Transit Tote, a tote bag with an inside pocket. Explore it online at https://canvas.example.test.",
+        "insight": "Commuters may appreciate seeing a simple organization detail when discovering an everyday tote.",
+        "insightBasis": "Creative hypothesis based on the stated commuter audience and the verified inside-pocket feature; not a measured result.",
+        "sellingProposition": "The Transit Tote has an inside pocket.",
+        "message": null,
+        "mood": "Practical, welcoming, contemporary",
+        "palette": [],
+        "format": "image",
+        "aspectRatio": "4:5",
+        "channel": "Instagram"
+      },
+      "adEdit": null,
+      "preferences": null,
+      "calendar": null,
+      "action": "none"
+    }
+  },
+  "revision": {
+    "1": {
+      "reply": "Here’s an Instagram image ad concept for college students, focused on introducing the Atlas Notebook without a discount.",
+      "intent": "create_ad",
+      "question": null,
+      "strategies": [],
+      "brief": {
+        "products": [
+          "Atlas Notebook"
+        ],
+        "objective": "Product awareness",
+        "audience": "College students",
+        "concept": "A clean, inviting study-desk moment that makes the Atlas Notebook feel like a natural companion for campus notes and everyday study sessions.",
+        "artDirection": "Editorial stationery photography with a calm, contemporary student-study feel. Show the Atlas Notebook clearly, using its actual product appearance without adding unverified packaging details.",
+        "composition": "Vertical 4:5 image. Place the Atlas Notebook prominently on a desk, slightly angled, with a few handwritten study notes and understated study materials nearby. Keep clear negative space in the upper portion for the headline; avoid legible invented product claims.",
+        "lighting": "Soft natural window light with gentle shadows and realistic paper texture.",
+        "environment": "A tidy college study desk with neutral stationery and a subtle campus-study atmosphere.",
+        "headline": "Make room for your next big idea.",
+        "supportingCopy": "Meet the Atlas Notebook, with 80 pages for notes, plans, and ideas.",
+        "cta": "Shop now",
+        "caption": "From lecture notes to the ideas you want to come back to, the Atlas Notebook gives you 80 pages to fill. Discover it at https://papernorth.example.test",
+        "insight": "College students may connect with a notebook shown in a familiar study setting, where it feels relevant to everyday campus life.",
+        "insightBasis": "Creative hypothesis based on the stated college-student audience and product-awareness goal; not a measured result.",
+        "sellingProposition": "The Atlas Notebook has 80 pages.",
+        "message": "A notebook for notes, plans, and ideas.",
+        "mood": "Calm, focused, and encouraging",
+        "palette": [
+          "Warm white",
+          "Soft beige",
+          "Graphite"
+        ],
+        "format": "image",
+        "aspectRatio": "4:5",
+        "channel": "Instagram"
+      },
+      "adEdit": null,
+      "preferences": null,
+      "calendar": null,
+      "action": "save_draft"
+    },
+    "2": {
+      "reply": "Got it—I’ll switch the ad to the Reed Pen and keep the 4:5 Instagram image format and calm, focused direction.",
+      "intent": "revise_ad",
+      "question": null,
+      "strategies": [],
+      "brief": null,
+      "adEdit": {
+        "headline": "Put your next idea in ink.",
+        "supportingCopy": null,
+        "caption": "For lecture notes, quick reminders, and ideas worth keeping close, the Reed Pen writes in black ink. Discover it at https://papernorth.example.test",
+        "cta": "Shop now",
+        "artDirection": "Calm, focused editorial stationery photography for college students. Feature the Reed Pen clearly and accurately, without adding unverified packaging details.",
+        "composition": "Place the Reed Pen as the clear focal point on a student's study desk, beside open lecture notes; keep the writing instrument unobstructed and leave clean space for the headline.",
+        "lighting": "Soft natural window light with gentle, defined shadows for a quiet, focused study atmosphere."
+      },
+      "preferences": null,
+      "calendar": null,
+      "action": "none"
+    },
+    "3": {
+      "reply": "Updated the audience to new office workers. I’ll keep the Reed Pen, Instagram image format, 4:5 layout, awareness objective, and no-discount direction.",
+      "intent": "update_preferences",
+      "question": null,
+      "strategies": [],
+      "brief": null,
+      "adEdit": null,
+      "preferences": {
+        "products": [
+          "Reed Pen"
+        ],
+        "audience": "New office workers",
+        "objective": "Product awareness",
+        "format": "image",
+        "channel": "instagram",
+        "aspectRatio": "4:5",
+        "mood": "Calm, focused, and encouraging",
+        "noOffers": true
+      },
+      "calendar": null,
+      "action": "none"
+    },
+    "4": {
+      "reply": "Updated the campaign direction to focus on website purchases, while keeping new office workers and the no-discount rule. Here’s the revised ad draft.",
+      "intent": "create_ad",
+      "question": null,
+      "strategies": [],
+      "brief": {
+        "products": [
+          "Reed Pen"
+        ],
+        "objective": "Drive website purchases",
+        "audience": "New office workers",
+        "concept": "A composed first-day-at-work desk moment that positions the Reed Pen as an everyday writing essential.",
+        "artDirection": "Calm, focused, encouraging stationery photography. Feature the Reed Pen clearly, using its actual appearance and avoiding unverified packaging details.",
+        "composition": "Vertical 4:5 Instagram image. Place the Reed Pen prominently across an open work notebook on a tidy office desk, with a laptop and subtle desk accessories softly in the background. Leave clear negative space for the headline.",
+        "lighting": "Soft natural window light with gentle shadows and crisp focus on the pen.",
+        "environment": "A bright, contemporary office desk suited to someone settling into a new role.",
+        "headline": "Make your next workday yours.",
+        "supportingCopy": "The Reed Pen writes in black ink—ready for notes, lists, and the ideas you want to keep.",
+        "cta": "Shop now",
+        "caption": "Start your next workday with the Reed Pen. Explore it at https://papernorth.example.test.",
+        "insight": "New office workers may appreciate a simple, dependable writing tool as they build their everyday work routine.",
+        "insightBasis": "Creative hypothesis based on the specified audience and the product’s verified black-ink feature; not a measured result.",
+        "sellingProposition": "Writes in black ink.",
+        "message": null,
+        "mood": "Calm, focused, and encouraging",
+        "palette": [
+          "Warm white",
+          "Soft charcoal",
+          "Natural wood"
+        ],
+        "format": "image",
+        "aspectRatio": "4:5",
+        "channel": "Instagram"
+      },
+      "adEdit": null,
+      "preferences": {
+        "products": [
+          "Reed Pen"
+        ],
+        "audience": "new office workers",
+        "objective": "Website purchases",
+        "format": "image",
+        "channel": "instagram",
+        "aspectRatio": "4:5",
+        "mood": "Calm, focused, and encouraging",
+        "noOffers": true
+      },
+      "calendar": null,
+      "action": "save_draft"
+    }
+  },
+  "service": {
+    "1": {
+      "reply": "أنصحك تعلني عن «زيارة رايق» للأسر في أبوظبي، لأنها الخدمة المذكورة عندك ومتوفر تقديمها داخل أبوظبي. ركّزي على سهولة الاستفسار عن الحجز، مع صورة واضحة لأجواء منزل مرتبة ونظيفة، ودعوة مباشرة: «راسلونا على واتساب للاستفسار عن الحجز».",
+      "intent": "advice",
+      "question": null,
+      "strategies": [],
+      "brief": null,
+      "adEdit": null,
+      "preferences": null,
+      "calendar": null,
+      "action": "none"
+    },
+    "2": {
+      "reply": "أكيد—هذا تصور إعلان صورة واحد لخدمة «زيارة رايق» على إنستغرام، موجّه للأسر في أبوظبي. دعوة الحجز عبر واتساب للاستفسار.",
+      "intent": "create_ad",
+      "question": null,
+      "strategies": [],
+      "brief": {
+        "products": [
+          "زيارة رايق"
+        ],
+        "objective": "زيادة استفسارات الحجز عبر واتساب",
+        "audience": "الأسر في أبوظبي",
+        "concept": "دعوة واضحة للاستفسار عن حجز زيارة تنظيف منزل من رايق",
+        "artDirection": "صورة منزلية هادئة ومرتبة، توحي بجو منزلي مريح من دون ادعاءات عن نتائج الخدمة",
+        "composition": "لقطة واسعة لغرفة معيشة مرتبة، مع مساحة نظيفة للنص في الجزء العلوي وزر دعوة بارز في الأسفل",
+        "lighting": "ضوء نهاري طبيعي وناعم",
+        "environment": "غرفة معيشة منزلية في أبوظبي",
+        "headline": "تسألون عن حجز زيارة رايق؟",
+        "supportingCopy": "راسلونا على واتساب للاستفسار عن زيارة التنظيف داخل أبوظبي.",
+        "cta": "راسلونا على واتساب",
+        "caption": "خدمة زيارة رايق متوفرة داخل أبوظبي. للاستفسار عن الحجز، راسلونا على واتساب.",
+        "insight": "تسهيل الوصول إلى قناة الاستفسار قد يشجع الأسر المهتمة على بدء محادثة للحجز.",
+        "insightBasis": "فرضية إبداعية مستندة إلى هدف الحجز وتفضيل الاستفسارات عبر واتساب، وليست نتيجة أداء مقاسة.",
+        "sellingProposition": "خدمة زيارة رايق متوفرة داخل أبوظبي.",
+        "message": "استفسروا عن حجز زيارة رايق عبر واتساب",
+        "mood": "منزلي، هادئ، ومرحب",
+        "palette": [
+          "أبيض دافئ",
+          "بيج فاتح",
+          "أخضر هادئ"
+        ],
+        "format": "image",
+        "aspectRatio": "4:5",
+        "channel": "Instagram"
+      },
+      "adEdit": null,
+      "preferences": null,
+      "calendar": null,
+      "action": "none"
+    }
+  }
+}

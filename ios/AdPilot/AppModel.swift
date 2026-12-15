@@ -11,8 +11,14 @@ final class AppModel: ObservableObject {
     @Published var campaign: Campaign?
     @Published var showCampaignDetail = false
     @Published var tab = 0
+    @Published var assistantConversationToOpen: String?
+    @Published var assistantStarter: String?
     @Published var busy = false
     @Published var errorMessage: String?
+    @Published var adminOverview: AdminOverview?
+    @Published var adminCustomers: [AdminCustomer] = []
+    @Published var adminCampaigns: [AdminCampaign] = []
+    @Published var adminPromotions: [AdminPromotion] = []
     @Published var queue: [QueueItem] = []
     @Published var queueDestination: QueueDestination?
     @Published var agencyInstagram: AgencyInstagram?
@@ -23,6 +29,9 @@ final class AppModel: ObservableObject {
     @Published var adsError: String?
     @Published var adsRefreshLimited = false
     @Published var adsRefreshSkipped = false
+    @Published private(set) var backendError: String?
+    var localTestMode: String? { APIEnvironment.isLocalSimulator ? "full-live" : nil }
+    @Published private(set) var localTestRemainingUSD: Double?
     private var adsRefreshAttempted = false
     private var pendingInstagramState: String?
     private var pendingCustomerInstagram: (businessId: String, state: String)?
@@ -31,9 +40,33 @@ final class AppModel: ObservableObject {
 
     var api = APIClient()
     var language: String { customer?.preferredLanguage ?? "en" }
+    var localTestLabel: String? {
+        guard APIEnvironment.isLocalSimulator else { return nil }
+        if backendError != nil {
+            return Copy.text("Local · Backend unavailable", "محلي · الخادم غير متاح", language: language)
+        }
+        let title = Copy.text("Budget", "الميزانية", language: language)
+        guard let remaining = localTestRemainingUSD else { return title }
+        let units = Int((remaining * 1_000_000).rounded()) / 100
+        let display = (Double(units) / 10_000).formatted(.currency(code: "USD").precision(.fractionLength(2...4)))
+        return title + " · " + Copy.text("\(display) left", "المتبقي \(display)", language: language)
+    }
+
+    func refreshLocalTestMode() async {
+        guard APIEnvironment.isLocalSimulator else { return }
+        do {
+            let status = try await api.liveBackendStatus(language: language)
+            localTestRemainingUSD = status.budget?.remainingUsd
+            backendError = nil
+        } catch {
+            localTestRemainingUSD = nil
+            backendError = error.localizedDescription
+        }
+    }
 
     func restore() async {
-        guard let saved = Keychain.session else { return }
+        await refreshLocalTestMode()
+        guard backendError == nil, let saved = Keychain.session else { return }
         api.token = saved.token
         api.csrf = saved.csrf
         do {
@@ -44,12 +77,15 @@ final class AppModel: ObservableObject {
                 await refreshLists()
                 await finishPendingCustomerInstagram()
                 if customer?.isAdmin == true {
-                    await loadAgencyQueue()
+                    await loadAdminDashboard()
                     await finishPendingInstagramConnect()
                 }
             }
-        } catch {
+        } catch APIError.unauthorized {
             signOutLocal()
+        } catch {
+            // Keep the login across temporary transport failures or backend restarts.
+            errorMessage = error.localizedDescription
         }
     }
 
@@ -111,19 +147,105 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func sendBusiness(_ id: String, text: String? = nil, skip: Bool = false, skipRemaining: Bool = false) async -> Business? {
-        var body: [String: Any] = [:]
-        if let text { body["text"] = text }
-        if skip { body["skip"] = true }
-        if skipRemaining { body["skipRemaining"] = true }
+    func assistantBusiness(_ id: String) async throws -> Business {
+        let payload: BusinessPayload = try await api.send("GET", "/api/businesses/\(id)")
+        return payload.business
+    }
+
+    func assistantCatalog(_ id: String) async throws -> [CatalogProduct] {
+        let payload: CatalogPayload = try await api.send("GET", "/api/businesses/\(id)/catalog")
+        return payload.products
+    }
+
+    func sendBusiness(_ id: String, text: String = "", productID: String? = nil, photoID: String? = nil) async throws -> Business {
+        await refreshLocalTestMode()
+        defer { if localTestMode == "full-live" { Task { await refreshLocalTestMode() } } }
+        var body: [String: Any] = ["text": text]
+        if let productID { body["productId"] = productID }
+        if let photoID { body["productPhotoAssetId"] = photoID }
+        let payload: BusinessPayload = try await api.send("POST", "/api/businesses/\(id)/conversation", body: body)
+        if let index = businesses.firstIndex(where: { $0.id == id }) {
+            businesses[index] = payload.business
+        }
+        return payload.business
+    }
+
+    func startAssistant(with draft: String) {
+        assistantStarter = draft
+        tab = 3
+    }
+
+    func assistantConversations(_ businessID: String, matching search: String = "") async throws -> [AssistantConversationSummary] {
+        let query = search.isEmpty ? [] : [URLQueryItem(name: "q", value: String(search.prefix(120)))]
+        let result: AssistantConversationsPayload = try await api.send("GET", "/api/businesses/\(businessID)/conversations", query: query)
+        return result.conversations
+    }
+
+    func assistantConversation(_ businessID: String, _ id: String) async throws -> AssistantConversation {
+        let result: AssistantConversationPayload = try await api.send("GET", "/api/businesses/\(businessID)/conversations/\(id)")
+        return result.conversation
+    }
+
+    func createAssistantConversation(_ businessID: String, campaignID: String? = nil) async throws -> AssistantConversation {
+        let body: [String: Any] = campaignID.map { ["campaignId": $0] } ?? [:]
+        let result: AssistantConversationPayload = try await api.send("POST", "/api/businesses/\(businessID)/conversations", body: body)
+        return result.conversation
+    }
+
+    func editAssistantConversation(_ businessID: String, _ id: String, _ body: [String: Any]) async throws -> AssistantConversation {
+        let result: AssistantConversationPayload = try await api.send("PATCH", "/api/businesses/\(businessID)/conversations/\(id)", body: body)
+        return result.conversation
+    }
+
+    func deleteAssistantConversation(_ businessID: String, _ id: String) async throws {
+        _ = try await api.data("DELETE", "/api/businesses/\(businessID)/conversations/\(id)")
+    }
+
+    func assistantMemory(_ businessID: String, patch: [String: Any]? = nil) async throws -> AssistantMemory {
+        try await api.send(patch == nil ? "GET" : "PATCH", "/api/businesses/\(businessID)/memory", body: patch)
+    }
+
+    func assistantSend(_ businessID: String, threadID: String, text: String = "", productID: String? = nil,
+                       photoID: String? = nil) async throws -> AssistantConversation {
+        defer { if localTestMode == "full-live" { Task { await refreshLocalTestMode() } } }
+        var body: [String: Any] = ["text": text, "conversationId": threadID]
+        if let productID { body["productId"] = productID }
+        if let photoID { body["productPhotoAssetId"] = photoID }
+        let result: AssistantConversationPayload = try await api.send("POST", "/api/businesses/\(businessID)/conversation", body: body)
+        return result.conversation
+    }
+
+    func openCampaignInAssistant(_ campaign: Campaign) async {
         do {
-            let payload: BusinessPayload = try await api.send("POST", "/api/businesses/\(id)/conversation", body: body)
+            let result = try await createAssistantConversation(campaign.businessId, campaignID: campaign.id)
+            if customer?.usesPersonalWorkspace != true && activeBusiness?.id != campaign.businessId {
+                _ = try await api.data("POST", "/api/businesses/\(campaign.businessId)/activate", body: [:])
+            }
             await refreshLists()
-            return payload.business
+            showCampaignDetail = false
+            assistantConversationToOpen = result.id
+            tab = 3
         } catch {
             errorMessage = error.localizedDescription
-            return nil
         }
+    }
+
+    func assistantCampaign(_ id: String) async throws -> Campaign {
+        let payload: CampaignPayload = try await api.send("GET", "/api/campaigns/\(id)")
+        return payload.campaign
+    }
+
+    func assistantCampaignAction(_ id: String, action: String, body: [String: Any] = [:]) async throws -> Campaign {
+        defer { if localTestMode == "full-live" && action == "generate" { Task { await refreshLocalTestMode() } } }
+        let payload: GeneratePayload = try await api.send("POST", "/api/campaigns/\(id)/\(action)", body: body, timeout: 240)
+        if let status = payload.generation?.status, status == "not_started" || status == "failed" {
+            throw APIError.message(payload.generation?.note ?? "The ad could not be prepared.")
+        }
+        return payload.campaign
+    }
+
+    func assistantAsset(_ id: String) async throws -> Data {
+        try await api.data("GET", "/api/assets/\(id)")
     }
 
     func activateBusiness(_ id: String) async {
@@ -239,21 +361,14 @@ final class AppModel: ObservableObject {
         try await api.send("POST", "/api/reels/\(id)/comments", body: ["commentId": commentID.uuidString, "text": text])
     }
 
-    func sendCampaign(text: String? = nil, skip: Bool = false, skipRemaining: Bool = false) async {
+    func sendCampaign(text: String) async throws {
+        defer { if localTestMode == "full-live" { Task { await refreshLocalTestMode() } } }
         guard let id = campaign?.id else { return }
-        errorMessage = nil
-        busy = true
-        defer { busy = false }
-        var body: [String: Any] = [:]
-        if let text { body["text"] = text }
-        if skip { body["skip"] = true }
-        if skipRemaining { body["skipRemaining"] = true }
-        do {
-            let payload: CampaignPayload = try await api.send("POST", "/api/campaigns/\(id)/message", body: body)
-            campaign = payload.campaign
-            await refreshLists()
-        } catch {
-            errorMessage = error.localizedDescription
+        let payload: CampaignPayload = try await api.send("POST", "/api/campaigns/\(id)/message", body: ["text": text])
+        guard campaign?.id == id else { return }
+        campaign = payload.campaign
+        if let index = campaigns.firstIndex(where: { $0.id == id }) {
+            campaigns[index] = payload.campaign
         }
     }
 
@@ -451,6 +566,135 @@ final class AppModel: ObservableObject {
         try await api.data("GET", "/api/creatives/\(id)")
     }
 
+    func loadAdminDashboard() async {
+        guard customer?.isAdmin == true else { return }
+        await loadAgencyQueue()
+        do {
+            adminOverview = try await api.send("GET", "/api/admin/overview")
+            let customers: AdminCustomersPayload = try await api.send("GET", "/api/admin/customers")
+            adminCustomers = customers.customers
+            let campaigns: AdminCampaignsPayload = try await api.send("GET", "/api/admin/campaigns")
+            adminCampaigns = campaigns.campaigns
+            let promotions: AdminPromotionsPayload = try await api.send("GET", "/api/admin/instagram/promotions")
+            adminPromotions = promotions.promotions
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func confirmOfficialIntake(creativeId: String, caption: String) async {
+        guard customer?.isAdmin == true else { return }
+        errorMessage = nil
+        do {
+            busy = true
+            defer { busy = false }
+            let payload: OfficialIntakePayload = try await api.send(
+                "POST",
+                "/api/admin/instagram/intake",
+                body: ["creativeId": creativeId, "caption": caption, "confirm": true]
+            )
+            let link = payload.permalink ?? payload.publication.permalink ?? ""
+            if payload.published != true || link.isEmpty || payload.publication.status != "published" {
+                errorMessage = "Nothing was posted. Instagram did not return a verified publication."
+            }
+            await loadAdminDashboard()
+        } catch {
+            errorMessage = error.localizedDescription
+            await loadAdminDashboard()
+        }
+    }
+
+    func publishApproved(_ id: String) async {
+        guard customer?.isAdmin == true else { return }
+        errorMessage = nil
+        do {
+            busy = true
+            defer { busy = false }
+            let payload: PublicationActionPayload = try await api.send(
+                "POST",
+                "/api/admin/instagram/publications/\(id)",
+                body: ["action": "publish"]
+            )
+            let link = payload.publication.permalink ?? ""
+            let media = payload.publication.igMediaId ?? ""
+            if link.isEmpty || media.isEmpty || payload.publication.status != "published" {
+                errorMessage = "Nothing was posted. Instagram did not return a verified publication."
+            }
+            await loadAdminDashboard()
+        } catch {
+            errorMessage = error.localizedDescription
+            await loadAdminDashboard()
+        }
+    }
+
+    func reviewPublication(_ id: String, action: String, caption: String? = nil) async {
+        guard customer?.isAdmin == true else { return }
+        guard action != "publish" && action != "approve_and_publish" else { return }
+        errorMessage = nil
+        var body: [String: Any] = ["action": action]
+        if let caption { body["caption"] = caption }
+        do {
+            busy = true
+            defer { busy = false }
+            let _: PublicationActionPayload = try await api.send(
+                "POST",
+                "/api/admin/instagram/publications/\(id)",
+                body: body
+            )
+            await loadAdminDashboard()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func setPaidGeneration(customerId: String, approved: Bool) async {
+        guard customer?.isAdmin == true else { return }
+        do {
+            busy = true
+            defer { busy = false }
+            let _: PaidGenerationPayload = try await api.send(
+                "PATCH",
+                "/api/admin/customers/\(customerId)/paid-generation",
+                body: ["approved": approved]
+            )
+            await loadAdminDashboard()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func reviewPromotion(_ id: String, action: String) async {
+        guard customer?.isAdmin == true, action == "approve" || action == "cancel" else { return }
+        do {
+            busy = true
+            defer { busy = false }
+            let _: PromotionActionPayload = try await api.send(
+                "POST",
+                "/api/admin/instagram/promotions/\(id)",
+                body: ["action": action]
+            )
+            await loadAdminDashboard()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func cancelPromotion(_ id: String) async {
+        guard customer?.isAdmin == true else { return }
+        do {
+            busy = true
+            defer { busy = false }
+            let _: PromotionActionPayload = try await api.send(
+                "POST",
+                "/api/admin/instagram/promotions/\(id)",
+                body: ["action": "cancel"]
+            )
+            await loadAdminDashboard()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
     func loadAgencyQueue() async {
         guard customer?.isAdmin == true else { return }
         do {
@@ -555,7 +799,7 @@ final class AppModel: ObservableObject {
             return
         }
         guard url.host == "instagram" else { return }
-        if customer?.isAdmin == true { tab = 5 }
+        if customer?.isAdmin == true { tab = 4 }
         let status = items.first(where: { $0.name == "instagram" })?.value
         let error = items.first(where: { $0.name == "error" })?.value
         let state = items.first(where: { $0.name == "state" })?.value
@@ -720,8 +964,7 @@ final class AppModel: ObservableObject {
             let _: PublicationActionPayload = try await api.send(
                 "POST",
                 "/api/admin/instagram/publications/\(id)",
-                body: ["action": "approve_and_publish", "caption": caption],
-                timeout: 200
+                body: ["action": "authorize", "caption": caption]
             )
             await loadAgencyQueue()
         } catch {
@@ -795,6 +1038,8 @@ final class AppModel: ObservableObject {
         businesses = []
         campaigns = []
         campaign = nil
+        assistantStarter = nil
+        assistantConversationToOpen = nil
         queue = []
         queueDestination = nil
         agencyInstagram = nil
@@ -837,7 +1082,7 @@ final class InstagramLoginPresenter: NSObject, ASWebAuthenticationPresentationCo
 
 enum Keychain {
     private static let service = "app.adpilot.ios"
-    private static let account = "session"
+    private static let account = APIEnvironment.isLocalSimulator ? "local-full-live-session" : "session"
 
     static var session: StoredSession? {
         get {

@@ -100,13 +100,13 @@ async function applySchema(connectionString: string): Promise<void> {
 
 async function startLocal(): Promise<PGlite> {
   if (!embeddedDatabaseAllowed()) throw databaseRequiredError();
-  const dataDir = path.join(process.cwd(), "data", "pglite");
+  const dataDir = process.env.ADPILOT_PGLITE_DIR?.trim() || path.join(process.cwd(), "data", "pglite");
   try {
     await mkdir(dataDir, { recursive: true });
     return await openLocal(new PGlite(dataDir));
   } catch (error) {
     // A local disk can be read-only. That copy stays on the developer machine.
-    if (!isFilesystemError(error) || !embeddedDatabaseAllowed()) throw error;
+    if (process.env.ADPILOT_LOCAL_TEST_MODE === "full-live" || !isFilesystemError(error) || !embeddedDatabaseAllowed()) throw error;
     return await openLocal(new PGlite());
   }
 }

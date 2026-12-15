@@ -1,13 +1,16 @@
 import { requireAdmin } from "@/lib/auth";
 import { errorJson, json, readJson } from "@/lib/http";
 import {
+  approveScheduledPublication,
   authorizePublication,
   declinePublication,
+  updatePublicationCaption,
   getPublicationRow,
   mapPublication,
   refreshPublicationInsights,
   revokeAuthorization,
 } from "@/lib/instagram/publications";
+import { localInstagramPublishBlocked } from "@/lib/instagram/distribution";
 import { publishAuthorizedAd } from "@/lib/instagram/publish";
 import { clientKey, rateLimit } from "@/lib/rate-limit";
 
@@ -46,6 +49,23 @@ export async function POST(request: Request, ctx: { params: Promise<{ id: string
     if ("error" in result) return errorJson(result.error, result.status);
     return json({ publication: result });
   }
+  if (action === "caption") {
+    const result = await updatePublicationCaption({
+      adminCustomerId: auth.customer.id,
+      publicationId: id,
+      caption: body?.caption ?? "",
+    });
+    if ("error" in result) return errorJson(result.error, result.status);
+    return json({ publication: result });
+  }
+  if (action === "approve_schedule") {
+    const result = await approveScheduledPublication({
+      adminCustomerId: auth.customer.id,
+      publicationId: id,
+    });
+    if ("error" in result) return errorJson(result.error, result.status);
+    return json({ publication: result });
+  }
   if (action === "decline") {
     const result = await declinePublication({
       adminCustomerId: auth.customer.id,
@@ -62,6 +82,9 @@ export async function POST(request: Request, ctx: { params: Promise<{ id: string
     return json({ publication: result });
   }
   if (action === "publish" || action === "approve_and_publish") {
+    if (localInstagramPublishBlocked()) {
+      return errorJson("Live Instagram dispatch is disabled in local testing. Nothing was posted.", 409);
+    }
     const limited = await rateLimit(clientKey(request, `ig-publish:${auth.customer.id}`), 20, 60 * 60 * 1000);
     if (!limited.ok) return errorJson("Too many publish attempts. Try again shortly.", 429);
     if (action === "approve_and_publish") {

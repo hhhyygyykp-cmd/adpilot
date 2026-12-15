@@ -56,7 +56,7 @@ struct AppButton: View {
                     Image(systemName: systemImage)
                 }
                 Text(title)
-                    .font(AppFont.button)
+                    .appFont(.button)
                     .multilineTextAlignment(.center)
                 if isLoading {
                     ProgressView()
@@ -84,18 +84,12 @@ private struct AppButtonStyle: ButtonStyle {
         configuration.label
             .padding(.horizontal, horizontalPadding)
             .foregroundStyle(foreground)
-            .background {
-                if role == .primary {
-                    Capsule().fill(AppColor.brandGradient)
-                } else {
-                    Capsule().fill(background)
-                }
-            }
+            .background(background, in: RoundedRectangle(cornerRadius: AppRadius.button))
             .overlay(
-                Capsule().stroke(border, lineWidth: role == .outline ? 1 : 0)
+                RoundedRectangle(cornerRadius: AppRadius.button).stroke(border, lineWidth: role == .outline ? 1 : 0)
             )
-            .clipShape(Capsule())
-            .opacity(configuration.isPressed ? 0.82 : (isEnabled ? 1 : 0.45))
+            .clipShape(RoundedRectangle(cornerRadius: AppRadius.button))
+            .opacity(configuration.isPressed ? 0.82 : 1)
     }
 
     private var horizontalPadding: CGFloat {
@@ -107,16 +101,17 @@ private struct AppButtonStyle: ButtonStyle {
     }
 
     private var foreground: Color {
+        guard isEnabled else { return AppColor.mutedForeground }
         switch role {
         case .primary: return AppColor.primaryForeground
-        case .destructive: return AppColor.card
+        case .destructive: return AppColor.background
         case .secondary, .outline, .ghost: return AppColor.foreground
         }
     }
 
     private var background: Color {
         switch role {
-        case .primary: return AppColor.primary
+        case .primary: return isEnabled ? AppColor.violet : AppColor.card
         case .secondary: return AppColor.secondary
         case .destructive: return AppColor.destructive
         case .outline, .ghost: return .clear

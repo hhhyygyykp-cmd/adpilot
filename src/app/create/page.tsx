@@ -81,16 +81,25 @@ function CreateAd() {
           <div className="lg:sticky lg:top-24">
           <ChatThread
             messages={campaign.conversation}
-            disabled={campaign.status !== "drafting"}
+            disabled={campaign.status === "confirmed"}
+            allowPhoto
             showSkip={campaign.status === "drafting"}
             showSkipRemaining={
               campaign.status === "drafting" &&
               Boolean(campaign.productName && campaign.objective)
             }
-            onSend={async (text) => {
+            onSend={async (text, photo) => {
+              let productPhotoAssetId: string | undefined;
+              if (photo) {
+                const form = new FormData();
+                form.set("kind", "product_photo");
+                form.set("file", photo);
+                const uploaded = await api<{ assetId: string }>(`/api/businesses/${campaign.businessId}/assets`, { method: "POST", body: form });
+                productPhotoAssetId = uploaded.assetId;
+              }
               const data = await api<{ campaign: Campaign }>(
                 `/api/campaigns/${campaign.id}/message`,
-                { method: "POST", body: JSON.stringify({ text }) },
+                { method: "POST", body: JSON.stringify({ text, productPhotoAssetId }) },
               );
               setCampaign(data.campaign);
             }}
@@ -110,7 +119,7 @@ function CreateAd() {
             }}
           />
           </div>
-          {campaign.status !== "drafting" ? (
+          {campaign.status !== "drafting" || campaign.marketingPlan?.contentCalendar ? (
             <div className="max-h-none space-y-4 overflow-y-auto lg:max-h-[calc(100vh-7rem)] lg:pr-1">
             <BriefCard
               campaign={campaign}
