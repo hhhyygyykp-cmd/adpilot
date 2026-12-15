@@ -37,20 +37,6 @@ struct AdsDashboardView: View {
                 } else {
                     ScrollView {
                         VStack(alignment: .leading, spacing: AppSpacing.lg) {
-                            Text(copy(
-                                "These numbers are from your ads published on @adpilot.ae. If Instagram did not measure a number, it stays unavailable.",
-                                "هذه الأرقام من إعلاناتك المنشورة على @adpilot.ae. إذا لم يقس إنستغرام رقماً، يبقى غير متاح."
-                            ))
-                            .font(AppFont.secondary)
-                            .foregroundStyle(AppColor.mutedForeground)
-                            if model.customerAds.contains(where: { $0.clicksNote == "instagram_does_not_report_caption_username_taps" }) {
-                                Text(copy(
-                                    "Clicks are taps on your username in the caption. Instagram does not report that count, so clicks stay unavailable.",
-                                    "النقرات هي الضغط على اسم المستخدم في التعليق. إنستغرام لا يُبلغ عن هذا العدد، لذلك تبقى النقرات غير متاحة."
-                                ))
-                                .font(AppFont.secondary)
-                                .foregroundStyle(AppColor.mutedForeground)
-                            }
                             if model.adsRefreshSkipped {
                                 Text(copy(
                                     "Performance was not updated just now. The numbers shown are the last ones Instagram measured.",
