@@ -245,7 +245,9 @@ struct CampaignDetailView: View {
                 Text(copy("The cost estimate is unavailable. Refresh the ad before generating.", "تقدير التكلفة غير متاح. حدّث الإعلان قبل إنشائه."))
             }
             if campaign.generationStatus == "generating" { ProgressView(copy("Generating…", "جارٍ الإنشاء…")) }
-            if !campaign.generationNote.isEmpty { Text(campaign.generationNote).font(AppFont.caption).foregroundStyle(AppColor.mutedForeground) }
+            if let note = noteShownInApp(campaign.generationNote) {
+                Text(note).font(AppFont.caption).foregroundStyle(AppColor.mutedForeground)
+            }
         }
     }
 
@@ -256,7 +258,9 @@ struct CampaignDetailView: View {
                 VStack(alignment: .leading, spacing: AppSpacing.sm) {
                     if creative.kind == "video" { CreativeVideo(id: creative.id, name: campaign.displayName) }
                     else { CreativeImage(id: creative.id, name: campaign.displayName) }
-                    if !creative.note.isEmpty { Text(creative.note).font(AppFont.caption).foregroundStyle(AppColor.mutedForeground) }
+                    if let note = noteShownInApp(creative.note) {
+                        Text(note).font(AppFont.caption).foregroundStyle(AppColor.mutedForeground)
+                    }
                     if let publication = campaign.publications.first(where: { $0.creativeId == creative.id && $0.status != "withdrawn" && $0.status != "declined" }) {
                         Text(copy("Publication status: ", "حالة النشر: ") + publication.status.replacingOccurrences(of: "_", with: " "))
                             .font(AppFont.secondary)
@@ -286,6 +290,20 @@ struct CampaignDetailView: View {
     }
 
     private func amount(_ value: Double) -> String { String(format: "$%.3f", value) }
+
+    /// Hides one recovered-video status sentence. Editing, recovery, and generation are unchanged.
+    /// That sentence exists only in English; the app has no Arabic copy of it.
+    private func noteShownInApp(_ note: String) -> String? {
+        let sentence = "AdPilot finished editing the saved video. No new video generation was requested."
+        guard note.contains(sentence) else { return note.isEmpty ? nil : note }
+        let remainder = note
+            .replacingOccurrences(of: sentence, with: " ")
+            .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        if remainder.isEmpty { return nil }
+        if remainder.range(of: #"^[A-Za-z0-9_-]{8,80}$"#, options: .regularExpression) != nil { return nil }
+        return remainder
+    }
 }
 
 struct AllAdsView: View {
