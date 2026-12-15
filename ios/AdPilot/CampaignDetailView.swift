@@ -11,9 +11,6 @@ struct CampaignDetailView: View {
     @State private var confirmSpend = false
     @State private var regenerateStill = false
     @State private var approvedCost = 0.0
-    @State private var editingBrief = false
-    @State private var revisedProduct = ""
-    @State private var revisedBrief = ""
 
     private func copy(_ en: String, _ ar: String) -> String {
         Copy.text(en, ar, language: model.language)
@@ -25,9 +22,7 @@ struct CampaignDetailView: View {
                 if let campaign = model.campaign {
                     VStack(alignment: .leading, spacing: AppSpacing.lg) {
                         overview(campaign)
-                        if editingBrief {
-                            correctBrief(campaign)
-                        } else if campaign.status == "drafting" {
+                        if campaign.status == "drafting" {
                             questions(campaign)
                         } else if campaign.status == "brief_ready" {
                             generation(campaign)
@@ -109,54 +104,9 @@ struct CampaignDetailView: View {
                 Text(brief.replacingOccurrences(of: "Ad brief:", with: "").trimmingCharacters(in: .whitespacesAndNewlines))
                     .font(AppFont.secondary)
             }
-            if let objective = campaign.objective, !objective.isEmpty {
-                Text(copy("Goal: ", "الهدف: ") + objective).font(AppFont.secondary)
-            }
             if let offer = campaign.offer, !offer.isEmpty { Text(copy("Offer: ", "العرض: ") + offer).font(AppFont.secondary) }
-            if !editingBrief {
-                Button(copy("Correct product or brief", "تصحيح المنتج أو الملخص")) {
-                    revisedProduct = campaign.productName ?? ""
-                    revisedBrief = briefText(campaign)
-                    editingBrief = true
-                }
-                .disabled(model.busy)
-            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func briefText(_ campaign: Campaign) -> String {
-        if let line = campaign.originalPrompt.components(separatedBy: "\n").first(where: { $0.hasPrefix("Ad brief:") }) {
-            return String(line.dropFirst("Ad brief:".count)).trimmingCharacters(in: .whitespacesAndNewlines)
-        }
-        return campaign.originalPrompt
-    }
-
-    private func correctBrief(_ campaign: Campaign) -> some View {
-        VStack(alignment: .leading, spacing: AppSpacing.md) {
-            Text(copy("Correct your ad", "تصحيح إعلانك")).font(AppFont.section)
-            Text(copy("This creates a new ad for review. Your existing ad stays saved.", "سيُنشئ هذا إعلاناً جديداً للمراجعة، وسيبقى إعلانك الحالي محفوظاً."))
-                .font(AppFont.secondary).foregroundStyle(AppColor.mutedForeground)
-            TextField(copy("Product or service", "المنتج أو الخدمة"), text: $revisedProduct).textFieldStyle(.roundedBorder)
-            TextField(copy("Ad brief", "ملخص الإعلان"), text: $revisedBrief, axis: .vertical).textFieldStyle(.roundedBorder)
-            if campaign.creativeSource == "photo" && campaign.productPhotoAssetId == nil {
-                Text(copy("The original photo is unavailable. Start a new ad and choose the correct photo.", "الصورة الأصلية غير متاحة. أنشئ إعلاناً جديداً واختر الصورة الصحيحة."))
-                    .font(AppFont.caption).foregroundStyle(AppColor.destructive)
-            }
-            AppButton(copy("Create corrected ad", "إنشاء الإعلان المصحح"), isLoading: model.busy, isEnabled: !revisedProduct.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !revisedBrief.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !(campaign.creativeSource == "photo" && campaign.productPhotoAssetId == nil)) {
-                let product = revisedProduct.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "\n", with: " ")
-                let brief = revisedBrief.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "\n", with: " ")
-                let existing = campaign.originalPrompt.components(separatedBy: "\n").filter { !$0.hasPrefix("Ad title:") && !$0.hasPrefix("Ad brief:") }
-                let structured = campaign.originalPrompt.contains("Ad brief:")
-                let prompt = (["Ad title: \(product)", "Ad brief: \(brief)"] + (structured ? existing : [])).joined(separator: "\n")
-                Task {
-                    if await model.startCampaign(prompt: prompt, businessId: campaign.businessId, productPhotoAssetId: campaign.productPhotoAssetId) {
-                        editingBrief = false
-                    }
-                }
-            }
-            AppButton(copy("Cancel", "إلغاء"), role: .outline, isEnabled: !model.busy) { editingBrief = false }
-        }
     }
 
     private func questions(_ campaign: Campaign) -> some View {
@@ -217,13 +167,6 @@ struct CampaignDetailView: View {
                 Text(copy("The original photo for this ad is not selected. Create a new ad and choose the correct photo.", "لم تُحدد الصورة الأصلية لهذا الإعلان. أنشئ إعلاناً جديداً واختر الصورة الصحيحة."))
                     .font(AppFont.secondary)
             } else if let quote = campaign.mediaQuote {
-                if let set = campaign.conceptSet,
-                   let selected = set.concepts.first(where: { $0.id == (set.selectedId ?? set.recommendedId) }) {
-                    Text(selected.headline.isEmpty ? selected.title : selected.headline).font(AppFont.secondary)
-                }
-                Text(copy("Estimated cost: ", "التكلفة المقدرة: ") + amount(quote.totalUsd)).font(AppFont.secondary)
-                if quote.chargesStill != false, let still = quote.still { Text(still.label + " · " + amount(still.usd)).font(AppFont.caption) }
-                if let video = quote.video { Text(video.label + " · " + amount(video.usd)).font(AppFont.caption) }
                 if quote.waitingForKey && quote.totalUsd > 0 {
                     Text(copy("The generation service is not configured. You can create a local preview.", "خدمة الإنشاء غير مهيأة. يمكنك إنشاء معاينة محلية."))
                         .font(AppFont.caption).foregroundStyle(AppColor.mutedForeground)
