@@ -15,6 +15,10 @@ final class AppModel: ObservableObject {
     @Published var assistantStarter: String?
     @Published var busy = false
     @Published var errorMessage: String?
+    @Published var adminOverview: AdminOverview?
+    @Published var adminCustomers: [AdminCustomer] = []
+    @Published var adminCampaigns: [AdminCampaign] = []
+    @Published var adminPromotions: [AdminPromotion] = []
     @Published var queue: [QueueItem] = []
     @Published var queueDestination: QueueDestination?
     @Published var agencyInstagram: AgencyInstagram?
@@ -41,8 +45,8 @@ final class AppModel: ObservableObject {
         if backendError != nil {
             return Copy.text("Local · Backend unavailable", "محلي · الخادم غير متاح", language: language)
         }
-        let title = Copy.text("Full Live · Local", "مباشر بالكامل · محلي", language: language)
-        guard let remaining = localTestRemainingUSD else { return nil }
+        let title = Copy.text("Budget", "الميزانية", language: language)
+        guard let remaining = localTestRemainingUSD else { return title }
         let units = Int((remaining * 1_000_000).rounded()) / 100
         let display = (Double(units) / 10_000).formatted(.currency(code: "USD").precision(.fractionLength(2...4)))
         return title + " · " + Copy.text("\(display) left", "المتبقي \(display)", language: language)
@@ -73,7 +77,7 @@ final class AppModel: ObservableObject {
                 await refreshLists()
                 await finishPendingCustomerInstagram()
                 if customer?.isAdmin == true {
-                    await loadAgencyQueue()
+                    await loadAdminDashboard()
                     await finishPendingInstagramConnect()
                 }
             }
@@ -562,6 +566,135 @@ final class AppModel: ObservableObject {
         try await api.data("GET", "/api/creatives/\(id)")
     }
 
+    func loadAdminDashboard() async {
+        guard customer?.isAdmin == true else { return }
+        await loadAgencyQueue()
+        do {
+            adminOverview = try await api.send("GET", "/api/admin/overview")
+            let customers: AdminCustomersPayload = try await api.send("GET", "/api/admin/customers")
+            adminCustomers = customers.customers
+            let campaigns: AdminCampaignsPayload = try await api.send("GET", "/api/admin/campaigns")
+            adminCampaigns = campaigns.campaigns
+            let promotions: AdminPromotionsPayload = try await api.send("GET", "/api/admin/instagram/promotions")
+            adminPromotions = promotions.promotions
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func confirmOfficialIntake(creativeId: String, caption: String) async {
+        guard customer?.isAdmin == true else { return }
+        errorMessage = nil
+        do {
+            busy = true
+            defer { busy = false }
+            let payload: OfficialIntakePayload = try await api.send(
+                "POST",
+                "/api/admin/instagram/intake",
+                body: ["creativeId": creativeId, "caption": caption, "confirm": true]
+            )
+            let link = payload.permalink ?? payload.publication.permalink ?? ""
+            if payload.published != true || link.isEmpty || payload.publication.status != "published" {
+                errorMessage = "Nothing was posted. Instagram did not return a verified publication."
+            }
+            await loadAdminDashboard()
+        } catch {
+            errorMessage = error.localizedDescription
+            await loadAdminDashboard()
+        }
+    }
+
+    func publishApproved(_ id: String) async {
+        guard customer?.isAdmin == true else { return }
+        errorMessage = nil
+        do {
+            busy = true
+            defer { busy = false }
+            let payload: PublicationActionPayload = try await api.send(
+                "POST",
+                "/api/admin/instagram/publications/\(id)",
+                body: ["action": "publish"]
+            )
+            let link = payload.publication.permalink ?? ""
+            let media = payload.publication.igMediaId ?? ""
+            if link.isEmpty || media.isEmpty || payload.publication.status != "published" {
+                errorMessage = "Nothing was posted. Instagram did not return a verified publication."
+            }
+            await loadAdminDashboard()
+        } catch {
+            errorMessage = error.localizedDescription
+            await loadAdminDashboard()
+        }
+    }
+
+    func reviewPublication(_ id: String, action: String, caption: String? = nil) async {
+        guard customer?.isAdmin == true else { return }
+        guard action != "publish" && action != "approve_and_publish" else { return }
+        errorMessage = nil
+        var body: [String: Any] = ["action": action]
+        if let caption { body["caption"] = caption }
+        do {
+            busy = true
+            defer { busy = false }
+            let _: PublicationActionPayload = try await api.send(
+                "POST",
+                "/api/admin/instagram/publications/\(id)",
+                body: body
+            )
+            await loadAdminDashboard()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func setPaidGeneration(customerId: String, approved: Bool) async {
+        guard customer?.isAdmin == true else { return }
+        do {
+            busy = true
+            defer { busy = false }
+            let _: PaidGenerationPayload = try await api.send(
+                "PATCH",
+                "/api/admin/customers/\(customerId)/paid-generation",
+                body: ["approved": approved]
+            )
+            await loadAdminDashboard()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func reviewPromotion(_ id: String, action: String) async {
+        guard customer?.isAdmin == true, action == "approve" || action == "cancel" else { return }
+        do {
+            busy = true
+            defer { busy = false }
+            let _: PromotionActionPayload = try await api.send(
+                "POST",
+                "/api/admin/instagram/promotions/\(id)",
+                body: ["action": action]
+            )
+            await loadAdminDashboard()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    func cancelPromotion(_ id: String) async {
+        guard customer?.isAdmin == true else { return }
+        do {
+            busy = true
+            defer { busy = false }
+            let _: PromotionActionPayload = try await api.send(
+                "POST",
+                "/api/admin/instagram/promotions/\(id)",
+                body: ["action": "cancel"]
+            )
+            await loadAdminDashboard()
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
     func loadAgencyQueue() async {
         guard customer?.isAdmin == true else { return }
         do {
@@ -831,8 +964,7 @@ final class AppModel: ObservableObject {
             let _: PublicationActionPayload = try await api.send(
                 "POST",
                 "/api/admin/instagram/publications/\(id)",
-                body: ["action": "approve_and_publish", "caption": caption],
-                timeout: 200
+                body: ["action": "authorize", "caption": caption]
             )
             await loadAgencyQueue()
         } catch {

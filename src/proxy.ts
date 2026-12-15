@@ -9,8 +9,10 @@ export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
   if (pathname.startsWith("/api/")) {
     const mode = process.env.ADPILOT_LOCAL_TEST_MODE;
+    const blockAdmin = Boolean(mode) && mode !== "full-live";
     if (mode && (
-      /^\/api\/(?:generate-(?:image|video|logo)|admin\/|instagram\/)/.test(pathname) ||
+      /^\/api\/(?:generate-(?:image|video|logo)|instagram\/)/.test(pathname) ||
+      (blockAdmin && pathname.startsWith("/api/admin/")) ||
       /^\/api\/campaigns\/[^/]+\/(?:approve|publication)(?:\/|$)/.test(pathname) ||
       /^\/api\/businesses\/[^/]+\/instagram(?:\/|$)/.test(pathname)
     )) return NextResponse.json({ error: "Publishing and standalone generation are disabled in local testing." }, { status: 403 });

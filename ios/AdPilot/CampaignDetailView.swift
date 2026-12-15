@@ -347,9 +347,6 @@ struct CampaignDetailView: View {
                     if !creative.note.isEmpty { Text(creative.note).appFont(.caption).foregroundStyle(AppColor.mutedForeground) }
                     if let publication = activePublication(campaign, creativeID: creative.id) {
                         publicationStatus(publication)
-                    } else if model.localTestMode != nil {
-                        Text(copy("Publishing is disabled for this test.", "النشر معطّل في هذا الاختبار."))
-                            .appFont(.caption).foregroundStyle(AppColor.mutedForeground)
                     } else if creative.provider == "local" {
                         Text(copy("This is a local preview. Generate a finished ad before sending it for review.", "هذه معاينة محلية. أنشئ إعلاناً نهائياً قبل إرساله للمراجعة."))
                             .appFont(.caption).foregroundStyle(AppColor.mutedForeground)

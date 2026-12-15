@@ -340,7 +340,7 @@ struct AssistantWorkflow: View {
             Text(copy("Image quote", "تكلفة الصورة")).appFont(.secondary, weight: .bold)
             Text(reference.label + " · " + copy("Up to ", "حتى ") + amount(reference.usd)).appFont(.secondary)
             if isFullLive, let remaining = model.localTestRemainingUSD {
-                Text(copy("Test budget remaining: ", "المتبقي من ميزانية الاختبار: ") + amount(remaining))
+                Text(copy("Budget remaining: ", "الميزانية المتبقية: ") + amount(remaining))
                     .appFont(.caption).foregroundStyle(AppColor.mutedForeground)
             }
             if reference.illustrative == true {
@@ -357,8 +357,8 @@ struct AssistantWorkflow: View {
                     .appFont(.caption).foregroundStyle(AppColor.mutedForeground)
             } else if !canReserve {
                 Text(model.localTestRemainingUSD == nil
-                     ? copy("The test budget is unavailable.", "ميزانية الاختبار غير متاحة حالياً.")
-                     : copy("The remaining test budget is too low for this image.", "الميزانية المتبقية للاختبار لا تكفي لهذا التعديل."))
+                     ? copy("The budget is unavailable.", "الميزانية غير متاحة حالياً.")
+                     : copy("The remaining budget is too low for this image.", "الميزانية المتبقية لا تكفي لهذه الصورة."))
                     .appFont(.caption).foregroundStyle(AppColor.mutedForeground)
             }
             AppButton(copy("Review image quote", "راجع تكلفة الصورة"), isLoading: busy,
@@ -390,7 +390,7 @@ struct AssistantWorkflow: View {
                         "هذا الموجز فيديو فقط. اطلب من المساعد نسخة صورة لإنشائها هنا.")
         default:
             return wantsVideo
-                ? copy("Ask for an image ad to generate in full live testing.", "اطلب إعلان صورة لإنشائه في الاختبار المباشر.")
+                ? copy("Ask for an image ad when you want one created.", "اطلب إعلان صورة عندما تريد إنشاءه.")
                 : copy("Add a product photo to generate a reference edit.", "أضف صورة للمنتج لإنشاء تعديل عليها.")
         }
     }

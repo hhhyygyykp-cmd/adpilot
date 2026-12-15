@@ -21,9 +21,9 @@ export {
 import {
   FACEBOOK_GRAPH_HOST,
   FACEBOOK_GRAPH_VERSION,
-  HOSTED_CALLBACK,
   HOSTED_ORIGIN,
   missingMetaSecretsFrom,
+  redirectUriForOrigin,
 } from "./oauth";
 
 export function metaAppId(): string {
@@ -79,7 +79,7 @@ export function hostedOrigin(): string {
 export const publicOriginFromRequest: (request: Request) => string = hostedOrigin;
 
 export function instagramRedirectUri(): string {
-  return HOSTED_CALLBACK;
+  return redirectUriForOrigin(metaPublicOriginOverride());
 }
 
 export function originIsPublicHttps(origin: string): boolean {

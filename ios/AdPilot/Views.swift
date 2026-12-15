@@ -2576,20 +2576,28 @@ struct AgencyQueueView: View {
                     .appFont(.caption)
                     .foregroundStyle(AppColor.destructive)
             }
-            if item.customerApprovedAt != nil, ["pending_admin", "authorized", "failed", "declined"].contains(item.status) {
+            if item.customerApprovedAt != nil, item.permalink == nil,
+               ["pending_admin", "awaiting_customer", "awaiting_live_approval", "scheduled", "authorized", "failed", "declined"].contains(item.status) {
                 AppButton(
-                    Copy.text("Approve and publish", "الموافقة والنشر", language: model.language),
-                    isEnabled: !model.busy && model.agencyInstagram?.canPublish == true
+                    Copy.text("Approve request", "اعتماد الطلب", language: model.language),
+                    isEnabled: !model.busy
                 ) {
                     Task {
-                        await model.authorizeQueueItem(item.id, caption: item.caption)
+                        await model.reviewPublication(item.id, action: "authorize", caption: item.caption)
                         AppHaptic.notify(success: model.errorMessage == nil)
                     }
                 }
+                AppButton(
+                    Copy.text("Reject", "رفض", language: model.language),
+                    role: .destructive,
+                    isEnabled: !model.busy
+                ) {
+                    Task { await model.reviewPublication(item.id, action: "decline") }
+                }
             }
             Text(Copy.text(
-                "Approve and publish sends this ad to the agency Instagram account.",
-                "الموافقة والنشر يرسل هذا الإعلان إلى حساب إنستغرام الخاص بالوكالة.",
+                "Approval records the request. Instagram is updated only after a confirmed post.",
+                "الاعتماد يسجّل الطلب. لا يتحدث إنستغرام إلا بعد تأكيد النشر.",
                 language: model.language
             ))
             .appFont(.caption)

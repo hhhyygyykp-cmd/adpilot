@@ -472,12 +472,95 @@ struct QueueItem: Decodable, Identifiable {
         customerName = c.str(.customerName)
         businessName = c.str(.businessName)
         productName = try? c.decode(String.self, forKey: .productName)
+        permalink = try? c.decode(String.self, forKey: .permalink)
+        scheduledFor = try? c.decode(String.self, forKey: .scheduledFor)
+        scheduleZone = try? c.decode(String.self, forKey: .scheduleZone)
+        destinationUsername = try? c.decode(String.self, forKey: .destinationUsername)
+        insights = try? c.decode(PublicationInsights.self, forKey: .insights)
     }
+
+    var permalink: String?
+    var verifiedPublication: Bool { status == "published" && !(permalink ?? "").isEmpty }
+    var scheduledFor: String?
+    var scheduleZone: String?
+    var destinationUsername: String?
+    var insights: PublicationInsights?
 
     enum CodingKeys: String, CodingKey {
         case id, creativeId, kind, caption, customerApprovedAt, adminAuthorized, status, lastError
         case customerEmail, customerName, businessName, productName
+        case permalink, scheduledFor, scheduleZone, destinationUsername, insights
     }
+}
+
+struct PublicationInsights: Decodable {
+    var views: Int?
+    var impressions: Int?
+    var reach: Int?
+    var likes: Int?
+    var comments: Int?
+    var shares: Int?
+    var saves: Int?
+}
+
+struct AdminOverview: Decodable {
+    struct Counts: Decodable {
+        var customers: Int
+        var businesses: Int
+        var campaigns: Int
+        var pendingPublications: Int
+        var promotionRequests: Int
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            customers = (try? c.decode(Int.self, forKey: .customers)) ?? 0
+            businesses = (try? c.decode(Int.self, forKey: .businesses)) ?? 0
+            campaigns = (try? c.decode(Int.self, forKey: .campaigns)) ?? 0
+            pendingPublications = (try? c.decode(Int.self, forKey: .pendingPublications)) ?? 0
+            promotionRequests = (try? c.decode(Int.self, forKey: .promotionRequests)) ?? 0
+        }
+        enum CodingKeys: String, CodingKey {
+            case customers, businesses, campaigns, pendingPublications, promotionRequests
+        }
+    }
+    var counts: Counts
+}
+
+struct AdminCustomer: Decodable, Identifiable {
+    let id: String
+    var email: String
+    var name: String
+    var isAdmin: Bool
+    var paidGenerationApproved: Bool
+}
+
+struct AdminCampaign: Decodable, Identifiable {
+    let id: String
+    var status: String
+    var productName: String?
+    var customerEmail: String
+    var businessName: String
+    var updatedAt: String
+}
+
+struct AdminCustomersPayload: Decodable { var customers: [AdminCustomer] }
+struct AdminCampaignsPayload: Decodable { var campaigns: [AdminCampaign] }
+struct AdminPromotionsPayload: Decodable { var promotions: [AdminPromotion] }
+struct PaidGenerationPayload: Decodable { var paidGenerationApproved: Bool }
+struct PromotionActionPayload: Decodable { var promotion: AdminPromotion }
+
+struct AdminPromotion: Decodable, Identifiable {
+    let id: String
+    var customerEmail: String
+    var businessName: String
+    var productName: String?
+    var objective: String
+    var geo: String
+    var durationDays: Int
+    var budgetAmount: Double
+    var budgetCurrency: String
+    var budgetMode: String
+    var status: String
+    var metaCampaignId: String?
 }
 
 struct QueueDestination: Decodable {
@@ -526,6 +609,11 @@ struct AgencyInstagram: Decodable {
 
 struct AgencyInstagramPayload: Decodable { var instagram: AgencyInstagram }
 struct PublicationActionPayload: Decodable { var publication: Publication }
+struct OfficialIntakePayload: Decodable {
+    var publication: Publication
+    var published: Bool
+    var permalink: String?
+}
 struct ConnectPayload: Decodable { var url: String }
 
 struct CustomerInstagram: Decodable {

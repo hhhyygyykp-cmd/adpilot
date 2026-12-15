@@ -3,6 +3,21 @@ export const FACEBOOK_GRAPH_HOST = "https://graph.facebook.com";
 export const FACEBOOK_OAUTH_DIALOG = `https://www.facebook.com/${FACEBOOK_GRAPH_VERSION}/dialog/oauth`;
 export const HOSTED_ORIGIN = "https://adpilot.apps.grok.bot";
 export const HOSTED_CALLBACK = `${HOSTED_ORIGIN}/api/admin/instagram/callback`;
+
+export function redirectUriForOrigin(origin: string | undefined): string {
+  const value = (origin ?? "").trim().replace(/\/$/, "");
+  if (!value || value === HOSTED_ORIGIN) return HOSTED_CALLBACK;
+  try {
+    const url = new URL(value);
+    const host = url.hostname.toLowerCase();
+    if (url.protocol !== "https:" || host === "localhost" || host === "127.0.0.1" || host === "::1" || host.endsWith(".local")) {
+      return HOSTED_CALLBACK;
+    }
+    return `${url.origin}/api/admin/instagram/callback`;
+  } catch {
+    return HOSTED_CALLBACK;
+  }
+}
 export const APP_URL_SCHEME = "adpilot";
 export const TARGET_INSTAGRAM_USERNAME = "adpilot.ae";
 

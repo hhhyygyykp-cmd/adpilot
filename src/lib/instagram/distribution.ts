@@ -35,6 +35,10 @@ export function liveInstagramDispatchAllowed(env: Record<string, string | undefi
   return env.ADPILOT_META_PUBLISH_APPROVAL === "1";
 }
 
+export function localInstagramPublishBlocked(env: Record<string, string | undefined> = process.env): boolean {
+  return env.ADPILOT_LOCAL_TEST_MODE === "test";
+}
+
 export function officialCapability(permissions: readonly string[]) {
   const granted = new Set(permissions);
   const publish = ["instagram_basic", "instagram_content_publish"];

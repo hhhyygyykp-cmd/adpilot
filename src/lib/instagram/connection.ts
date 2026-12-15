@@ -112,7 +112,7 @@ function mapPublic(request: Request, row: AccountRow | null): AgencyInstagramPub
       ? new Date(row.last_refreshed_at).toISOString()
       : null,
     lastError: row?.last_error ?? "",
-    redirectUri: HOSTED_CALLBACK,
+    redirectUri: instagramRedirectUri(),
     publicOrigin: hostedOrigin() || publicOriginFromRequest(request),
     scopes: [...UNIFIED_PERMISSIONS],
     missingSecrets: missing,

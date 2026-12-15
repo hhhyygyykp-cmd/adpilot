@@ -107,15 +107,30 @@ const revision = mode === "full-live"
 if (revision && (revision.status !== 0 || !/^[a-f0-9]{64}$/.test(revision.stdout))) {
   throw new Error("Could not verify the Full Live backend source copy.");
 }
+function keychainValue(service) {
+  const result = spawnSync("security", ["find-generic-password", "-a", os.userInfo().username, "-s", service, "-w"], { encoding: "utf8" });
+  return result.status === 0 ? result.stdout.trim() : "";
+}
+const metaEnv = {};
+for (const [service, name] of [
+  ["AD Pilot Meta App ID", "META_APP_ID"],
+  ["AD Pilot Meta App Secret", "META_APP_SECRET"],
+  ["AD Pilot Meta Configuration ID", "META_CONFIGURATION_ID"],
+  ["AD Pilot Meta Public Origin", "META_PUBLIC_ORIGIN"],
+]) {
+  const value = keychainValue(service);
+  if (value) metaEnv[name] = value;
+}
 const next = spawn(process.execPath, ["node_modules/next/dist/bin/next", "dev", "--hostname", "127.0.0.1", "--port", String(port), "--webpack"], {
   cwd: app, stdio: "inherit",
   env: {
-    ...isolated, NEXT_TELEMETRY_DISABLED: "1", ADPILOT_PGLITE_DIR: db, ADPILOT_LOCAL_TEST_MODE: mode,
+    ...isolated, ...metaEnv, NEXT_TELEMETRY_DISABLED: "1", ADPILOT_PGLITE_DIR: db, ADPILOT_LOCAL_TEST_MODE: mode,
     OPENAI_AGENT_MODEL: "gpt-6-luna", OPENAI_API_KEY: authorization ? process.env.OPENAI_API_KEY.trim() : "local-fixture-only",
     ...(mode === "live" ? { ADPILOT_LOCAL_AI_APPROVAL: "0.10", ADPILOT_LOCAL_AI_LEDGER: path.join(root, "luna-budget") }
       : { ADPILOT_REFERENCE_IMAGE_EDITS: "1",
           ...(["workflow", "full-live"].includes(mode) ? { ADPILOT_SUNBURST_TEXT_IMAGES: "1" } : {}),
           ...(mode === "full-live" ? { ADPILOT_REFERENCE_IMAGE_PROVIDER: "openai", ADPILOT_LOCAL_AI_APPROVAL: "1.00", ADPILOT_NATIVE_ASSISTANT_TOOLS: "1",
+            ADMIN_EMAILS: "business@adpilot.test",
             ADPILOT_LOCAL_FULL_LIVE_LEDGER: ledger, ADPILOT_LOCAL_SOURCE_REVISION: revision.stdout } : {}),
           ...(mode === "image" ? { ADPILOT_LOCAL_IMAGE_APPROVAL: "0.25", ADPILOT_LOCAL_IMAGE_SLOT: path.join(root, "sunburst-reservation") } : {}),
         }),

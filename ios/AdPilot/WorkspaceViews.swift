@@ -5,7 +5,6 @@ struct AccountView: View {
     @EnvironmentObject private var model: AppModel
     @AppStorage("adpilot.appearance") private var appearance = AppAppearance.dark
     @State private var showAccount = false
-    @State private var showQueue = false
 
     var body: some View {
         NavigationStack {
@@ -79,8 +78,8 @@ struct AccountView: View {
                     }.buttonStyle(.plain)
                     WorkspaceRow(icon: "creditcard", title: copy("Subscriptions", "الاشتراكات"), detail: copy("Coming soon", "قريباً"))
                     if model.customer?.isAdmin == true {
-                        Button { showQueue = true } label: {
-                            WorkspaceRow(icon: "tray", title: copy("Agency queue", "قائمة الوكالة"), showsDisclosure: true)
+                        Button { model.tab = 5 } label: {
+                            WorkspaceRow(icon: "checkmark.shield", title: copy("Admin dashboard", "لوحة الإدارة"), showsDisclosure: true)
                         }.buttonStyle(.plain)
                     }
                     if let error = model.errorMessage, !error.isEmpty {
@@ -95,7 +94,6 @@ struct AccountView: View {
             .foregroundStyle(AppColor.foreground)
             .navigationTitle(copy("Profile", "الملف"))
             .sheet(isPresented: $showAccount) { AccountEditor() }
-            .sheet(isPresented: $showQueue) { AgencyQueueView() }
             .refreshable { await model.refreshLists() }
             .task(id: model.tab) { if model.tab == 4 { await model.refreshLists() } }
         }
