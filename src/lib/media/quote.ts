@@ -1,4 +1,6 @@
 import type { Campaign, MediaQuote } from "../types";
+import { creativeEngineEnabled, creativeTier } from "../creative/flag";
+import { quoteCreativeEnvelope } from "../creative/cost";
 import {
   FAL_IMAGE_MODEL,
   FAL_VIDEO_MODEL,
@@ -42,7 +44,18 @@ export function buildMediaQuote(input: {
   const stillRemaining = Math.max(0, PAID_IMAGE_LIMIT - paidImageCount);
   const videoRemaining = Math.max(0, PAID_VIDEO_LIMIT - paidVideoCount);
   const panels = wantsStill && !input.hasReferencePhoto && imagePanels(input.campaign.originalPrompt ?? "");
-  const stillUsd = wantsStill && !input.hasReferencePhoto ? panels ? FAL_PANEL_USD * panels.length : FAL_STILL_USD : 0;
+  const creative = creativeEngineEnabled() && wantsStill
+    ? quoteCreativeEnvelope({
+        tier: creativeTier(),
+        format: "feed",
+        exactProduct: Boolean(input.hasReferencePhoto),
+        referenceCount: input.hasReferencePhoto ? 1 : 0,
+        retries: 1,
+      })
+    : null;
+  const stillUsd = creative
+    ? creative.totalUsd
+    : wantsStill && !input.hasReferencePhoto ? panels ? FAL_PANEL_USD * panels.length : FAL_STILL_USD : 0;
   const canRecoverVideo = wantsVideo && Boolean(input.hasSavedVideo) && !input.hasReferencePhoto;
   const videoUsd = wantsVideo && !input.hasReferencePhoto && !canRecoverVideo ? FAL_VIDEO_USD_PER_SEC * FAL_VIDEO_SECONDS : 0;
   const chargesStill = wantsStill && paidImageCount === 0 && stillRemaining > 0;
@@ -57,8 +70,8 @@ export function buildMediaQuote(input: {
     canRecoverVideo,
     still: {
       provider: "fal",
-      model: FAL_STILL_MODEL,
-      label: input.hasReferencePhoto ? "Your photograph" : panels ? "Two photographs" : "FLUX.1 schnell",
+      model: creative?.providerId ?? FAL_STILL_MODEL,
+      label: creative ? "Creative engine" : input.hasReferencePhoto ? "Your photograph" : panels ? "Two photographs" : "FLUX.1 schnell",
       usd: stillUsd,
       remaining: stillRemaining,
       limit: PAID_IMAGE_LIMIT,

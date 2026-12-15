@@ -1,6 +1,8 @@
 import "server-only";
 
+import { acceptImageAsset } from "../creative/assets";
 import { sql } from "../db";
+import { sniff } from "./sniff";
 import { readUpload } from "../storage";
 
 export type BrandMedia = {
@@ -34,6 +36,35 @@ async function selectedProductPhoto(customerId: string, businessId: string, asse
 export function realProductRequired(note: string | null, mustAppear: string | null, hasPhoto: boolean): boolean {
   if (hasPhoto) return true;
   return /(?:use|using|use the|use my)\s+(?:the\s+|my\s+|our\s+)?(?:uploaded|existing|own|real)\s+(?:product\s+)?(?:photo|picture|image)|(?:استخدم|استخدام)\s+(?:صورتي|الصورة المرفوعة)/i.test(`${note ?? ""} ${mustAppear ?? ""}`);
+}
+
+export async function loadOwnedImages(
+  customerId: string,
+  businessId: string,
+  ids: string[],
+  kind: "product_photo" | "logo",
+): Promise<Buffer[]> {
+  const images: Buffer[] = [];
+  for (const id of ids) {
+    const rows = await sql<{ customer_id: string; business_id: string; kind: string; storage_key: string }>(
+      `select customer_id, business_id, kind, storage_key from business_assets where id = $1`,
+      [id],
+    );
+    const row = rows[0];
+    const buffer = row ? await readUpload(row.storage_key).catch(() => null) : null;
+    const problem = acceptImageAsset({
+      customerId,
+      businessId,
+      ownerCustomerId: row?.customer_id ?? null,
+      ownerBusinessId: row?.business_id ?? null,
+      kind: row?.kind ?? null,
+      expectedKind: kind,
+      mime: buffer ? sniff(buffer) : null,
+    });
+    if (problem || !buffer) throw new Error(problem ?? "The file is not a jpeg, png, or webp image.");
+    images.push(buffer);
+  }
+  return images;
 }
 
 async function latestAsset(customerId: string, businessId: string, kind: "logo" | "product_photo"): Promise<Buffer | null> {

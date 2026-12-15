@@ -16,7 +16,9 @@ function stage(rel) {
   writeFileSync(dest, code);
   return pathToFileURL(dest).href;
 }
-for (const rel of ["types.ts", "media/fal-models.ts", "media/fal-key.ts", "media/quote.ts", "media/image-layout.ts", "conversation/extract.ts"]) {
+delete process.env.ADPILOT_CREATIVE_ENGINE;
+delete process.env.ADPILOT_CREATIVE_TIER;
+for (const rel of ["types.ts", "media/fal-models.ts", "media/fal-key.ts", "media/quote.ts", "media/image-layout.ts", "conversation/extract.ts", "creative/flag.ts", "creative/cost.ts", "creative/spec.ts", "creative/providers.ts"]) {
   stage(rel);
 }
 const { extractFormat } = await import(pathToFileURL(path.join(scratch, "conversation/extract.ts")).href);

@@ -2,7 +2,7 @@
 
 Phase 1.1 changes conversation access, strategy count, and calendar quotas. See `PHASE_1_1_VERIFICATION.md`.
 
-The language model is the marketing reasoner. The server enforces permissions, validation, tools, state, spending, and safety. This change does not replace the image or video pipeline, auth, or the iPhone and web clients.
+The language model is the marketing reasoner. The server enforces permissions, validation, tools, state, spending, and safety. This change does not replace the video pipeline, auth, or the iPhone and web clients. Phase 2 adds a separate still path behind `ADPILOT_CREATIVE_ENGINE`. That flag is off here, so this branch still uses the existing image path.
 
 `provider.plan` was removed. Planning goes through the shared agent in `src/lib/agent/marketing-server.ts`. `OpenAiLlmProvider` in `src/lib/conversation/llm.ts` still only extracts brief fields. It does not plan.
 

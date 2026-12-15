@@ -5,7 +5,11 @@ import { isoTimestamp } from "../db-recovery";
 import { parseJson, sql } from "../db";
 import { selectedCopy } from "../agent/strategies";
 import { advertisingThisBusiness } from "../agent/context";
-import { loadBrandMedia, realProductRequired, type BrandMedia } from "../media/brand-assets";
+import { loadBrandMedia, loadOwnedImages, realProductRequired, type BrandMedia } from "../media/brand-assets";
+import { creativeEngineEnabled, creativeTier } from "../creative/flag";
+import { briefFromCampaign } from "../creative/director";
+import { generateCreativeScene } from "../creative/fal-scene";
+import { runCreativeProduction } from "../creative/pipeline";
 import { composePanelAd, composeProductPhotoAd, composeStillAd, isPanelSource, packImagePanels } from "../media/compose-still";
 import { imagePanels } from "../media/image-layout";
 import { composeVideoAd } from "../media/compose-video";
@@ -287,8 +291,15 @@ export async function generateCampaignMedia(input: {
       await finish(campaign, "failed", note);
       return { status: "failed", note };
     }
-    if (brand.product) {
+    if (brand.product && !creativeEngineEnabled()) {
       return await generateReferenceAd({ campaign, business: input.business, wantsVideo, brand });
+    }
+    if (creativeEngineEnabled() && campaignWantsStill(campaign) && !input.authorizePaid) {
+      const note = keyReady
+        ? "The creative engine is on. Confirm the quote before a scene is generated. No paid call was made."
+        : "The creative engine is on. FAL_KEY is missing, so no scene was generated.";
+      await finish(campaign, "not_started", note);
+      return { status: "not_started", note };
     }
     if (input.authorizePaid) {
       return await generatePaid({ campaign, business: input.business, prompt, videoPrompt, visualStyle, wantsVideo, keyReady, brand, regenerateStill: Boolean(input.regenerateStill) });
@@ -413,6 +424,39 @@ async function generateReferenceAd(input: {
   return { status: "ready", note };
 }
 
+async function runFlaggedCreative(input: {
+  campaign: Campaign;
+  business: Business;
+  brand: BrandMedia;
+}): Promise<Awaited<ReturnType<typeof runCreativeProduction>>> {
+  const brief = briefFromCampaign(input.campaign);
+  const ids = [...new Set([...(brief.productAssetIds ?? []), input.campaign.productPhotoAssetId].filter((id): id is string => Boolean(id)))];
+  const products = ids.length
+    ? await loadOwnedImages(input.campaign.customerId, input.campaign.businessId, ids, "product_photo")
+    : [];
+  const evidence = [
+    input.campaign.offer ?? "",
+    input.campaign.productName ?? "",
+    input.business.name,
+    brief.verifiedOffer ?? "",
+    ...(input.campaign.marketingPlan?.verifiedFacts ?? []).map((fact) => `${fact.fact} ${fact.source}`),
+  ].join("\n");
+  return runCreativeProduction({
+    brief,
+    evidence,
+    businessName: input.business.name,
+    productName: input.campaign.productName || input.business.name,
+    tier: creativeTier(),
+    products,
+    productDataUris: products.map((buffer) => `data:${sniff(buffer) ?? "image/jpeg"};base64,${buffer.toString("base64")}`),
+    logo: input.brand.logo,
+    accent: input.business.brandColors.accent || input.business.brandColors.primary || "#e6c27a",
+    authorizedUsd: input.campaign.mediaQuote.totalUsd,
+    retries: 1,
+    scene: (call) => generateCreativeScene(call, input.campaign.customerId, input.campaign.id),
+  });
+}
+
 async function generatePaid(input: {
   campaign: Campaign;
   business: Business;
@@ -462,6 +506,37 @@ async function generatePaid(input: {
   }
 
   if (wantsStill && (!alreadyHasStill || input.regenerateStill)) {
+    if (creativeEngineEnabled()) {
+      const claimedCreative = await claimPaidSlot(campaign, "image", PAID_IMAGE_LIMIT);
+      if (!claimedCreative) {
+        const note = `Paid still limit reached (${PAID_IMAGE_LIMIT} per campaign). No extra image was requested.`;
+        await finish(campaign, "failed", note);
+        return { status: "failed", note };
+      }
+      try {
+        const creative = await runFlaggedCreative(input);
+        if (creative.requests.length === 0) {
+          await releasePaidSlot(campaign, "image");
+          await finish(campaign, creative.status, creative.note);
+          return { status: creative.status, note: creative.note };
+        }
+        if (creative.status !== "ready" || !creative.buffer) {
+          await finish(campaign, creative.status, creative.note);
+          return { status: creative.status, note: creative.note };
+        }
+        await storeCreative({
+          campaign,
+          media: { buffer: creative.buffer, mimeType: "image/jpeg", provider: "fal", kind: "image" },
+          prompt: creative.spec?.generationPrompt ?? prompt,
+          filename: `${campaign.productName || "ad"}.jpg`,
+          note: creative.note,
+        });
+        notes.push(creative.note);
+      } catch (error) {
+        await releasePaidSlot(campaign, "image");
+        throw error;
+      }
+    } else {
     const claimedImage = await claimPaidSlot(campaign, "image", PAID_IMAGE_LIMIT);
     if (claimedImage) {
       try {
@@ -501,6 +576,7 @@ async function generatePaid(input: {
       const note = `Paid still limit reached (${PAID_IMAGE_LIMIT} per campaign). No extra fal image was requested.`;
       await finish(campaign, "failed", note);
       return { status: "failed", note };
+    }
     }
   }
 
