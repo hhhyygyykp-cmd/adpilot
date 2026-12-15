@@ -60,6 +60,14 @@ function currentOffer(text: string, history: Array<{ role: string; text: string 
   return previous?.verifiedOffer ?? null;
 }
 
+/** Hosted: enable GPT-6 Luna native tools when ADPILOT_NATIVE_ASSISTANT_TOOLS=1 (no full-live ledger). */
+export function nativeAssistantToolsForTurn(
+  env: Record<string, string | undefined>,
+  assistant: boolean,
+): boolean {
+  return assistant && env.ADPILOT_NATIVE_ASSISTANT_TOOLS === "1";
+}
+
 async function validateChatLimits(customerId: string) {
   const local = process.env.ADPILOT_LOCAL_TEST_MODE === "full-live" ? fullLiveRuntime().conversationBurst : null;
   if (local) {
@@ -78,8 +86,14 @@ function modelForTurn(planning: boolean, assistant = false) {
   const fullLive = process.env.ADPILOT_LOCAL_TEST_MODE === "full-live";
   const guarded = fullLive ? fullLiveRuntime() : null;
   if (guarded && !guarded.ready) throw new AssistantUnavailableError("live_runtime_unavailable");
-  const native = assistant && fullLive && process.env.ADPILOT_NATIVE_ASSISTANT_TOOLS === "1";
-  const model = runtime.available ? createOpenAiMarketingModel(process.env.OPENAI_API_KEY?.trim() || "", guarded?.fetch, native) : null;
+  const native = nativeAssistantToolsForTurn(process.env, assistant);
+  const model = runtime.available
+    ? createOpenAiMarketingModel(
+        process.env.OPENAI_API_KEY?.trim() || "",
+        fullLive ? guarded?.fetch : undefined,
+        native,
+      )
+    : null;
   return { runtime, model, requireLiveReply: fullLive };
 }
 
