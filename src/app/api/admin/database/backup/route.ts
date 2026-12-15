@@ -58,6 +58,8 @@ export async function GET(request: Request) {
       "x-adpilot-backup-format": backup.manifest.format,
       "x-adpilot-backup-tables": String(backup.manifest.tableCount),
       "x-adpilot-backup-encrypted": "aes-256-gcm-session",
+      // Session row id for local decrypt with CSRF (not key material).
+      "x-adpilot-backup-session-id": auth.session.id,
     },
   });
 }
