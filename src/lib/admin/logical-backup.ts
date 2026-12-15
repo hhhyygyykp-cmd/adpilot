@@ -111,3 +111,35 @@ export async function buildLogicalBackup(now = new Date()): Promise<LogicalBacku
     filename: `adpilot-logical-backup-${stamp}.json.gz`,
   };
 }
+
+function decodeCell(value: unknown): unknown {
+  if (value && typeof value === "object" && !Array.isArray(value)) {
+    const row = value as Record<string, unknown>;
+    if (row.__bytea === true && typeof row.base64 === "string") {
+      return Buffer.from(row.base64, "base64");
+    }
+  }
+  return value;
+}
+
+/** Restore selected tables from a logical backup payload (test / disaster-recovery tooling). */
+export async function restoreLogicalBackupTables(
+  tables: Record<string, unknown[]>,
+  onlyTables?: string[],
+): Promise<void> {
+  const selected = onlyTables ?? Object.keys(tables);
+  for (const table of selected) {
+    const rows = tables[table];
+    if (!rows?.length) continue;
+    const safe = table.replace(/"/g, "");
+    await sql(`delete from "${safe}"`);
+    for (const raw of rows) {
+      const row = raw as Record<string, unknown>;
+      const keys = Object.keys(row);
+      const columns = keys.map((key) => `"${key.replace(/"/g, "")}"`).join(", ");
+      const placeholders = keys.map((_, index) => `$${index + 1}`).join(", ");
+      const values = keys.map((key) => decodeCell(row[key]));
+      await sql(`insert into "${safe}" (${columns}) values (${placeholders})`, values);
+    }
+  }
+}

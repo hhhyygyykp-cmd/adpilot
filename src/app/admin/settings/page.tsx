@@ -50,6 +50,9 @@ function AgencySettings() {
   const [data, setData] = useState<Instagram | null>(null);
   const [error, setError] = useState(params.get("error") || "");
   const [busy, setBusy] = useState("");
+  const [backupPassphrase, setBackupPassphrase] = useState("");
+  const [backupConfirm, setBackupConfirm] = useState("");
+  const [backupError, setBackupError] = useState("");
 
   async function load() {
     const result = await api<{ instagram: Instagram }>("/api/admin/instagram");
@@ -68,6 +71,62 @@ function AgencySettings() {
       window.location.href = result.url;
     } catch (err) {
       setError(err instanceof Error ? err.message : t("common.error"));
+      setBusy("");
+    }
+  }
+
+  function csrfFromCookie(): string | null {
+    const match = document.cookie.match(/(?:^|; )adpilot_csrf=([^;]*)/);
+    return match ? decodeURIComponent(match[1]) : null;
+  }
+
+  async function downloadBackup() {
+    setBackupError("");
+    if (backupPassphrase.length < 12) {
+      setBackupError(t("admin.backupTooShort"));
+      return;
+    }
+    if (backupPassphrase !== backupConfirm) {
+      setBackupError(t("admin.backupMismatch"));
+      return;
+    }
+    setBusy("backup");
+    try {
+      const csrf = csrfFromCookie();
+      const response = await fetch("/api/admin/database/backup", {
+        method: "POST",
+        credentials: "same-origin",
+        cache: "no-store",
+        headers: {
+          "content-type": "application/json",
+          ...(csrf ? { "x-csrf-token": csrf } : {}),
+        },
+        body: JSON.stringify({
+          passphrase: backupPassphrase,
+          confirmPassphrase: backupConfirm,
+        }),
+      });
+      if (!response.ok) {
+        const data = (await response.json().catch(() => ({}))) as { error?: string };
+        throw new Error(data.error || t("common.error"));
+      }
+      const blob = await response.blob();
+      const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+      const filename = `adpilot-logical-backup-${stamp}.json.gz.enc`;
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = filename;
+      anchor.rel = "noopener";
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(url);
+      setBackupPassphrase("");
+      setBackupConfirm("");
+    } catch (err) {
+      setBackupError(err instanceof Error ? err.message : t("common.error"));
+    } finally {
       setBusy("");
     }
   }
@@ -181,6 +240,47 @@ function AgencySettings() {
                 {t("admin.disconnect")}
               </button>
             </div>
+          </section>
+          <section className="panel mt-6 rounded-3xl p-6">
+            <h2 className="text-xs uppercase tracking-[0.18em] text-[var(--gold)]">{t("admin.backupTitle")}</h2>
+            <p className="mt-3 text-sm text-[var(--muted)]">{t("admin.backupIntro")}</p>
+            {backupError ? <p className="mt-3 text-sm text-[var(--danger)]">{backupError}</p> : null}
+            <div className="mt-4 grid gap-4 sm:grid-cols-2">
+              <label className="text-sm">
+                <span className="block text-[11px] uppercase tracking-[0.14em] text-[var(--muted)]">
+                  {t("admin.backupPassphrase")}
+                </span>
+                <input
+                  type="password"
+                  autoComplete="new-password"
+                  value={backupPassphrase}
+                  onChange={(event) => setBackupPassphrase(event.target.value)}
+                  className="mt-2 w-full rounded-xl border border-[var(--line)] bg-black/20 px-3 py-2"
+                />
+              </label>
+              <label className="text-sm">
+                <span className="block text-[11px] uppercase tracking-[0.14em] text-[var(--muted)]">
+                  {t("admin.backupConfirm")}
+                </span>
+                <input
+                  type="password"
+                  autoComplete="new-password"
+                  value={backupConfirm}
+                  onChange={(event) => setBackupConfirm(event.target.value)}
+                  className="mt-2 w-full rounded-xl border border-[var(--line)] bg-black/20 px-3 py-2"
+                />
+              </label>
+            </div>
+            <p className="mt-2 text-xs text-[var(--muted)]">{t("admin.backupPassphraseHint")}</p>
+            <button
+              type="button"
+              disabled={Boolean(busy)}
+              onClick={downloadBackup}
+              className="mt-4 rounded-full bg-[var(--gold)] px-5 py-2 text-sm text-[var(--ink)] disabled:opacity-40"
+            >
+              {t("admin.backupDownload")}
+            </button>
+            <code className="mt-4 block break-all rounded-xl bg-black/30 px-3 py-2 text-xs">{t("admin.backupDecryptDoc")}</code>
           </section>
           <section className="panel mt-6 rounded-3xl p-6">
             <h2 className="text-xs uppercase tracking-[0.18em] text-[var(--gold)]">{t("admin.setupTitle")}</h2>

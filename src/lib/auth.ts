@@ -180,14 +180,17 @@ export async function readSession(request?: Request): Promise<{
 
 export async function requireCustomer(request: Request) {
   const browser = isBrowserRequest(request);
-  if (!browser && !bearerToken(request)) {
+  const writing = request.method !== "GET" && request.method !== "HEAD";
+  // Top-level navigation to GET API routes sends session cookies but often omits
+  // Origin and Sec-Fetch-Site, so isBrowserRequest is false — still allow cookie auth.
+  if (!browser && !bearerToken(request) && writing) {
     return { error: errorJson("Please sign in", 401) as Response };
   }
-  const writing = request.method !== "GET" && request.method !== "HEAD";
   if (writing && browser && !sameOrigin(request)) {
     return { error: errorJson("Forbidden origin", 403) as Response };
   }
-  const auth = browser ? await readSession() : await readSession(request);
+  let auth = browser || !writing ? await readSession() : null;
+  if (!auth) auth = await readSession(request);
   if (!auth) return { error: errorJson("Please sign in", 401) as Response };
   if (writing) {
     const header = request.headers.get("x-csrf-token") ?? "";

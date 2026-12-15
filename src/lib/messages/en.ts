@@ -254,6 +254,17 @@ export const en = {
       "Connect the agency Instagram professional account @adpilot.ae. If Meta returns a different username, Agency Settings will show that real username.",
     setup6:
       "After connecting, verify the username and connection status here. Publishing stays behind the explicit Publish click. Do not post from this page.",
+    backupTitle: "Database backup",
+    backupIntro:
+      "Download an encrypted logical backup before major upgrades. Choose a recovery passphrase you store offline—it is not saved on the server.",
+    backupPassphrase: "Recovery passphrase",
+    backupConfirm: "Confirm passphrase",
+    backupDownload: "Download Database Backup",
+    backupPassphraseHint: "At least 12 characters. You need this passphrase to decrypt the file later.",
+    backupMismatch: "Passphrases do not match.",
+    backupTooShort: "Use at least 12 characters.",
+    backupDecryptDoc:
+      "To decrypt: node scripts/decrypt-admin-backup.mjs your-backup.json.gz.enc 'your-recovery-passphrase' > backup.json.gz && gunzip -c backup.json.gz > backup.json",
     queueEmpty: "No advertisements are waiting. Customers approve a finished ad first; then it appears here.",
     authorize: "Authorize publication",
     revokeAuth: "Revoke authorization",
