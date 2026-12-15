@@ -43,7 +43,7 @@ export async function runCreativeProduction(input: {
   scene: (call: SceneCall) => Promise<Buffer>;
   directorMode?: "model" | "brief";
   model?: (instructions: string, payload: unknown) => Promise<unknown>;
-  visualReviewer?: (buffer: Buffer, spec: CreativeProductionSpec) => Promise<AestheticReview>;
+  visualReviewer?: (buffer: Buffer, spec: CreativeProductionSpec, tier: QualityTier) => Promise<AestheticReview>;
   logoDataUri?: string | null;
   paperScene?: Buffer;
 }): Promise<CreativeRun> {
@@ -119,10 +119,10 @@ export async function runCreativeProduction(input: {
     const direction = directed.source === "brief"
       ? "Direction source: brief compiler, not a model."
       : "Direction source: creative director model.";
-    if (exact && !rendered.segmentationUsable) {
+    if (exact && (!rendered.segmentationUsable || rendered.separations.some((item) => item.fidelityClaim === "unverified"))) {
       return {
         status: "review_required",
-        note: `${direction} ${rendered.separations.map((item) => item.reason).join(" ")} This is not a finished professional advertisement.`,
+        note: `${direction} ${rendered.separations.map((item) => item.reason).join(" ")} Exact product fidelity is not claimed. This is not a finished professional advertisement.`,
         buffer: null,
         spec: rendered.spec,
         providerId: choice.provider.id,
@@ -145,15 +145,29 @@ export async function runCreativeProduction(input: {
       segmentationUsable: rendered.segmentationUsable,
       visualFailures,
     });
+    if (review.accepted && input.tier === "premium" && !input.visualReviewer) {
+      return {
+        status: "review_required",
+        note: `${direction} Premium output is not aesthetically approved because the visual reviewer did not run. This is not a finished professional advertisement.`,
+        buffer: null,
+        spec: rendered.spec,
+        providerId: choice.provider.id,
+        requests,
+        spentUsd: Number(spent.toFixed(4)),
+        authorizedUsd: input.authorizedUsd,
+        attempts: attempt,
+      };
+    }
     if (review.accepted && input.visualReviewer) {
-      const aesthetic = await input.visualReviewer(rendered.buffer, rendered.spec);
+      const aesthetic = await input.visualReviewer(rendered.buffer, rendered.spec, input.tier);
       if (!aesthetic.accepted) {
-        lastNote = `${direction} ${aesthetic.reasons.join(" ") || "Visual review did not accept the advertisement."} A score cannot override a failed check.`;
+        const flaws = aesthetic.flaws ?? aesthetic.reasons ?? [];
+        lastNote = `${direction} ${flaws.join(" ") || "Visual review did not accept the advertisement."} A score cannot override a failed check.`;
         continue;
       }
       return {
         status: "ready",
-        note: `${direction} ${choice.reason} Hard checks passed. Visual score ${aesthetic.score ?? "unscored"} did not replace those checks.`,
+        note: `${direction} ${choice.reason} Hard checks passed. Overall visual score ${aesthetic.scores?.overall ?? aesthetic.score ?? "unscored"} did not replace those checks.`,
         buffer: rendered.buffer,
         spec: rendered.spec,
         providerId: choice.provider.id,
@@ -166,7 +180,7 @@ export async function runCreativeProduction(input: {
     if (review.accepted) {
       return {
         status: "ready",
-        note: `${direction} ${choice.reason} Hard checks passed. The visual reviewer model was not called.`,
+        note: `${direction} ${choice.reason} Hard checks passed. This result is not aesthetically approved. The visual reviewer did not run.`,
         buffer: rendered.buffer,
         spec: rendered.spec,
         providerId: choice.provider.id,
