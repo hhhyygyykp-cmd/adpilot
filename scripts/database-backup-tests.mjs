@@ -9,7 +9,9 @@ import { randomUUID } from "node:crypto";
 
 registerHooks({
   resolve(specifier, context, next) {
-    if (specifier === "server-only") return next(new URL("./fixtures/empty-server-only.mjs", import.meta.url).href, context);
+    if (specifier === "server-only") {
+      return { shortCircuit: true, url: "data:text/javascript,export%20default%20%7B%7D" };
+    }
     if (specifier.startsWith(".") && !/\.[cm]?[jt]s$/.test(specifier) && context.parentURL?.includes("/src/lib/")) {
       return next(`${specifier}.ts`, context);
     }
@@ -17,30 +19,36 @@ registerHooks({
   },
 });
 
-process.env.NODE_ENV = "test";
-process.env.ADPILOT_PGLITE_DIR = await mkdtemp(path.join(tmpdir(), "adpilot-db-backup."));
-const { marketingValidationStore } = await import("./fixtures/marketing-validation-store.mjs");
-const seeded = await marketingValidationStore(process.env.ADPILOT_PGLITE_DIR);
+let dataDir = "";
 
 test.before(async () => {
+  process.env.NODE_ENV = "test";
+  dataDir = await mkdtemp(path.join(tmpdir(), "adpilot-db-backup."));
+  process.env.ADPILOT_PGLITE_DIR = dataDir;
+  const { sql } = await import("../src/lib/db.ts");
+  await sql(`select 1`);
   const customer = randomUUID();
-  await seeded.query(
+  await sql(
     `insert into media_objects (storage_key, mime_type, byte_size, bytes) values ($1, 'image/png', 4, $2)`,
     [`${customer}/sample.png`, Buffer.from([0x89, 0x50, 0x4e, 0x47])],
   );
-  await seeded.query(
+  await sql(
     `insert into agency_social_accounts (id, platform, ig_user_id, username, status, permissions, token_ciphertext)
-     values ($1, 'instagram', '17841459945097389', 'adpilot.ae', 'connected', '[]'::jsonb, 'ciphertext-not-a-secret-value-for-test')`,
+     values ($1, 'instagram', '17841459945097389', 'adpilot.ae', 'connected', '[]'::jsonb, 'ciphertext-not-a-secret-value-for-test')
+     on conflict (platform) do update set
+       ig_user_id = excluded.ig_user_id,
+       username = excluded.username,
+       status = excluded.status`,
     [randomUUID()],
   );
-  await seeded.close();
 });
 
 test.after(async () => {
-  await rm(process.env.ADPILOT_PGLITE_DIR, { recursive: true, force: true });
+  if (dataDir) await rm(dataDir, { recursive: true, force: true });
 });
 
 test("logical backup is non-empty and includes media and agency tables", async () => {
+  const { decryptBackupPayload, encryptBackupPayload } = await import("../src/lib/admin/backup-crypto.ts");
   const { buildLogicalBackup, verifyLogicalBackupManifest } = await import("../src/lib/admin/logical-backup.ts");
   const backup = await buildLogicalBackup(new Date("2026-12-15T18:00:00.000Z"));
   const verified = verifyLogicalBackupManifest(backup.manifest);
@@ -50,7 +58,13 @@ test("logical backup is non-empty and includes media and agency tables", async (
   assert.ok(backup.manifest.rowCounts.agency_social_accounts >= 1);
   assert.ok(backup.manifest.migrations.length >= 1);
 
-  const parsed = JSON.parse(gunzipSync(backup.body).toString("utf8"));
+  const sessionId = "session-fixture-id";
+  const csrf = "csrf-fixture-token-value";
+  const encrypted = encryptBackupPayload(backup.body, csrf, sessionId);
+  assert.throws(() => gunzipSync(encrypted), /invalid|unknown|incorrect/i);
+  assert.throws(() => decryptBackupPayload(encrypted, "wrong-csrf", sessionId));
+  const decrypted = decryptBackupPayload(encrypted, csrf, sessionId);
+  const parsed = JSON.parse(gunzipSync(decrypted).toString("utf8"));
   assert.equal(parsed.format, "adpilot-logical-backup-v1");
   assert.ok(Array.isArray(parsed.tables.media_objects));
   assert.ok(Array.isArray(parsed.tables.agency_social_accounts));
