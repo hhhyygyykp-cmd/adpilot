@@ -6,10 +6,13 @@ import { parseJson, sql } from "../db";
 import { selectedCopy } from "../agent/strategies";
 import { advertisingThisBusiness } from "../agent/context";
 import { loadBrandMedia, loadOwnedImages, realProductRequired, type BrandMedia } from "../media/brand-assets";
-import { creativeEngineEnabled, creativeTier } from "../creative/flag";
+import { creativeDirectorMode, creativeEngineEnabled, creativeTier, visualReviewEnabled } from "../creative/flag";
 import { briefFromCampaign } from "../creative/director";
 import { generateCreativeScene } from "../creative/fal-scene";
+import { createOpenAiDirector } from "../creative/openai-director";
 import { runCreativeProduction } from "../creative/pipeline";
+import { createOpenAiVisualReviewer } from "../creative/visual-review";
+import { selectMarketingModel } from "../agent/runtime";
 import { composePanelAd, composeProductPhotoAd, composeStillAd, isPanelSource, packImagePanels } from "../media/compose-still";
 import { imagePanels } from "../media/image-layout";
 import { composeVideoAd } from "../media/compose-video";
@@ -434,6 +437,9 @@ async function runFlaggedCreative(input: {
   const products = ids.length
     ? await loadOwnedImages(input.campaign.customerId, input.campaign.businessId, ids, "product_photo")
     : [];
+  const directorMode = creativeDirectorMode();
+  const apiKey = process.env.OPENAI_API_KEY?.trim() || "";
+  const modelName = selectMarketingModel(process.env);
   const evidence = [
     input.campaign.offer ?? "",
     input.campaign.productName ?? "",
@@ -453,6 +459,10 @@ async function runFlaggedCreative(input: {
     accent: input.business.brandColors.accent || input.business.brandColors.primary || "#e6c27a",
     authorizedUsd: input.campaign.mediaQuote.totalUsd,
     retries: 1,
+    directorMode,
+    model: directorMode === "model" ? createOpenAiDirector({ apiKey, model: modelName }) : undefined,
+    visualReviewer: visualReviewEnabled() && apiKey ? createOpenAiVisualReviewer({ apiKey, model: modelName }) : undefined,
+    logoDataUri: input.brand.logo ? `data:${sniff(input.brand.logo) ?? "image/png"};base64,${input.brand.logo.toString("base64")}` : null,
     scene: (call) => generateCreativeScene(call, input.campaign.customerId, input.campaign.id),
   });
 }

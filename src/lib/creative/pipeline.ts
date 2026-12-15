@@ -3,6 +3,7 @@ import { quoteCreativeEnvelope } from "./cost";
 import { directCreative } from "./director";
 import { renderProduction } from "./layout";
 import { reviewCreative } from "./quality";
+import { inspectRenderedAd, type AestheticReview } from "./visual-review";
 import { selectImageProvider, type QualityTier } from "./providers";
 import type { CreativeProductionSpec } from "./spec";
 import { canvasFor } from "./spec";
@@ -40,7 +41,10 @@ export async function runCreativeProduction(input: {
   authorizedUsd: number;
   retries: number;
   scene: (call: SceneCall) => Promise<Buffer>;
+  directorMode?: "model" | "brief";
   model?: (instructions: string, payload: unknown) => Promise<unknown>;
+  visualReviewer?: (buffer: Buffer, spec: CreativeProductionSpec) => Promise<AestheticReview>;
+  logoDataUri?: string | null;
   paperScene?: Buffer;
 }): Promise<CreativeRun> {
   const directed = await directCreative(input);
@@ -112,22 +116,15 @@ export async function runCreativeProduction(input: {
       lastNote = error instanceof Error ? error.message : "The layout could not be rendered.";
       continue;
     }
-    const review = reviewCreative({
-      spec,
-      evidence: input.evidence,
-      width: rendered.width,
-      height: rendered.height,
-      productPixelsPreserved: exact ? rendered.productPixelsPreserved : true,
-      logoPresent: spec.logoAssetId ? rendered.logoPresent : true,
-      providerId: choice.provider.id,
-      tier: input.tier,
-    });
-    if (review.accepted) {
+    const direction = directed.source === "brief"
+      ? "Direction source: brief compiler, not a model."
+      : "Direction source: creative director model.";
+    if (exact && !rendered.segmentationUsable) {
       return {
-        status: "ready",
-        note: `${choice.reason} Quality checks passed. Aesthetic review was not run.`,
-        buffer: rendered.buffer,
-        spec,
+        status: "review_required",
+        note: `${direction} ${rendered.separations.map((item) => item.reason).join(" ")} This is not a finished professional advertisement.`,
+        buffer: null,
+        spec: rendered.spec,
         providerId: choice.provider.id,
         requests,
         spentUsd: Number(spent.toFixed(4)),
@@ -135,7 +132,51 @@ export async function runCreativeProduction(input: {
         attempts: attempt,
       };
     }
-    lastNote = review.hardFailures.join(" ");
+    const visualFailures = await inspectRenderedAd(rendered.buffer, rendered.spec);
+    const review = reviewCreative({
+      spec: rendered.spec,
+      evidence: input.evidence,
+      width: rendered.width,
+      height: rendered.height,
+      productPixelsPreserved: exact ? rendered.productPixelsPreserved : true,
+      logoPresent: rendered.spec.logoAssetId ? rendered.logoPresent : true,
+      providerId: choice.provider.id,
+      tier: input.tier,
+      segmentationUsable: rendered.segmentationUsable,
+      visualFailures,
+    });
+    if (review.accepted && input.visualReviewer) {
+      const aesthetic = await input.visualReviewer(rendered.buffer, rendered.spec);
+      if (!aesthetic.accepted) {
+        lastNote = `${direction} ${aesthetic.reasons.join(" ") || "Visual review did not accept the advertisement."} A score cannot override a failed check.`;
+        continue;
+      }
+      return {
+        status: "ready",
+        note: `${direction} ${choice.reason} Hard checks passed. Visual score ${aesthetic.score ?? "unscored"} did not replace those checks.`,
+        buffer: rendered.buffer,
+        spec: rendered.spec,
+        providerId: choice.provider.id,
+        requests,
+        spentUsd: Number(spent.toFixed(4)),
+        authorizedUsd: input.authorizedUsd,
+        attempts: attempt,
+      };
+    }
+    if (review.accepted) {
+      return {
+        status: "ready",
+        note: `${direction} ${choice.reason} Hard checks passed. The visual reviewer model was not called.`,
+        buffer: rendered.buffer,
+        spec: rendered.spec,
+        providerId: choice.provider.id,
+        requests,
+        spentUsd: Number(spent.toFixed(4)),
+        authorizedUsd: input.authorizedUsd,
+        attempts: attempt,
+      };
+    }
+    lastNote = `${direction} ${review.hardFailures.join(" ")}`;
   }
   return {
     status: "review_required",

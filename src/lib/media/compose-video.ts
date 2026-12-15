@@ -35,8 +35,9 @@ export async function composeVideoAd(input: VideoLayout): Promise<Buffer> {
     const motion = isVideo
       ? "fps=30"
       : `zoompan=z='min(zoom+0.0012,1.08)':x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=192:s=${REEL_CANVAS}:fps=30`;
+    // setpts before tpad makes this ffmpeg build drop the cloned tail, so a seek past five seconds returns an empty frame.
     const timing = isVideo
-      ? "trim=duration=5,setpts=PTS-STARTPTS,setsar=1,tpad=stop_mode=clone:stop_duration=1.4"
+      ? "trim=duration=5,setsar=1,tpad=stop_mode=clone:stop_duration=2.2"
       : "setpts=PTS-STARTPTS,setsar=1";
     const filter = [
       `[0:v]${scaling},${motion},${timing}[move]`,
