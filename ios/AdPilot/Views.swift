@@ -97,11 +97,8 @@ struct HomeView: View {
     @State private var selectedAdID: String?
     @State private var notice: String?
 
-    private let page = Color(red: 0.96, green: 0.96, blue: 0.97)
-    private let ink = Color(red: 0.09, green: 0.09, blue: 0.11)
-    private let muted = Color(red: 0.42, green: 0.42, blue: 0.46)
+    /// The create-ad hero stays charcoal with light type in both appearances.
     private let card = Color(red: 0.11, green: 0.11, blue: 0.13)
-    private let purple = Color(red: 0.45, green: 0.32, blue: 0.96)
 
     var body: some View {
         NavigationStack {
@@ -111,14 +108,14 @@ struct HomeView: View {
                     VStack(alignment: .leading, spacing: 6) {
                         Text(Copy.text("Overview", "نظرة عامة", language: model.language))
                             .font(.system(size: 34, weight: .bold))
-                            .foregroundStyle(ink)
+                            .foregroundStyle(AppColor.foreground)
                         Text(Copy.text(
                             "Submit an ad and track its progress.",
                             "أرسل إعلاناً وتابع تقدمه.",
                             language: model.language
                         ))
                         .font(AppFont.secondary)
-                        .foregroundStyle(muted)
+                        .foregroundStyle(AppColor.mutedForeground)
                     }
                     submissionCard
                     recentAds
@@ -127,13 +124,13 @@ struct HomeView: View {
                     if let notice {
                         Text(notice)
                             .font(AppFont.caption)
-                            .foregroundStyle(muted)
+                            .foregroundStyle(AppColor.mutedForeground)
                     }
                 }
                 .padding(AppSpacing.lg)
             }
             .scrollDismissesKeyboard(.interactively)
-            .background(page)
+            .background(AppColor.background.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
             .fullScreenCover(isPresented: $showNewAd) { NewAdFlow() }
             .sheet(isPresented: $showPublishing) { publishingSheet }
@@ -150,13 +147,12 @@ struct HomeView: View {
                 await model.refreshLists()
             }
         }
-        .preferredColorScheme(.light)
     }
 
     private var header: some View {
         HStack(spacing: AppSpacing.sm) {
             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(purple)
+                .fill(AppColor.primary)
                 .frame(width: 36, height: 36)
                 .overlay {
                     Text("A")
@@ -166,16 +162,17 @@ struct HomeView: View {
                 .accessibilityHidden(true)
             Text(Copy.text("Ad portal", "بوابة الإعلانات", language: model.language))
                 .font(.system(size: 20, weight: .semibold))
-                .foregroundStyle(ink)
+                .foregroundStyle(AppColor.foreground)
             Spacer(minLength: AppSpacing.sm)
             Button {
                 notice = Copy.text("No notifications yet.", "لا إشعارات بعد.", language: model.language)
             } label: {
                 Image(systemName: "bell")
                     .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(ink)
+                    .foregroundStyle(AppColor.foreground)
                     .frame(width: 44, height: 44)
-                    .background(Circle().fill(Color.white))
+                    .background(Circle().fill(AppColor.card))
+                    .overlay(Circle().stroke(AppColor.border, lineWidth: 1))
             }
             .accessibilityLabel(Copy.text("Notifications", "الإشعارات", language: model.language))
         }
@@ -209,7 +206,7 @@ struct HomeView: View {
                 } label: {
                     Text(Copy.text("+ New ad", "+ إعلان جديد", language: model.language))
                         .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(ink)
+                        .foregroundStyle(Color(red: 0.09, green: 0.09, blue: 0.11))
                         .padding(.horizontal, 16)
                         .frame(minHeight: 40)
                         .background(Capsule().fill(Color.white))
@@ -235,11 +232,11 @@ struct HomeView: View {
             HStack {
                 Text(Copy.text("Recent ads", "الإعلانات الأخيرة", language: model.language))
                     .font(.system(size: 22, weight: .bold))
-                    .foregroundStyle(ink)
+                    .foregroundStyle(AppColor.foreground)
                 Spacer()
                 Button(Copy.text("View all", "عرض الكل", language: model.language)) { showAllAds = true }
                     .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(purple)
+                    .foregroundStyle(AppColor.primary)
             }
             if model.campaigns.isEmpty {
                 Text(Copy.text(
@@ -248,11 +245,12 @@ struct HomeView: View {
                     language: model.language
                 ))
                 .font(AppFont.secondary)
-                .foregroundStyle(muted)
+                .foregroundStyle(AppColor.mutedForeground)
                 .padding(AppSpacing.md)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.white)
+                .background(AppColor.card)
                 .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(AppColor.border, lineWidth: 1))
             } else {
                 ForEach(Array(model.campaigns.prefix(3))) { item in
                     Button {
@@ -262,11 +260,11 @@ struct HomeView: View {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(item.displayName)
                                     .font(.system(size: 16, weight: .semibold))
-                                    .foregroundStyle(ink)
+                                    .foregroundStyle(AppColor.foreground)
                                     .lineLimit(1)
                                 Text(statusLine(item))
                                     .font(.system(size: 13))
-                                    .foregroundStyle(muted)
+                                    .foregroundStyle(AppColor.mutedForeground)
                                     .lineLimit(2)
                             }
                             Spacer(minLength: AppSpacing.sm)
@@ -281,8 +279,9 @@ struct HomeView: View {
                         }
                         .padding(AppSpacing.md)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Color.white)
+                        .background(AppColor.card)
                         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(AppColor.border, lineWidth: 1))
                     }
                     .accessibilityHint(Copy.text("Opens this ad", "يفتح هذا الإعلان", language: model.language))
                 }
@@ -297,30 +296,31 @@ struct HomeView: View {
             HStack(spacing: AppSpacing.md) {
                 Image(systemName: "chart.bar")
                     .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(purple)
+                    .foregroundStyle(AppColor.primary)
                     .frame(width: 36, height: 36)
-                    .background(Circle().fill(purple.opacity(0.12)))
+                    .background(Circle().fill(AppColor.primary.opacity(0.12)))
                 VStack(alignment: .leading, spacing: 2) {
                     Text(Copy.text("Ad performance", "أداء الإعلانات", language: model.language))
                         .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(ink)
+                        .foregroundStyle(AppColor.foreground)
                     Text(Copy.text(
                         "Views, reach, saves, and shares for your ads",
                         "المشاهدات والوصول والحفظ والمشاركات لإعلاناتك",
                         language: model.language
                     ))
                     .font(.system(size: 13))
-                    .foregroundStyle(muted)
+                    .foregroundStyle(AppColor.mutedForeground)
                 }
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.right")
                     .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(muted)
+                    .foregroundStyle(AppColor.mutedForeground)
             }
             .padding(AppSpacing.md)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.white)
+            .background(AppColor.card)
             .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(AppColor.border, lineWidth: 1))
         }
         .buttonStyle(.plain)
         .accessibilityHint(Copy.text(
@@ -337,26 +337,27 @@ struct HomeView: View {
             HStack(spacing: AppSpacing.md) {
                 Image(systemName: "megaphone")
                     .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(purple)
+                    .foregroundStyle(AppColor.primary)
                     .frame(width: 36, height: 36)
-                    .background(Circle().fill(purple.opacity(0.12)))
+                    .background(Circle().fill(AppColor.primary.opacity(0.12)))
                 VStack(alignment: .leading, spacing: 2) {
                     Text(Copy.text("How publishing works", "كيف يعمل النشر", language: model.language))
                         .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(ink)
+                        .foregroundStyle(AppColor.foreground)
                     Text(Copy.text("From submission to social post", "من الإرسال إلى المنشور", language: model.language))
                         .font(.system(size: 13))
-                        .foregroundStyle(muted)
+                        .foregroundStyle(AppColor.mutedForeground)
                 }
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.right")
                     .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(muted)
+                    .foregroundStyle(AppColor.mutedForeground)
             }
             .padding(AppSpacing.md)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.white)
+            .background(AppColor.card)
             .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(AppColor.border, lineWidth: 1))
         }
     }
 
@@ -369,14 +370,19 @@ struct HomeView: View {
                     language: model.language
                 ))
                 .font(AppFont.secondary)
-                .foregroundStyle(ink)
+                .foregroundStyle(AppColor.foreground)
                 Spacer()
             }
             .padding(AppSpacing.lg)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(AppColor.background)
             .navigationTitle(Copy.text("How publishing works", "كيف يعمل النشر", language: model.language))
             .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(AppColor.background, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
         }
         .presentationDetents([.medium])
+        .presentationBackground(AppColor.background)
     }
 
     private func statusLine(_ item: Campaign) -> String {
@@ -636,7 +642,7 @@ struct ReelsView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color.black)
+            .background(ads.isEmpty ? AppColor.background : Color.black)
             .navigationTitle(Copy.text("Reels", "ريلز", language: model.language))
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(AppColor.background, for: .navigationBar)
@@ -880,8 +886,11 @@ private struct ReelCommentsView: View {
             .navigationTitle(local("Comments", "التعليقات"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button(local("Done", "تم")) { dismiss() } } }
+            .toolbarBackground(AppColor.background, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
             .task { await load() }
         }
+        .presentationBackground(AppColor.background)
     }
 
     private var composer: some View {
@@ -907,7 +916,7 @@ private struct ReelCommentsView: View {
         }
         .padding(.horizontal, AppSpacing.lg)
         .padding(.vertical, AppSpacing.sm)
-        .background(.regularMaterial)
+        .background(AppColor.background.ignoresSafeArea())
     }
 
     private var cleanText: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -986,8 +995,11 @@ private struct AdvertiserPage: View {
             .navigationTitle(local("Advertiser", "المعلن"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button(local("Close", "إغلاق")) { dismiss() } } }
+            .toolbarBackground(AppColor.background, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
             .task { if profile == nil { await load() } }
         }
+        .presentationBackground(AppColor.background)
     }
 
     private var header: some View {
@@ -1134,6 +1146,8 @@ private struct ReelAdDetail: View {
         }
         .background(AppColor.background)
         .navigationTitle(reel.advertiserName)
+        .toolbarBackground(AppColor.background, for: .navigationBar)
+        .toolbarBackground(.visible, for: .navigationBar)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { ShareLink(item: reel.shareURL) }
     }
@@ -1319,6 +1333,8 @@ struct BusinessTab: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(AppColor.background)
             .navigationTitle(Copy.text("My Business", "أعمالي", language: model.language))
+            .toolbarBackground(AppColor.background, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
             .toolbar {
                 Button(Copy.text("Add", "إضافة", language: model.language)) {
                     Task { _ = await model.startBusiness() }
@@ -1388,6 +1404,8 @@ struct BusinessChat: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .background(AppColor.background)
+        .toolbarBackground(AppColor.background, for: .navigationBar)
+        .toolbarBackground(.visible, for: .navigationBar)
         .task { await reload() }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active {
@@ -1703,11 +1721,6 @@ struct NewAdFlow: View {
     @State private var personalWorkspaceID: String?
     @State private var personalWorkspaceRejected = false
 
-    private let page = Color(red: 0.96, green: 0.96, blue: 0.97)
-    private let ink = Color(red: 0.09, green: 0.09, blue: 0.11)
-    private let muted = Color(red: 0.42, green: 0.42, blue: 0.46)
-    private let purple = Color(red: 0.45, green: 0.32, blue: 0.96)
-
     var body: some View {
         Group {
             if showingCampaign {
@@ -1731,8 +1744,10 @@ struct NewAdFlow: View {
                 }
                 footer
             }
-            .background(page)
+            .background(AppColor.background.ignoresSafeArea())
             .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(AppColor.background, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(Copy.text("Close", "إغلاق", language: model.language)) { dismiss() }
@@ -1740,7 +1755,6 @@ struct NewAdFlow: View {
                 }
             }
         }
-        .preferredColorScheme(.light)
         .task {
             if let id = model.activeBusiness?.id {
                 await model.loadCustomerInstagram(id)
@@ -1783,10 +1797,11 @@ struct NewAdFlow: View {
     private func stepChip(_ index: Int, _ title: String) -> some View {
         Text(title)
             .font(.system(size: 12, weight: .semibold))
-            .foregroundStyle(step == index ? .white : muted)
+            .foregroundStyle(step == index ? AppColor.primaryForeground : AppColor.mutedForeground)
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
-            .background(Capsule().fill(step == index ? purple : Color.white))
+            .background(Capsule().fill(step == index ? AppColor.primary : AppColor.card))
+            .overlay(Capsule().stroke(step == index ? Color.clear : AppColor.border, lineWidth: 1))
     }
 
     private var setup: some View {
@@ -1794,14 +1809,14 @@ struct NewAdFlow: View {
         return VStack(alignment: .leading, spacing: AppSpacing.md) {
             Text(Copy.text("Choose your creative.", "اختر المادة الإبداعية.", language: language))
                 .font(.system(size: 28, weight: .bold))
-                .foregroundStyle(ink)
+                .foregroundStyle(AppColor.foreground)
             Text(Copy.text(
                 "Use your own photo or let us create the ad.",
                 "استخدم صورتك أو دعنا ننشئ الإعلان.",
                 language: language
             ))
             .font(AppFont.secondary)
-            .foregroundStyle(muted)
+            .foregroundStyle(AppColor.mutedForeground)
             choiceCard(
                 selected: source == .photo,
                 title: Copy.text("Use my photo", "استخدم صورتي", language: language),
@@ -1814,7 +1829,7 @@ struct NewAdFlow: View {
                          ? Copy.text("Choose photo", "اختر صورة", language: language)
                          : Copy.text("Photo selected", "تم اختيار الصورة", language: language))
                         .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(purple)
+                        .foregroundStyle(AppColor.primary)
                         .frame(maxWidth: .infinity, minHeight: 44)
                 }
             }
@@ -1836,30 +1851,31 @@ struct NewAdFlow: View {
                      ? Copy.text("Choose a brand logo (optional)", "اختر شعار العلامة (اختياري)", language: language)
                      : Copy.text("Brand logo selected", "تم اختيار الشعار", language: language))
                     .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(purple)
+                    .foregroundStyle(AppColor.primary)
                     .frame(maxWidth: .infinity, minHeight: 44)
             }
             VStack(alignment: .leading, spacing: 6) {
                 Text(Copy.text("Instagram insights", "رؤى إنستغرام", language: language))
                     .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(ink)
+                    .foregroundStyle(AppColor.foreground)
                 Text(Copy.text(
                     "If you’ve analyzed a profile, we can use those insights to tailor the content we create.",
                     "إذا حلّلت ملفاً، نستخدم تلك الملاحظات لتكييف المحتوى الذي ننشئه.",
                     language: language
                 ))
                 .font(AppFont.caption)
-                .foregroundStyle(muted)
+                .foregroundStyle(AppColor.mutedForeground)
                 if let note = savedInsightLine {
                     Text(note)
                         .font(AppFont.caption)
-                        .foregroundStyle(ink)
+                        .foregroundStyle(AppColor.foreground)
                 }
             }
             .padding(AppSpacing.md)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.white)
+            .background(AppColor.card)
             .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(AppColor.border, lineWidth: 1))
         }
     }
 
@@ -1867,10 +1883,10 @@ struct NewAdFlow: View {
         VStack(alignment: .leading, spacing: AppSpacing.md) {
             Text(Copy.text("Tell us about your ad.", "أخبرنا عن إعلانك.", language: model.language))
                 .font(.system(size: 28, weight: .bold))
-                .foregroundStyle(ink)
+                .foregroundStyle(AppColor.foreground)
             Text(formatLabel)
                 .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(purple)
+                .foregroundStyle(AppColor.primary)
             labeledField(Copy.text("Ad title", "عنوان الإعلان", language: model.language), text: $title)
             labeledField(Copy.text("Ad brief", "ملخص الإعلان", language: model.language), text: $brief, axis: .vertical)
             labeledField(Copy.text("Text to display on the ad (optional)", "النص الظاهر في الإعلان (اختياري)", language: model.language), text: $overlayText)
@@ -1882,7 +1898,7 @@ struct NewAdFlow: View {
         VStack(alignment: .leading, spacing: AppSpacing.md) {
             Text(Copy.text("Review your request.", "راجع طلبك.", language: model.language))
                 .font(.system(size: 28, weight: .bold))
-                .foregroundStyle(ink)
+                .foregroundStyle(AppColor.foreground)
             reviewBlock(
                 title: Copy.text("Ad details", "تفاصيل الإعلان", language: model.language),
                 body: detailsSummary
@@ -1894,23 +1910,24 @@ struct NewAdFlow: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text(Copy.text("What happens next?", "ماذا يحدث بعد ذلك؟", language: model.language))
                     .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(ink)
+                    .foregroundStyle(AppColor.foreground)
                 Text(Copy.text(
                     "Next, review the recommended ad and its price, then tap Generate ad. Your finished image or video will appear on that screen.",
                     "راجع الفكرة المقترحة وسعرها في الخطوة التالية، ثم اضغط إنشاء الإعلان. ستظهر الصورة أو الفيديو الجاهز في الشاشة نفسها.",
                     language: model.language
                 ))
                 .font(AppFont.caption)
-                .foregroundStyle(muted)
+                .foregroundStyle(AppColor.mutedForeground)
             }
             .padding(AppSpacing.md)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.white)
+            .background(AppColor.card)
             .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(AppColor.border, lineWidth: 1))
             if showsPersonalWorkspaceNote {
                 Text(personalWorkspaceNote)
                     .font(AppFont.caption)
-                    .foregroundStyle(muted)
+                    .foregroundStyle(AppColor.mutedForeground)
                     .accessibilityLabel(personalWorkspaceNote)
             }
             if !reviewError.isEmpty {
@@ -1931,18 +1948,18 @@ struct NewAdFlow: View {
                     language: model.language
                 ))
                 .font(AppFont.caption)
-                .foregroundStyle(muted)
+                .foregroundStyle(AppColor.mutedForeground)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             Button(sending ? Copy.text("Preparing your ad…", "جارٍ تجهيز إعلانك…", language: model.language) : footerTitle) { advance() }
                 .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(.white)
+                .foregroundStyle(AppColor.primaryForeground)
                 .frame(maxWidth: .infinity, minHeight: 52)
-                .background(Capsule().fill(purple))
+                .background(Capsule().fill(AppColor.primary))
                 .disabled(!canAdvance || sending)
         }
         .padding(AppSpacing.lg)
-        .background(page)
+        .background(AppColor.background)
     }
 
     private var footerTitle: String {
@@ -2126,26 +2143,26 @@ struct NewAdFlow: View {
         Button(action: action) {
             HStack(alignment: .top, spacing: AppSpacing.sm) {
                 Image(systemName: systemImage)
-                    .foregroundStyle(selected ? purple : muted)
+                    .foregroundStyle(selected ? AppColor.primary : AppColor.mutedForeground)
                     .frame(width: 28)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(title)
                         .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(ink)
+                        .foregroundStyle(AppColor.foreground)
                     Text(subtitle)
                         .font(AppFont.caption)
-                        .foregroundStyle(muted)
+                        .foregroundStyle(AppColor.mutedForeground)
                         .multilineTextAlignment(.leading)
                 }
                 Spacer(minLength: 0)
             }
             .padding(AppSpacing.md)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.white)
+            .background(AppColor.card)
             .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .stroke(selected ? purple : Color.clear, lineWidth: 2)
+                    .stroke(selected ? AppColor.primary : AppColor.border, lineWidth: selected ? 2 : 1)
             )
         }
         .buttonStyle(.plain)
@@ -2155,10 +2172,11 @@ struct NewAdFlow: View {
         Button { format = value } label: {
             Text(title)
                 .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(format == value ? .white : ink)
+                .foregroundStyle(format == value ? AppColor.primaryForeground : AppColor.foreground)
                 .padding(.horizontal, 14)
                 .frame(minHeight: 36)
-                .background(Capsule().fill(format == value ? purple : Color.white))
+                .background(Capsule().fill(format == value ? AppColor.primary : AppColor.card))
+                .overlay(Capsule().stroke(format == value ? Color.clear : AppColor.border, lineWidth: 1))
         }
         .buttonStyle(.plain)
     }
@@ -2167,12 +2185,14 @@ struct NewAdFlow: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(label)
                 .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(ink)
+                .foregroundStyle(AppColor.foreground)
             TextField("", text: text, axis: axis)
+                .foregroundStyle(AppColor.foreground)
                 .lineLimit(axis == .vertical ? 3...6 : 1...1)
                 .padding(AppSpacing.md)
-                .background(Color.white)
+                .background(AppColor.input)
                 .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(AppColor.border, lineWidth: 1))
         }
     }
 
@@ -2181,20 +2201,21 @@ struct NewAdFlow: View {
             HStack {
                 Text(title)
                     .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(ink)
+                    .foregroundStyle(AppColor.foreground)
                 Spacer()
                 Button(Copy.text("Edit", "تعديل", language: model.language), action: edit)
                     .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(purple)
+                    .foregroundStyle(AppColor.primary)
             }
             Text(body)
                 .font(AppFont.secondary)
-                .foregroundStyle(muted)
+                .foregroundStyle(AppColor.mutedForeground)
         }
         .padding(AppSpacing.md)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.white)
+        .background(AppColor.card)
         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(AppColor.border, lineWidth: 1))
     }
 }
 
@@ -2202,53 +2223,32 @@ struct AccountView: View {
     @EnvironmentObject private var model: AppModel
     @State private var editing = false
     @State private var profiles: [ProfileInstagram] = []
-    private let page = Color(red: 0.96, green: 0.96, blue: 0.97)
-    private let ink = Color(red: 0.09, green: 0.09, blue: 0.11)
-    private let muted = Color(red: 0.42, green: 0.42, blue: 0.46)
-    private let purple = Color(red: 0.45, green: 0.32, blue: 0.96)
+    @State private var name = ""
+    @State private var loadedName = ""
+    @State private var savingName = false
+    @State private var nameError = ""
+    @AppStorage(AppearanceChoice.storageKey) private var appearanceRaw = AppearanceChoice.system.rawValue
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: AppSpacing.lg) {
-                    HStack(spacing: AppSpacing.sm) {
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .fill(purple)
-                            .frame(width: 36, height: 36)
-                            .overlay { Text("A").font(.system(size: 18, weight: .bold)).foregroundStyle(.white) }
-                        Text(Copy.text("Ad portal", "بوابة الإعلانات", language: model.language))
-                            .font(.system(size: 20, weight: .semibold))
-                            .foregroundStyle(ink)
-                        Spacer()
-                    }
-                    Text(Copy.text("Profile", "الملف", language: model.language))
+                    Text(Copy.text("Settings", "الإعدادات", language: model.language))
                         .font(.system(size: 34, weight: .bold))
-                        .foregroundStyle(ink)
-                    Text(Copy.text(
-                        "Manage your account and Instagram profiles.",
-                        "أدِر حسابك وملفات إنستغرام.",
-                        language: model.language
-                    ))
-                    .font(AppFont.secondary)
-                    .foregroundStyle(muted)
-                    Button { editing = true } label: {
-                        profileRow(
-                            title: Copy.text("Your account", "حسابك", language: model.language),
-                            subtitle: Copy.text("Edit your account details.", "عدّل تفاصيل حسابك.", language: model.language)
-                        )
-                    }
-                    .buttonStyle(.plain)
+                        .foregroundStyle(AppColor.foreground)
+                    personCard
+                    appearanceCard
                     VStack(alignment: .leading, spacing: AppSpacing.sm) {
                         Text(Copy.text("Instagram profiles", "ملفات إنستغرام", language: model.language))
                             .font(.system(size: 22, weight: .bold))
-                            .foregroundStyle(ink)
+                            .foregroundStyle(AppColor.foreground)
                         Text(Copy.text(
                             "We analyze your posts to help tailor your ads.",
                             "نحلّل منشوراتك لنكيّف إعلاناتك.",
                             language: model.language
                         ))
                         .font(AppFont.caption)
-                        .foregroundStyle(muted)
+                        .foregroundStyle(AppColor.mutedForeground)
                         Button {
                             guard let id = model.activeBusiness?.id ?? model.businesses.first?.id else {
                                 model.tab = 3
@@ -2261,7 +2261,7 @@ struct AccountView: View {
                                 .foregroundStyle(.white)
                                 .padding(.horizontal, 16)
                                 .frame(minHeight: 40)
-                                .background(Capsule().fill(purple))
+                                .background(Capsule().fill(AppColor.primary))
                         }
                         if profiles.isEmpty {
                             Text(Copy.text(
@@ -2270,16 +2270,16 @@ struct AccountView: View {
                                 language: model.language
                             ))
                             .font(AppFont.caption)
-                            .foregroundStyle(muted)
+                            .foregroundStyle(AppColor.mutedForeground)
                         } else {
                             ForEach(profiles) { profile in
                                 VStack(alignment: .leading, spacing: 8) {
                                     Text(profile.handle)
                                         .font(.system(size: 16, weight: .semibold))
-                                        .foregroundStyle(ink)
+                                        .foregroundStyle(AppColor.foreground)
                                     Text(profile.businessName)
                                         .font(AppFont.caption)
-                                        .foregroundStyle(muted)
+                                        .foregroundStyle(AppColor.mutedForeground)
                                     Button(Copy.text("Analyze profile", "حلّل الملف", language: model.language)) {
                                         Task {
                                             await model.analyzeCustomerInstagram(profile.businessId)
@@ -2287,43 +2287,194 @@ struct AccountView: View {
                                         }
                                     }
                                     .font(.system(size: 14, weight: .semibold))
-                                    .foregroundStyle(purple)
+                                    .foregroundStyle(AppColor.primary)
                                 }
                                 .padding(AppSpacing.md)
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                                .background(Color.white)
+                                .background(AppColor.card)
                                 .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                                .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(AppColor.border, lineWidth: 1))
                             }
                         }
                     }
                     VStack(alignment: .leading, spacing: 6) {
                         Text(Copy.text("What we look at", "ما ننظر إليه", language: model.language))
                             .font(.system(size: 16, weight: .semibold))
-                            .foregroundStyle(ink)
+                            .foregroundStyle(AppColor.foreground)
                         Text(Copy.text(
                             "We look at your post topics and visual style to guide the ads we create for you.",
                             "ننظر إلى مواضيع منشوراتك وأسلوبها البصري لنوجّه الإعلانات التي ننشئها لك.",
                             language: model.language
                         ))
                         .font(AppFont.caption)
-                        .foregroundStyle(muted)
+                        .foregroundStyle(AppColor.mutedForeground)
                     }
                     .padding(AppSpacing.md)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color.white)
+                    .background(AppColor.card)
                     .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(AppColor.border, lineWidth: 1))
+                    Button { editing = true } label: {
+                        profileRow(
+                            title: Copy.text("Your account", "حسابك", language: model.language),
+                            subtitle: Copy.text("Edit your account details.", "عدّل تفاصيل حسابك.", language: model.language)
+                        )
+                    }
+                    .buttonStyle(.plain)
                 }
                 .padding(AppSpacing.lg)
             }
-            .background(page)
+            .scrollDismissesKeyboard(.interactively)
+            .background(AppColor.background.ignoresSafeArea())
             .toolbar(.hidden, for: .navigationBar)
             .sheet(isPresented: $editing) { AccountEditor() }
+            .onAppear { adoptSavedName() }
+            .onChange(of: model.customer?.name) { _, _ in
+                if name == loadedName { adoptSavedName() }
+            }
             .task { await reloadProfiles() }
             .onChange(of: model.customerInstagram?.status) { _, _ in
                 Task { await reloadProfiles() }
             }
         }
-        .preferredColorScheme(.light)
+    }
+
+    private var savedName: String {
+        (model.customer?.name ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var trimmedName: String {
+        name.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var nameCanSave: Bool {
+        let next = trimmedName
+        return !savingName && next.count >= 2 && next.count <= 80 && next != savedName
+    }
+
+    private var personCard: some View {
+        VStack(alignment: .leading, spacing: AppSpacing.md) {
+            HStack(spacing: AppSpacing.md) {
+                personMark
+                if !savedName.isEmpty {
+                    Text(savedName)
+                        .font(.system(size: 22, weight: .bold))
+                        .foregroundStyle(AppColor.foreground)
+                        .lineLimit(2)
+                }
+            }
+            .accessibilityElement(children: .combine)
+            AppTextField(
+                label: Copy.text("Your name", "اسمك", language: model.language),
+                text: $name,
+                error: nameError.isEmpty ? nil : nameError
+            )
+            VStack(alignment: .leading, spacing: 4) {
+                Text(Copy.text("Email", "البريد", language: model.language))
+                    .font(AppFont.fieldLabel)
+                    .foregroundStyle(AppColor.foreground)
+                Text(accountEmail)
+                    .font(AppFont.body)
+                    .foregroundStyle(AppColor.foreground)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .textSelection(.enabled)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel(Copy.text("Email", "البريد", language: model.language))
+            .accessibilityValue(accountEmail)
+            AppButton(
+                Copy.text("Save name", "احفظ الاسم", language: model.language),
+                isLoading: savingName,
+                isEnabled: nameCanSave
+            ) {
+                Keyboard.dismiss()
+                Task { await saveName() }
+            }
+        }
+        .padding(AppSpacing.md)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(AppColor.card)
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(AppColor.border, lineWidth: 1))
+    }
+
+    private var accountEmail: String {
+        (model.customer?.email ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var personMark: some View {
+        let initial = savedName.first.map { String($0).uppercased() } ?? ""
+        return ZStack {
+            Circle().fill(AppColor.primary)
+            if initial.isEmpty {
+                Image(systemName: "person.fill")
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(AppColor.primaryForeground)
+            } else {
+                Text(initial)
+                    .font(.system(size: 20, weight: .bold))
+                    .foregroundStyle(AppColor.primaryForeground)
+            }
+        }
+        .frame(width: 52, height: 52)
+        .accessibilityHidden(true)
+    }
+
+    private func adoptSavedName() {
+        let incoming = model.customer?.name ?? ""
+        loadedName = incoming
+        name = incoming
+    }
+
+    private func saveName() async {
+        let next = trimmedName
+        guard next.count >= 2, next.count <= 80, next != savedName else { return }
+        savingName = true
+        nameError = ""
+        model.errorMessage = nil
+        await model.saveProfile(name: next)
+        savingName = false
+        if let error = model.errorMessage, !error.isEmpty {
+            nameError = error
+            model.errorMessage = nil
+            AppHaptic.notify(success: false)
+        } else {
+            adoptSavedName()
+            AppHaptic.notify(success: true)
+        }
+    }
+
+    private var appearanceSelection: Binding<AppearanceChoice> {
+        Binding(
+            get: { AppearanceChoice.stored(appearanceRaw) },
+            set: { appearanceRaw = $0.rawValue }
+        )
+    }
+
+    private var appearanceCard: some View {
+        VStack(alignment: .leading, spacing: AppSpacing.sm) {
+            Text(Copy.text("Appearance", "المظهر", language: model.language))
+                .font(.system(size: 22, weight: .bold))
+                .foregroundStyle(AppColor.foreground)
+            Text(Copy.text(
+                "System follows your iPhone setting.",
+                "النظام يتبع إعداد الآيفون.",
+                language: model.language
+            ))
+            .font(AppFont.caption)
+            .foregroundStyle(AppColor.mutedForeground)
+            Picker(Copy.text("Appearance", "المظهر", language: model.language), selection: appearanceSelection) {
+                Text(Copy.text("Light", "فاتح", language: model.language)).tag(AppearanceChoice.light)
+                Text(Copy.text("Dark", "داكن", language: model.language)).tag(AppearanceChoice.dark)
+                Text(Copy.text("System", "النظام", language: model.language)).tag(AppearanceChoice.system)
+            }
+            .pickerStyle(.segmented)
+        }
+        .padding(AppSpacing.md)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(AppColor.card)
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(AppColor.border, lineWidth: 1))
     }
 
     private func profileRow(title: String, subtitle: String) -> some View {
@@ -2331,20 +2482,21 @@ struct AccountView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(title)
                     .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(ink)
+                    .foregroundStyle(AppColor.foreground)
                 Text(subtitle)
                     .font(AppFont.caption)
-                    .foregroundStyle(muted)
+                    .foregroundStyle(AppColor.mutedForeground)
             }
             Spacer()
             Image(systemName: "chevron.right")
                 .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(muted)
+                .foregroundStyle(AppColor.mutedForeground)
         }
         .padding(AppSpacing.md)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.white)
+        .background(AppColor.card)
         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(AppColor.border, lineWidth: 1))
     }
 
     private func reloadProfiles() async {
@@ -2424,10 +2576,15 @@ private struct AccountEditor: View {
                 }
                 .padding(AppSpacing.lg)
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(AppColor.background)
             .navigationTitle(Copy.text("Your account", "حسابك", language: model.language))
             .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(AppColor.background, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
             .onAppear { name = model.customer?.name ?? "" }
         }
+        .presentationBackground(AppColor.background)
     }
 
     private var language: Binding<String> {
@@ -2472,6 +2629,8 @@ struct AgencyQueueView: View {
             }
             .background(AppColor.background)
             .navigationTitle(Copy.text("Agency Instagram", "إنستغرام الوكالة", language: model.language))
+            .toolbarBackground(AppColor.background, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
             .task { await model.loadAgencyQueue() }
             .refreshable { await model.loadAgencyQueue() }
         }
