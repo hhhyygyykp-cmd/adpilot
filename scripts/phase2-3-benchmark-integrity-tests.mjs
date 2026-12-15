@@ -101,6 +101,30 @@ test("an empty buffer is rejected and a real file keeps its measured dimensions"
   assert.equal(inspected.sha256.length, 64);
 });
 
+test("a failed call keeps its reservation unless the provider confirms it did not charge", async () => {
+  const bytes = await sharp({ create: { width: 8, height: 8, channels: 3, background: "#ffffff" } }).png().toBuffer();
+  const one = item("perfume", "perfume.png");
+  const plan = planBenchmark({
+    cases: [one],
+    files: { "perfume.png": bytes },
+    authorized: true,
+    openaiKeyPresent: true,
+    falKeyPresent: true,
+    maxUsd: 1,
+    directorCeilingUsd: 0.02,
+    reviewCeilingUsd: 0.02,
+    retries: 0,
+  });
+  const comparison = await runControlledComparison({
+    plan,
+    files: { "perfume.png": bytes },
+    produce: async () => ({ id: "perfume", pipeline: "legacy", modelId: "", width: 0, height: 0, milliseconds: 1, measuredUsd: null, inputTokens: null, outputTokens: null, error: "provider failed" }),
+  });
+  assert.match(comparison.stopped, /provider failed/);
+  assert.ok(comparison.chargedUsd > 0);
+  assert.ok(comparison.ledger.entries.every((entry) => entry.costKind !== "released"));
+});
+
 test("a missing OpenAI dollar amount stays null and still holds the ceiling", () => {
   const ledger = new SpendingLedger(0.2);
   const reserved = ledger.reserve({ id: "perfume", label: "creative director ceiling", maximumUsd: 0.05 });

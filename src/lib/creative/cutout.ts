@@ -40,11 +40,21 @@ export async function separateProduct(buffer: Buffer): Promise<ProductSeparation
   }
   const bounds = opaqueBounds(cut, width, height);
   const keptFraction = kept / pixels;
-  const usable = Boolean(bounds) && keptFraction >= 0.08 && keptFraction <= 0.85
-    && bounds!.width >= width * 0.15 && bounds!.height >= height * 0.15;
-  if (!usable) {
-    return { image: buffer, method: "original", fidelityClaim: "unverified", usable: false, reason: "Background removal did not leave a usable product. The original photograph was kept." };
+  let nearBackground = 0;
+  for (let i = 0; i < cut.length; i += 4) {
+    if (cut[i + 3] < 16) continue;
+    const distance = Math.max(
+      Math.abs(cut[i] - background[0]),
+      Math.abs(cut[i + 1] - background[1]),
+      Math.abs(cut[i + 2] - background[2]),
+    );
+    if (distance <= 48) nearBackground += 1;
   }
+  const halo = kept > 0 && nearBackground / kept > 0.2;
+  const usable = Boolean(bounds) && keptFraction >= 0.08 && keptFraction <= 0.85
+    && bounds!.width >= width * 0.15 && bounds!.height >= height * 0.15
+    && !halo;
+  if (!usable) return edgeStopped(data, width, height, buffer);
   const png = await sharp(cut, { raw: { width, height, channels: 4 } }).png().toBuffer();
   return { image: png, method: "uniform_background", fidelityClaim: "kept_pixels", usable: true, reason: "A flat background was removed. The remaining product pixels were not recolored." };
 }

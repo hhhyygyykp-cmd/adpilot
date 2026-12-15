@@ -5,6 +5,7 @@ export type ParsedResponses = {
   toolCalls: ParsedToolCall[];
   droppedCalls: number;
   usage: { inputTokens: number | null; outputTokens: number | null };
+  incompleteReason: "max_output_tokens" | "incomplete" | null;
 };
 
 function tokenCount(value: unknown): number | null {
@@ -48,10 +49,15 @@ export function parseResponsesBody(body: unknown): ParsedResponses {
     }
   }
   const usage = record.usage && typeof record.usage === "object" ? (record.usage as Record<string, unknown>) : {};
+  const details = record.incomplete_details && typeof record.incomplete_details === "object" ? (record.incomplete_details as Record<string, unknown>) : {};
+  const incompleteReason = record.status === "incomplete"
+    ? details.reason === "max_output_tokens" ? "max_output_tokens" : "incomplete"
+    : null;
   return {
     outputText: textParts.join("\n").trim(),
     toolCalls,
     droppedCalls,
     usage: { inputTokens: tokenCount(usage.input_tokens), outputTokens: tokenCount(usage.output_tokens) },
+    incompleteReason,
   };
 }

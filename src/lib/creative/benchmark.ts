@@ -126,6 +126,8 @@ export type ComparedImage = {
   inputTokens: number | null;
   outputTokens: number | null;
   error: string | null;
+  providerCalled?: boolean;
+  imageRequested?: boolean;
 };
 
 export async function inspectBenchmarkImage(buffer: Buffer): Promise<{ width: number; height: number; mime: string; bytes: number; sha256: string }> {
@@ -146,9 +148,10 @@ export async function inspectBenchmarkImage(buffer: Buffer): Promise<{ width: nu
 export async function runControlledComparison(input: {
   plan: BenchmarkPlan;
   files: Record<string, Buffer | undefined>;
+  ledger?: SpendingLedger;
   produce: (item: BenchmarkCase, pipeline: "legacy" | "engine", reference: Buffer) => Promise<ComparedImage>;
 }): Promise<{ images: ComparedImage[]; measuredUsd: number; chargedUsd: number; stopped: string | null; ledger: ReturnType<SpendingLedger["summary"]> }> {
-  const ledger = new SpendingLedger(input.plan.maxUsd);
+  const ledger = input.ledger ?? new SpendingLedger(input.plan.maxUsd);
   if (!input.plan.liveAllowed) {
     return { images: [], measuredUsd: 0, chargedUsd: 0, stopped: input.plan.blockReason ?? input.plan.errors[0] ?? "Benchmark is not allowed to call a provider.", ledger: ledger.summary() };
   }
@@ -184,8 +187,30 @@ export async function runControlledComparison(input: {
         return { images, measuredUsd: summary.measuredUsd, chargedUsd: summary.heldUsd, stopped: blocked, ledger: summary };
       }
       const image = await input.produce(item, pipeline, reference);
-      if (image.error) {
-        for (const reservationId of reservationIds) ledger.release(reservationId, image.error);
+      if (!image.error && image.providerCalled === false) {
+        for (const reservationId of reservationIds) ledger.release(reservationId, "Reused a verified local file. No provider call was made.");
+      } else if (image.error && image.imageRequested === false) {
+        labels.forEach((label, index) => {
+          const reservationId = reservationIds[index];
+          if (!reservationId) return;
+          if (/director/i.test(label)) {
+            ledger.reconcile(reservationId, {
+              measuredUsd: null,
+              inputTokens: image.inputTokens,
+              outputTokens: image.outputTokens,
+              note: `${image.error} The image provider was not called.`,
+            });
+          } else {
+            ledger.release(reservationId, "No image was requested. This line was not sent to a provider.");
+          }
+        });
+      } else if (image.error) {
+        for (const reservationId of reservationIds) {
+          ledger.reconcile(reservationId, {
+            measuredUsd: null,
+            note: `${image.error} Reservation kept because it is not confirmed that the provider did not charge.`,
+          });
+        }
       } else {
         ledger.reconcile(reservationIds[0], {
           measuredUsd: image.measuredUsd,
@@ -203,12 +228,9 @@ export async function runControlledComparison(input: {
         }
       }
       images.push(image);
-      if (image.error) {
-        const summary = ledger.summary();
-        return { images, measuredUsd: summary.measuredUsd, chargedUsd: summary.heldUsd, stopped: image.error, ledger: summary };
-      }
     }
   }
   const summary = ledger.summary();
-  return { images, measuredUsd: summary.measuredUsd, chargedUsd: summary.heldUsd, stopped: null, ledger: summary };
+  const failed = images.find((image) => image.error);
+  return { images, measuredUsd: summary.measuredUsd, chargedUsd: summary.heldUsd, stopped: failed?.error ?? null, ledger: summary };
 }

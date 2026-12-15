@@ -2,6 +2,7 @@ import "server-only";
 
 import { logProviderEvent, safeProviderReason } from "./diagnostics";
 import type { MarketingModel, ModelRequest, ModelResponse } from "./marketing-core";
+import { AGENT_MAX_OUTPUT_TOKENS, responsesRequestBody } from "../creative/model-request";
 import { parseResponsesBody } from "./responses-parse";
 
 export function createOpenAiMarketingModel(apiKey: string): MarketingModel {
@@ -17,18 +18,13 @@ export function createOpenAiMarketingModel(apiKey: string): MarketingModel {
             authorization: `Bearer ${apiKey}`,
             "content-type": "application/json",
           },
-          body: JSON.stringify({
+          body: JSON.stringify(responsesRequestBody({
             model: request.model,
-            reasoning: { effort: "low" },
             instructions: request.instructions,
             input: request.input,
-            tools: request.tools.map((tool) => ({
-              type: "function",
-              name: tool.name,
-              description: tool.description,
-              parameters: tool.parameters,
-            })),
-          }),
+            tools: request.tools,
+            maxOutputTokens: AGENT_MAX_OUTPUT_TOKENS,
+          })),
         });
         status = response.status;
         if (!response.ok) {
@@ -54,7 +50,7 @@ export function createOpenAiMarketingModel(apiKey: string): MarketingModel {
             reason: `input:${parsed.usage.inputTokens ?? 0},output:${parsed.usage.outputTokens ?? 0}`,
           });
         }
-        return { outputText: parsed.outputText, toolCalls: parsed.toolCalls };
+        return { outputText: parsed.outputText, toolCalls: parsed.toolCalls, incompleteReason: parsed.incompleteReason };
       } catch (error) {
         if (status === null) {
           logProviderEvent({

@@ -5,7 +5,8 @@ import { renderProduction } from "./layout";
 import { reviewCreative } from "./quality";
 import { inspectRenderedAd, type AestheticReview } from "./visual-review";
 import { selectImageProvider, type QualityTier } from "./providers";
-import type { CreativeProductionSpec } from "./spec";
+import { prepareCreativeLayout } from "./layout-resolve";
+import type { AdFormatName, CreativeProductionSpec } from "./spec";
 import { canvasFor } from "./spec";
 
 export type SceneCall = {
@@ -26,6 +27,8 @@ export type CreativeRun = {
   spentUsd: number;
   authorizedUsd: number;
   attempts: number;
+  diagnostic?: unknown;
+  imageRequested: boolean;
 };
 
 export async function runCreativeProduction(input: {
@@ -46,12 +49,29 @@ export async function runCreativeProduction(input: {
   visualReviewer?: (buffer: Buffer, spec: CreativeProductionSpec, tier: QualityTier) => Promise<AestheticReview>;
   logoDataUri?: string | null;
   paperScene?: Buffer;
+  canvasFormat?: AdFormatName;
 }): Promise<CreativeRun> {
   const directed = await directCreative(input);
   if (!directed.ok) {
-    return { status: "review_required", note: directed.error, buffer: null, spec: null, providerId: null, requests: [], spentUsd: 0, authorizedUsd: input.authorizedUsd, attempts: 0 };
+    return { status: "review_required", note: directed.error, buffer: null, spec: null, providerId: null, requests: [], spentUsd: 0, authorizedUsd: input.authorizedUsd, attempts: 0, diagnostic: directed.diagnostic, imageRequested: false };
   }
-  const spec = directed.spec;
+  const prepared = await prepareCreativeLayout(directed.spec, { products: input.products, logo: input.logo });
+  if (!prepared.ok) {
+    return {
+      status: "review_required",
+      note: prepared.error,
+      buffer: null,
+      spec: directed.spec,
+      providerId: null,
+      requests: [],
+      spentUsd: 0,
+      authorizedUsd: input.authorizedUsd,
+      attempts: 0,
+      diagnostic: { error: prepared.error, layout: directed.spec.layout },
+      imageRequested: false,
+    };
+  }
+  const spec = prepared.spec;
   const canvas = canvasFor(spec.format);
   const exact = spec.productPreservation === "exact";
   const quote = quoteCreativeEnvelope({
@@ -72,16 +92,18 @@ export async function runCreativeProduction(input: {
       spentUsd: 0,
       authorizedUsd: input.authorizedUsd,
       attempts: 0,
+      imageRequested: false,
     };
   }
   if (exact && input.products.length === 0) {
-    return { status: "review_required", note: "Exact product fidelity was requested, but no authorized product photograph was loaded.", buffer: null, spec, providerId: null, requests: [], spentUsd: 0, authorizedUsd: input.authorizedUsd, attempts: 0 };
+    return { status: "review_required", note: "Exact product fidelity was requested, but no authorized product photograph was loaded.", buffer: null, spec, providerId: null, requests: [], spentUsd: 0, authorizedUsd: input.authorizedUsd, attempts: 0, imageRequested: false };
   }
   const choice = selectImageProvider({ tier: input.tier, aspect: canvas.aspectRatio, referenceCount: input.products.length, exactProduct: exact });
   if (!choice.provider || !choice.request) {
-    return { status: "not_started", note: choice.reason, buffer: null, spec, providerId: null, requests: [], spentUsd: 0, authorizedUsd: input.authorizedUsd, attempts: 0 };
+    return { status: "not_started", note: choice.reason, buffer: null, spec, providerId: null, requests: [], spentUsd: 0, authorizedUsd: input.authorizedUsd, attempts: 0, imageRequested: false };
   }
   const attemptsAllowed = 1 + Math.max(0, input.retries);
+  let imageRequested = false;
   const requests: SceneCall[] = [];
   let spent = 0;
   let lastNote = "Quality review did not accept the advertisement.";
@@ -103,10 +125,14 @@ export async function runCreativeProduction(input: {
     requests.push(call);
     let scene: Buffer;
     try {
-      scene = input.paperScene && input.tier === "draft" ? input.paperScene : await input.scene(call);
+      if (input.paperScene) scene = input.paperScene;
+      else {
+        imageRequested = true;
+        scene = await input.scene(call);
+      }
     } catch (error) {
       const message = error instanceof Error ? error.message : "Image provider failed";
-      return { status: "failed", note: message, buffer: null, spec, providerId: choice.provider.id, requests, spentUsd: spent, authorizedUsd: input.authorizedUsd, attempts: attempt - 1 };
+      return { status: "failed", note: message, buffer: null, spec, providerId: choice.provider.id, requests, spentUsd: spent, authorizedUsd: input.authorizedUsd, attempts: attempt - 1, imageRequested: true };
     }
     spent += once;
     let rendered;
@@ -119,10 +145,10 @@ export async function runCreativeProduction(input: {
     const direction = directed.source === "brief"
       ? "Direction source: brief compiler, not a model."
       : "Direction source: creative director model.";
-    if (exact && (!rendered.segmentationUsable || rendered.separations.some((item) => item.fidelityClaim === "unverified"))) {
+    if (exact && !rendered.segmentationUsable) {
       return {
         status: "review_required",
-        note: `${direction} ${rendered.separations.map((item) => item.reason).join(" ")} Exact product fidelity is not claimed. This is not a finished professional advertisement.`,
+        note: `${direction} ${rendered.separations.map((item) => item.reason).join(" ")} The original photograph could not be separated, so no finished advertisement was returned.`,
         buffer: null,
         spec: rendered.spec,
         providerId: choice.provider.id,
@@ -130,6 +156,7 @@ export async function runCreativeProduction(input: {
         spentUsd: Number(spent.toFixed(4)),
         authorizedUsd: input.authorizedUsd,
         attempts: attempt,
+        imageRequested,
       };
     }
     const visualFailures = await inspectRenderedAd(rendered.buffer, rendered.spec);
@@ -156,6 +183,7 @@ export async function runCreativeProduction(input: {
         spentUsd: Number(spent.toFixed(4)),
         authorizedUsd: input.authorizedUsd,
         attempts: attempt,
+        imageRequested,
       };
     }
     if (review.accepted && input.visualReviewer) {
@@ -175,6 +203,7 @@ export async function runCreativeProduction(input: {
         spentUsd: Number(spent.toFixed(4)),
         authorizedUsd: input.authorizedUsd,
         attempts: attempt,
+        imageRequested,
       };
     }
     if (review.accepted) {
@@ -188,6 +217,7 @@ export async function runCreativeProduction(input: {
         spentUsd: Number(spent.toFixed(4)),
         authorizedUsd: input.authorizedUsd,
         attempts: attempt,
+        imageRequested,
       };
     }
     lastNote = `${direction} ${review.hardFailures.join(" ")}`;
@@ -202,5 +232,6 @@ export async function runCreativeProduction(input: {
     spentUsd: Number(spent.toFixed(4)),
     authorizedUsd: input.authorizedUsd,
     attempts: requests.length,
+    imageRequested,
   };
 }
