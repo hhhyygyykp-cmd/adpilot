@@ -247,6 +247,8 @@ export type MarketingPlan = {
   orchestrator: string;
   reusedFromHistory: string[];
   historyNote: string;
+  creativeBrief?: import("./agent/brief").CreativeBrief | null;
+  contentCalendar?: import("./agent/brief").ContentCalendar | null;
 };
 
 export type Campaign = {

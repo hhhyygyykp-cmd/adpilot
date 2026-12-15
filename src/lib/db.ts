@@ -100,7 +100,7 @@ async function applySchema(connectionString: string): Promise<void> {
 
 async function startLocal(): Promise<PGlite> {
   if (!embeddedDatabaseAllowed()) throw databaseRequiredError();
-  const dataDir = path.join(process.cwd(), "data", "pglite");
+  const dataDir = process.env.ADPILOT_PGLITE_DIR?.trim() || path.join(process.cwd(), "data", "pglite");
   try {
     await mkdir(dataDir, { recursive: true });
     return await openLocal(new PGlite(dataDir));

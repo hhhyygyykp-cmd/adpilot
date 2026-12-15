@@ -98,22 +98,12 @@ export function planStrategies(input: {
 }
 
 export function photographBrief(campaign: Pick<Campaign, "productName" | "offer" | "objective" | "audienceNote" | "formatPreference" | "originalPrompt" | "conceptSet">, business: Business): string {
+  const subject = (campaign.productName || business.name || "the product").trim();
   const selected = campaign.conceptSet?.concepts.find((item) => item.id === campaign.conceptSet?.selectedId);
-  const plan = planStrategies({
-    business,
-    facts: {
-      productName: campaign.productName,
-      offer: campaign.offer,
-      objective: campaign.objective,
-      formatPreference: campaign.formatPreference,
-      existingPhotosNote: null,
-      mustAppear: null,
-      audienceNote: campaign.audienceNote,
-    },
-    prompt: campaign.originalPrompt,
-  });
-  const lane = selected?.id ?? plan.recommendedId;
-  return plan.strategies.find((item) => item.id === lane)?.visualConcept ?? plan.strategies[0].visualConcept;
+  const stored = selected?.creativeDirection?.trim() || "";
+  const brief = (campaign.originalPrompt.match(/^Ad brief:[ \t]*(.+)$/im)?.[1] ?? "").replace(/\s+/g, " ").trim();
+  if (stored && stored.toLowerCase().includes(subject.toLowerCase())) return stored;
+  return `Make ${subject} the clear hero. ${brief}`.trim();
 }
 
 export function selectedCopy(campaign: Pick<Campaign, "productName" | "offer" | "conceptSet"> & Partial<Pick<Campaign, "mustAppear" | "originalPrompt" | "objective">>, business: Pick<Business, "name" | "category" | "productsServices">): {
