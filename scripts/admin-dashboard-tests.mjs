@@ -65,6 +65,7 @@ test("admin routes check the administrator on the server before reading data", a
     "src/app/api/admin/instagram/intake/route.ts",
     "src/app/api/admin/instagram/promotions/route.ts",
     "src/app/api/admin/instagram/promotions/[id]/route.ts",
+    "src/app/api/admin/database/backup/route.ts",
   ]) {
     const source = await readFile(file, "utf8");
     const check = source.indexOf("requireAdmin");
