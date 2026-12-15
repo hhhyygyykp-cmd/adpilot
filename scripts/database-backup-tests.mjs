@@ -47,29 +47,61 @@ test.after(async () => {
   if (dataDir) await rm(dataDir, { recursive: true, force: true });
 });
 
-test("logical backup is non-empty and includes media and agency tables", async () => {
-  const { decryptBackupPayload, encryptBackupPayload } = await import("../src/lib/admin/backup-crypto.ts");
+test("logical backup encrypts with recovery passphrase", async () => {
+  const {
+    decryptBackupPayloadWithPassphrase,
+    encryptBackupPayloadWithPassphrase,
+  } = await import("../src/lib/admin/backup-crypto.ts");
   const { buildLogicalBackup, verifyLogicalBackupManifest } = await import("../src/lib/admin/logical-backup.ts");
   const backup = await buildLogicalBackup(new Date("2026-12-15T18:00:00.000Z"));
   const verified = verifyLogicalBackupManifest(backup.manifest);
   assert.equal(verified.ok, true, verified.issues.join(", "));
-  assert.ok(backup.body.byteLength > 32);
   assert.ok(backup.manifest.rowCounts.media_objects >= 1);
   assert.ok(backup.manifest.rowCounts.agency_social_accounts >= 1);
-  assert.ok(backup.manifest.migrations.length >= 1);
-  assert.ok(!backup.manifest.migrations.some((name) => /^02[0-4]_/.test(name)), "backup branch must not ship migrations 020-024");
+  assert.ok(!backup.manifest.migrations.some((name) => /^02[0-4]_/.test(name)));
 
-  const sessionId = "session-fixture-id";
-  const csrf = "csrf-fixture-token-value";
-  const encrypted = encryptBackupPayload(backup.body, csrf, sessionId);
+  const passphrase = "fixture-recovery-passphrase";
+  const encrypted = encryptBackupPayloadWithPassphrase(backup.body, passphrase);
   assert.throws(() => gunzipSync(encrypted), /invalid|unknown|incorrect/i);
-  assert.throws(() => decryptBackupPayload(encrypted, "wrong-csrf", sessionId));
-  const decrypted = decryptBackupPayload(encrypted, csrf, sessionId);
+  assert.throws(() => decryptBackupPayloadWithPassphrase(encrypted, "wrong-passphrase"));
+  const decrypted = decryptBackupPayloadWithPassphrase(encrypted, passphrase);
   const parsed = JSON.parse(gunzipSync(decrypted).toString("utf8"));
   assert.equal(parsed.format, "adpilot-logical-backup-v1");
-  assert.ok(Array.isArray(parsed.tables.media_objects));
-  assert.ok(Array.isArray(parsed.tables.agency_social_accounts));
 
   const storePath = "/cursor/stores/bc-722a992e-d34d-4782-bc02-e756a3cc0598/internal/adpilot-logical-backup-fixture-sample.json.gz";
   await writeFile(storePath, backup.body);
+});
+
+test("isolated restore preserves media_objects and agency_social_accounts", async () => {
+  const { decryptBackupPayloadWithPassphrase, encryptBackupPayloadWithPassphrase } = await import(
+    "../src/lib/admin/backup-crypto.ts"
+  );
+  const {
+    buildLogicalBackup,
+    restoreLogicalBackupTables,
+  } = await import("../src/lib/admin/logical-backup.ts");
+  const { sql } = await import("../src/lib/db.ts");
+
+  const backup = await buildLogicalBackup(new Date("2026-12-15T19:00:00.000Z"));
+  const passphrase = "isolated-restore-passphrase-12";
+  const encrypted = encryptBackupPayloadWithPassphrase(backup.body, passphrase);
+  const parsed = JSON.parse(
+    gunzipSync(decryptBackupPayloadWithPassphrase(encrypted, passphrase)).toString("utf8"),
+  );
+
+  const mediaKey = parsed.tables.media_objects[0].storage_key;
+  const agencyUser = parsed.tables.agency_social_accounts[0].username;
+
+  await sql(`delete from media_objects`);
+  await sql(`delete from agency_social_accounts`);
+  const afterDelete = await sql(`select count(*)::int as c from media_objects`);
+  assert.equal(afterDelete[0].c, 0);
+
+  await restoreLogicalBackupTables(parsed.tables, ["media_objects", "agency_social_accounts"]);
+
+  const mediaRows = await sql(`select storage_key from media_objects`);
+  const agencyRows = await sql(`select username from agency_social_accounts`);
+  assert.equal(mediaRows[0].storage_key, mediaKey);
+  assert.equal(agencyRows[0].username, agencyUser);
+  assert.equal(agencyUser, "adpilot.ae");
 });

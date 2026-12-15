@@ -255,6 +255,17 @@ export const ar: typeof en = {
       "اربط حساب إنستغرام الاحترافي للوكالة @adpilot.ae. إذا أعادت ميتا اسماً آخر فستظهر إعدادات الوكالة ذلك الاسم الحقيقي.",
     setup6:
       "بعد الربط تحقق من اسم المستخدم وحالة الاتصال هنا. النشر يبقى خلف زر النشر الصريح. لا تنشر من هذه الصفحة.",
+    backupTitle: "نسخة احتياطية لقاعدة البيانات",
+    backupIntro:
+      "حمّل نسخة منطقية مشفرة قبل الترقيات الكبيرة. اختر عبارة استرداد تحفظها دون الاتصال—لا تُخزَّن على الخادم.",
+    backupPassphrase: "عبارة الاسترداد",
+    backupConfirm: "تأكيد العبارة",
+    backupDownload: "تحميل نسخة قاعدة البيانات",
+    backupPassphraseHint: "12 حرفاً على الأقل. ستحتاجها لفك التشفير لاحقاً.",
+    backupMismatch: "عبارات الاسترداد غير متطابقة.",
+    backupTooShort: "استخدم 12 حرفاً على الأقل.",
+    backupDecryptDoc:
+      "لفك التشفير: node scripts/decrypt-admin-backup.mjs your-backup.json.gz.enc 'your-recovery-passphrase' > backup.json.gz && gunzip -c backup.json.gz > backup.json",
     queueEmpty: "لا إعلانات في الانتظار. يوافق العميل على الإعلان النهائي أولاً ثم يظهر هنا.",
     authorize: "تفويض النشر",
     revokeAuth: "سحب التفويض",
