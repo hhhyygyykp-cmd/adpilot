@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { startLocalHttpTestServer } from "./local-http-test-server.mjs";
 import {
   CUSTOMER_INSTAGRAM_PERMISSIONS,
   HOSTED_CUSTOMER_CALLBACK,
@@ -26,7 +27,12 @@ import {
   jsonContainsTokenLeak,
 } from "../src/lib/instagram/oauth.ts";
 
-const BASE = process.env.ADPILOT_URL ?? "http://127.0.0.1:3000";
+const external = process.env.ADPILOT_URL;
+const server = external ? null : await startLocalHttpTestServer();
+const BASE = external ?? server.origin;
+test.after(async () => {
+  await server?.stop();
+});
 
 async function api(method, path, { token, csrf, body } = {}) {
   const headers = { accept: "application/json" };

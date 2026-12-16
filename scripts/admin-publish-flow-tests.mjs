@@ -42,11 +42,12 @@ test("the app publish action requires an admin and customer-approved queue item"
     "@/lib/auth": "export const requireAdmin=async()=>globalThis.routeTest.admin?{customer:{id:'admin'}}:{error:new Response('',{status:403})}",
     "@/lib/http": "export const readJson=async(r)=>r.json();export const json=(v)=>Response.json(v);export const errorJson=(error,status=400)=>Response.json({error},{status})",
     "@/lib/rate-limit": "export const clientKey=()=>'';export const rateLimit=async()=>({ok:true})",
-    "@/lib/instagram/publications": "export const authorizePublication=async()=>globalThis.routeTest.customerApproved?{id:'ad'}:{error:'Customer approval required',status:409};export const getPublicationRow=async()=>null;export const mapPublication=(v)=>v;export const declinePublication=async()=>({});export const revokeAuthorization=async()=>({});export const refreshPublicationInsights=async()=>null",
+    "@/lib/instagram/publications": "export const authorizePublication=async()=>globalThis.routeTest.customerApproved?{id:'ad'}:{error:'Customer approval required',status:409};export const approveScheduledPublication=async()=>({id:'ad'});export const updatePublicationCaption=async()=>({id:'ad'});export const getPublicationRow=async()=>null;export const mapPublication=(v)=>v;export const declinePublication=async()=>({});export const revokeAuthorization=async()=>({});export const refreshPublicationInsights=async()=>null",
     "@/lib/instagram/publish": "export const publishAuthorizedAd=async()=>{globalThis.routeTest.published=true;return {id:'ad',status:'published'}}",
+    "@/lib/instagram/distribution": "export const localInstagramPublishBlocked=()=>Boolean(globalThis.routeTest&&globalThis.routeTest.localBlocked)",
   };
   const hook = registerHooks({ resolve(specifier, context, next) {
-    if (context.parentURL?.includes("/publications/") && context.parentURL?.endsWith("/route.ts") && modules[specifier]) {
+    if (modules[specifier] && context.parentURL?.includes("/api/admin/instagram/publications/")) {
       return { shortCircuit: true, url: `data:text/javascript,${encodeURIComponent(modules[specifier])}` };
     }
     return next(specifier, context);
@@ -64,6 +65,11 @@ test("the app publish action requires an admin and customer-approved queue item"
     globalThis.routeTest = { admin: true, customerApproved: true };
     assert.equal((await (await POST(request(), context)).json()).publication.status, "published");
     assert.equal(globalThis.routeTest.published, true);
+    globalThis.routeTest = { admin: true, customerApproved: true, localBlocked: true };
+    const blocked = await POST(request(), context);
+    assert.equal(blocked.status, 409);
+    assert.match((await blocked.json()).error, /Nothing was posted/);
+    assert.notEqual(globalThis.routeTest.published, true);
   } finally {
     delete globalThis.routeTest;
     hook.deregister();
