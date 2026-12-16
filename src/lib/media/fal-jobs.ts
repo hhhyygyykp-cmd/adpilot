@@ -2,7 +2,6 @@ import "server-only";
 
 import { newId } from "../crypto";
 import { sql } from "../db";
-import { PaidGenerationApprovalRequired } from "../paid-generation";
 import { redactFalMessage } from "./fal-key";
 import { generationBudgetLimits, type FalKind } from "./fal-models";
 
@@ -45,11 +44,9 @@ export async function reserveFalJob(input: {
 }): Promise<FalJob | null> {
   const id = newId();
   const { customerUsd, globalUsd } = generationBudgetLimits();
-  const rows = await sql<(Row | { id: null }) & { approved: boolean }>(
-    `with customer_access as (
-       select paid_generation_approved from customers where id = $1 for share
-     ), approval as (
-       select exists (select 1 from customer_access where paid_generation_approved) as approved
+  const rows = await sql<Row | { id: null }>(
+    `with locked_customer as (
+       select id from customers where id = $1 for share
      ), spent as (
        select
          coalesce((
@@ -65,13 +62,14 @@ export async function reserveFalJob(input: {
          id, customer_id, kind, model_id, prompt, settings, status, cost_usd, campaign_id
        )
        select $2, $1, $3, $4, $5, $6::jsonb, 'queued', $7, $10
-       from approval, spent
-       where approval.approved
-         and ($8::numeric is null or spent.customer_total + $7::numeric <= $8::numeric)
+       from locked_customer, spent
+       where ($8::numeric is null or spent.customer_total + $7::numeric <= $8::numeric)
          and ($9::numeric is null or spent.global_total + $7::numeric <= $9::numeric)
        returning id, kind, model_id, prompt, status, request_id, media_urls, cost_usd, error, created_at
      )
-     select approval.approved, reservation.* from approval left join reservation on true`,
+     select reservation.id, reservation.kind, reservation.model_id, reservation.prompt, reservation.status,
+            reservation.request_id, reservation.media_urls, reservation.cost_usd, reservation.error, reservation.created_at
+     from locked_customer left join reservation on true`,
     [
       input.customerId,
       id,
@@ -86,8 +84,7 @@ export async function reserveFalJob(input: {
     ],
   );
   const row = rows[0];
-  if (!row?.approved) throw new PaidGenerationApprovalRequired();
-  return row.id ? mapJob(row) : null;
+  return row?.id ? mapJob(row) : null;
 }
 
 export async function attachFalRequest(id: string, requestId: string) {

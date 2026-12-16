@@ -316,7 +316,7 @@ test("a car sale ad goes from conversation to quote, approval, generation and th
 
     const owner = await request("/api/auth/register", { status: 201,
       body: { email: "seller@workflow.test", password, name: "Car Seller", accountType: "company", language: "en" } });
-    assert.equal(owner.customer.paidGenerationApproved, false);
+    assert.equal(owner.customer.paidGenerationApproved, true);
     const { newThread, send } = await workspaceFor(owner);
     const campaignId = await carAd(send);
     const campaignPath = "/api/campaigns/" + campaignId;
@@ -338,20 +338,24 @@ test("a car sale ad goes from conversation to quote, approval, generation and th
     await request(campaignPath + "/concept", { session: owner, body: { useRecommended: true } });
     const { campaign: confirmed } = await request(campaignPath + "/confirm", { session: owner, body: {} });
     const confirmation = confirmed.conversation.at(-1).text;
-    assert.match(confirmation, /paid generation isn’t enabled/);
+    assert.match(confirmation, /costs up to \$0\.25/);
+    assert.match(confirmation, /Review image quote/);
     assert.match(confirmation, /Nothing has been charged/);
-    assert.doesNotMatch(confirmation, /Review image quote/);
+    assert.doesNotMatch(confirmation, /paid generation isn’t enabled/);
 
     const blocked = (await send("where is the ad", "local_action")).messages.at(-1);
     assert.equal(blocked.reviewCampaignId, campaignId);
-    assert.match(blocked.text, /paid generation isn’t enabled/);
+    assert.match(blocked.text, /costs up to \$0\.25/);
+    assert.match(blocked.text, /Review image quote/);
+    assert.doesNotMatch(blocked.text, /paid generation isn’t enabled/);
     assert.equal("advertisements" in blocked, false);
     assert.equal(await callCount(), beforeLocal);
 
     const overstated = (await send("So what happens now with my Audi ad?")).messages.at(-1);
     assert.equal(overstated.reviewCampaignId, campaignId);
     assert.doesNotMatch(overstated.text, /is ready!/);
-    assert.match(overstated.text, /paid generation isn’t enabled/);
+    assert.match(overstated.text, /Review image quote/);
+    assert.doesNotMatch(overstated.text, /paid generation isn’t enabled/);
 
     // The same conversation for a customer approved for paid generation reaches the finished ad.
     const approved = await request("/api/auth/login", { body: { email: approvedEmail, password } });

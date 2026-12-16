@@ -5,7 +5,7 @@ import { errorJson, json, readJson } from "../http";
 import { clientKey, rateLimit } from "../rate-limit";
 import { FAL_RATE_LIMITS, type FalKind } from "./fal-models";
 import { FalRequestError, falAccount, startFalGeneration, syncFalGeneration } from "./fal-service";
-import { PAID_GENERATION_APPROVAL_REQUIRED, PaidGenerationApprovalRequired } from "../paid-generation";
+import { PaidGenerationApprovalRequired } from "../paid-generation";
 import { falBudget } from "./fal-jobs";
 
 export async function handleFalRoute(request: Request, kind: FalKind) {
@@ -18,7 +18,6 @@ export async function handleFalRoute(request: Request, kind: FalKind) {
       const job = await syncFalGeneration(auth.customer.id, kind, requestId);
       return json({ job, budget: await falBudget(auth.customer.id) });
     }
-    if (!auth.customer.paidGenerationApproved) return errorJson(PAID_GENERATION_APPROVAL_REQUIRED, 403);
     const rule = FAL_RATE_LIMITS[kind];
     const limited = await rateLimit(clientKey(request, `fal:${kind}:${auth.customer.id}`), rule.limit, rule.windowMs);
     if (!limited.ok) return errorJson("Too many generations. Try again shortly.", 429);

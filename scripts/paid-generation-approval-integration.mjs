@@ -28,7 +28,7 @@ const registered = await request("/api/auth/register", {
 assert.equal(registered.status, 201);
 const customer = registered.data;
 assert.equal(customer.customer.isAdmin, false);
-assert.equal(customer.customer.paidGenerationApproved, false);
+assert.equal(customer.customer.paidGenerationApproved, true);
 
 const login = await request("/api/auth/login", { method: "POST", body: { email: adminEmail, password: adminPassword } });
 assert.equal(login.status, 200);
@@ -38,7 +38,7 @@ const patchPath = `/api/admin/customers/${customer.customer.id}/paid-generation`
 const approve = (session, approved) => request(patchPath, { method: "PATCH", session, body: { approved } });
 const studios = ["/api/generate-image", "/api/generate-logo", "/api/generate-video"];
 const generate = (path) => request(path, { method: "POST", session: customer, body: { prompt: "Studio fixture" } });
-for (const path of studios) assert.equal((await generate(path)).status, 403, path);
+for (const path of studios) assert.equal((await generate(path)).status, 503, path);
 assert.equal((await approve(customer, true)).status, 403);
 assert.equal((await approve(admin, "true")).status, 400);
 
@@ -55,7 +55,7 @@ assert.equal(confirmed.data.campaign.status, "confirmed");
 const campaignGenerate = (authorizePaid) => request(`${campaignPath}/generate`, {
   method: "POST", session: customer, body: { authorizePaid },
 });
-assert.equal((await campaignGenerate(true)).status, 403);
+assert.notEqual((await campaignGenerate(true)).status, 403);
 const free = await campaignGenerate(false);
 assert.equal(free.data.campaign.creatives[0].provider, "local");
 
@@ -67,6 +67,6 @@ assert.equal(afterApproval.data.customer.paidGenerationApproved, true);
 for (const path of studios) assert.equal((await generate(path)).status, 503, path);
 assert.equal((await campaignGenerate(true)).status, 200);
 assert.equal((await approve(admin, false)).data.paidGenerationApproved, false);
-assert.equal((await generate(studios[0])).status, 403);
-assert.equal((await campaignGenerate(true)).status, 403);
-console.log("PASS: Open signup, reserved admin emails, administrator-only approval and revocation, paid routes, and free previews.");
+assert.equal((await generate(studios[0])).status, 503);
+assert.notEqual((await campaignGenerate(true)).status, 403);
+console.log("PASS: Open signup, reserved admin emails, generation without per-account approval, and free previews.");

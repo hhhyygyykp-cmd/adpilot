@@ -1,7 +1,6 @@
 import { requireCustomer } from "@/lib/auth";
 import { audit } from "@/lib/audit";
 import { errorJson, json, readJson } from "@/lib/http";
-import { PAID_GENERATION_APPROVAL_REQUIRED } from "@/lib/paid-generation";
 import { getBusiness } from "@/lib/queries/businesses";
 import { getCampaign } from "@/lib/queries/campaigns";
 import type { ReferencePreviewRequest } from "@/lib/types";
@@ -34,9 +33,6 @@ export async function POST(request: Request, ctx: { params: Promise<{ id: string
   if (reference) {
     if (reference.action !== "generate" && reference.action !== "render") return errorJson("Invalid reference preview action", 400);
     if (reference.action === "generate" && !authorizePaid) return errorJson("Confirm the image quote", 409);
-    if (reference.action === "generate" && !auth.customer.paidGenerationApproved) {
-      return errorJson(PAID_GENERATION_APPROVAL_REQUIRED, 403);
-    }
     const result = await generateReferencePreview({ campaign, business, request: reference });
     const updated = await getCampaign(auth.customer.id, id);
     await audit({
@@ -47,9 +43,6 @@ export async function POST(request: Request, ctx: { params: Promise<{ id: string
   }
   if ((campaign.referenceAssetIds?.length ?? 0) > 1) {
     return errorJson("Use the product reference edit quote for an ad with multiple photos.", 409);
-  }
-  if (authorizePaid && campaign.creativeSource !== "photo" && !auth.customer.paidGenerationApproved) {
-    return errorJson(PAID_GENERATION_APPROVAL_REQUIRED, 403);
   }
   const regenerateStill = Boolean(body?.regenerateStill);
   const currentQuote = regenerateStill ? campaign.mediaQuote.still.usd : campaign.mediaQuote.totalUsd;

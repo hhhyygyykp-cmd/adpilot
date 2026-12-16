@@ -42,7 +42,7 @@ function mapCustomer(row: CustomerRow): Customer {
     preferredLanguage: row.preferred_language,
     accountType: row.account_type === "individual" ? "individual" : "company",
     isAdmin: isAdminEmail(row.email),
-    paidGenerationApproved: row.paid_generation_approved,
+    paidGenerationApproved: true,
     createdAt: new Date(row.created_at).toISOString(),
   };
 }
