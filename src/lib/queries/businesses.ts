@@ -510,14 +510,18 @@ export async function replyAsBusinessAgent(input: {
     previousAgentText,
     language: input.language,
   });
-  const profileChangeRequested = Boolean(input.conversationId) && Object.keys(plan.updates).length > 0;
-  const updates = input.conversationId ? {} : { ...plan.updates };
+  const updates = { ...plan.updates };
+  const before = {
+    name: next.name, productsServices: next.productsServices, targetCustomers: next.targetCustomers,
+    location: next.location, marketingGoals: next.marketingGoals,
+  };
   for (const [key, value] of Object.entries(updates)) {
     next = applyBusinessAnswer(next, key, value);
   }
-  const grounded = (profileChangeRequested
-    ? (arabic ? "تقدر تعدّل بيانات العمل من الملف والتفضيلات المحفوظة." : "You can update the profile or your saved preferences in the workspace.")
-    : plan.reply) || fallbackBusinessReply({ text: input.text, profile: next, updates, language: input.language });
+  if (input.conversationId && Object.keys(updates).length) await rememberWorkspaceFacts(next);
+  const grounded = plan.reply || (updates.productsServices && !before.productsServices.trim()
+    ? (arabic ? `حفظت ما ذكرته: ${updates.productsServices}.` : `I saved what you told me: ${updates.productsServices}.`)
+    : fallbackBusinessReply({ text: input.text, profile: before, updates, language: input.language }));
   let reply = grounded;
   let source: ConversationSource = "local_action";
   let sourceReason = "legacy_onboarding";
@@ -533,9 +537,9 @@ export async function replyAsBusinessAgent(input: {
       if (marketing.mode === "model" && (marketing.question || !["conversation", "advice"].includes(marketing.intent ?? ""))) {
         pendingQuestion = marketing.question;
       }
-      reply = marketing.mode === "degraded" && !marketingDraftId && !isMarketingRequest(input.text) && !isHelpRequest(input.text)
-        ? grounded
-        : marketing.reply;
+      reply = input.conversationId || marketing.mode === "model" || isMarketingRequest(input.text) || isHelpRequest(input.text)
+        ? marketing.reply
+        : grounded;
       if (marketing.showCampaign && campaign) {
         if (replyContradictsCampaign(reply, campaign)) reply = campaignStateReply(campaign, replyLanguage);
         reviewCampaignId = campaign.id;
@@ -603,6 +607,17 @@ function questionFor(
   const prompt = field.prompt[language];
   if (!sense || !business.name.trim()) return prompt;
   return `${senseLine(business.name.trim(), sense, language)} ${prompt}`;
+}
+
+async function rememberWorkspaceFacts(business: Business) {
+  await sql(
+    `update businesses set
+       name = $3, category = $4, products_services = $5, description = $6,
+       target_customers = $7, location = $8, marketing_goals = $9, updated_at = now()
+     where id = $1 and customer_id = $2`,
+    [business.id, business.customerId, business.name, business.category, business.productsServices,
+      business.description, business.targetCustomers, business.location, business.marketingGoals],
+  );
 }
 
 async function persistBusiness(business: Business, complete: boolean) {

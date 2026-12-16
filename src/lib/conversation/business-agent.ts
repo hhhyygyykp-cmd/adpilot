@@ -64,7 +64,7 @@ export function extractBusinessDetails(text: string, context?: { profile: Busine
   // Never replace products that are already saved, and never store yes, no, or a request for help.
   if (!Object.keys(updates).length && context && !context.profile.productsServices) {
     const phrase = text.trim();
-    const asked = /(?:what (?:do you (?:sell|offer)|products)|what products|what do you offer|tell me about (?:your |the )?business|in your own words|products or services|ماذا تقدم|ماذا تبيع|حدّثني عن العمل|بكلامك)/i.test(context.previousAgentText);
+    const asked = /(?:what(?:['’]s| is| are)? (?:your |the )?(?:products?|services?)|what do you (?:sell|offer)|what products|products or services|شو منتجات|ما المنتجات|ماذا تبيع|ماذا تقدم|حدّثني عن العمل|بكلامك)/i.test(context.previousAgentText);
     if (asked && isProductPhrase(phrase)) updates.productsServices = phrase;
   }
   return updates;
@@ -73,7 +73,8 @@ export function extractBusinessDetails(text: string, context?: { profile: Busine
 function isProductPhrase(phrase: string): boolean {
   if (!phrase || isHelpRequest(phrase) || isYes(phrase) || isNo(phrase)) return false;
   if (/^(?:hi|hello|hey|thanks|thank you|مرحبا|مرحباً|السلام|شكرا|شكراً)$/i.test(phrase)) return false;
-  return /^[\p{L}\p{N}\s,&'-]{2,80}$/u.test(phrase);
+  const cleaned = phrase.replace(/[.!?؟]+$/u, "").trim();
+  return /^[\p{L}\p{N}\s,&'’-]+$/u.test(cleaned) && cleaned.length >= 2 && cleaned.length <= 160;
 }
 
 export function pendingProductAddition(previousAgentText: string): string | null {
