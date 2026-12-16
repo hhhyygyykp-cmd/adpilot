@@ -218,7 +218,17 @@ test("Full Live routes new conversations through guarded Luna and identify local
     const servicePath = "/api/campaigns/" + serviceId;
     await request(servicePath + "/concept", { session: owner, body: { useRecommended: true } });
     await request(servicePath + "/confirm", { session: owner, body: {} });
-    await request(servicePath + "/generate", { session: owner, body, status: 403 });
+    const serviceQuote = { ...body.referencePreview, model: serviceAd.mediaQuote.textImage.model, usd: serviceAd.mediaQuote.textImage.usd };
+    await request(servicePath + "/generate", { session: owner, body: { referencePreview: serviceQuote }, status: 409 });
+    const beforeService = await callCount();
+    const serviceArtwork = await request(servicePath + "/generate", { session: owner, body: { authorizePaid: true, referencePreview: serviceQuote } });
+    assert.equal(serviceArtwork.generation.status, "review_required", serviceArtwork.generation.note);
+    assert.equal(serviceArtwork.campaign.customerId, owner.customer.id);
+    const servicePreview = serviceArtwork.campaign.creatives[0];
+    assert.equal(servicePreview.provider, "sunburst-text-preview");
+    assert.equal((await fetch(origin + "/api/creatives/" + servicePreview.id, { headers: { authorization: "Bearer " + owner.token } })).status, 200);
+    assert.equal((await fetch(origin + "/api/creatives/" + servicePreview.id, { headers: { authorization: "Bearer " + individual.token } })).status, 404);
+    assert.equal(await callCount(), beforeService + 1);
     const legacyProduct = (await request("/api/campaigns/" + campaign.id, { session: owner })).campaign;
     assert.equal(legacyProduct.mediaQuote.textImage, undefined);
   } catch (error) {

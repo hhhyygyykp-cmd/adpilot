@@ -1,0 +1,128 @@
+import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { once } from "node:events";
+import { cp, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { hashPassword } from "../src/lib/crypto.ts";
+import { marketingValidationStore } from "./fixtures/marketing-validation-store.mjs";
+
+const repo = fileURLToPath(new URL("../", import.meta.url));
+const lockDir = path.join(tmpdir(), "adpilot-http-test-bfa9.lock");
+
+function processAlive(pid) {
+  if (!pid) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function acquireLock() {
+  for (;;) {
+    try {
+      await mkdir(lockDir);
+      await writeFile(path.join(lockDir, "pid"), String(process.pid));
+      return;
+    } catch (error) {
+      if (error?.code !== "EEXIST") throw error;
+      const pid = Number(await readFile(path.join(lockDir, "pid"), "utf8").catch(() => "0"));
+      if (!processAlive(pid)) {
+        await rm(lockDir, { recursive: true, force: true });
+        continue;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 400));
+    }
+  }
+}
+
+async function releaseLock() {
+  const pid = Number(await readFile(path.join(lockDir, "pid"), "utf8").catch(() => "0"));
+  if (pid === process.pid) await rm(lockDir, { recursive: true, force: true });
+}
+
+/** Isolated local AdPilot for HTTP tests. No provider keys and no production database. */
+export async function startLocalHttpTestServer() {
+  await acquireLock();
+  const dir = await mkdtemp(path.join(tmpdir(), "adpilot-http-test."));
+  let server;
+  try {
+    for (const entry of ["src", "migrations", "public", "assets", "package.json", "next.config.ts", "tsconfig.json"]) {
+      await cp(path.join(repo, entry), path.join(dir, entry), { recursive: true });
+    }
+    await symlink(path.join(repo, "node_modules"), path.join(dir, "node_modules"), "dir");
+    const database = path.join(dir, "db");
+    const { query, close } = await marketingValidationStore(database);
+    try {
+      await query(
+        `insert into customers (id, email, name, password_hash, preferred_language, account_type, paid_generation_approved)
+         values ($1, 'demo@adpilot.local', 'Demo Owner', $2, 'en', 'company', true)`,
+        [randomUUID(), await hashPassword("DemoPass123")],
+      );
+    } finally {
+      await close();
+    }
+    const port = await freePort();
+    const origin = `http://127.0.0.1:${port}`;
+    let log = "";
+    server = spawn(process.execPath, ["node_modules/next/dist/bin/next", "dev", "--webpack", "--hostname", "127.0.0.1", "--port", String(port)], {
+      cwd: dir,
+      stdio: ["ignore", "pipe", "pipe"],
+      env: {
+        PATH: process.env.PATH,
+        HOME: process.env.HOME,
+        TMPDIR: dir,
+        NEXT_TELEMETRY_DISABLED: "1",
+        NODE_ENV: "development",
+        ADPILOT_PGLITE_DIR: database,
+        ADMIN_EMAILS: "demo@adpilot.local",
+      },
+    });
+    for (const pipe of [server.stdout, server.stderr]) pipe.on("data", (chunk) => { log += chunk; });
+    for (let attempt = 0; attempt < 160 && !log.includes("Ready in"); attempt++) {
+      if (server.exitCode !== null) throw new Error(log.slice(-2000) || "local test server exited");
+      await new Promise((resolve) => setTimeout(resolve, 250));
+    }
+    if (!log.includes("Ready in")) throw new Error(log.slice(-2000) || "local test server did not start");
+    const health = await fetch(origin + "/api/auth/me");
+    const body = await health.json().catch(() => null);
+    if (health.status !== 200 || body?.customer !== null) {
+      throw new Error(`local test server health ${health.status}: ${JSON.stringify(body)} ${log.slice(-500)}`);
+    }
+    return {
+      origin,
+      async stop() {
+        try {
+          if (server?.exitCode === null) {
+            server.kill("SIGTERM");
+            await once(server, "exit");
+          }
+        } finally {
+          await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 150 }).catch(() => undefined);
+          await releaseLock();
+        }
+      },
+    };
+  } catch (error) {
+    if (server?.exitCode === null) server.kill("SIGTERM");
+    await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+    await releaseLock();
+    throw error;
+  }
+}
+
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const listener = createServer();
+    listener.once("error", reject);
+    listener.listen(0, "127.0.0.1", () => {
+      const address = listener.address();
+      const port = typeof address === "object" && address ? address.port : 0;
+      listener.close(() => resolve(port));
+    });
+  });
+}

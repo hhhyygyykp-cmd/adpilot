@@ -52,6 +52,7 @@ test("the campaign state never offers a quote that does not exist", () => {
   const unapproved = campaignState(campaign({}), false);
   assert.equal(unapproved.blocker, "paid_generation_not_approved");
   assert.doesNotMatch(campaignStateReply(unapproved, "en"), /Review image quote/);
+  assert.match(campaignStateReply(unapproved, "en"), /Nothing has been charged/);
   const noSubject = campaignState(campaign({ mediaQuote: { ...campaign({}).mediaQuote, textImage: undefined, imageBlocker: "needs_subject" } }), true);
   assert.equal(noSubject.stage, "blocked");
   assert.match(campaignStateReply(noSubject, "ar"), /أخبرني بما تعلن عنه/);
@@ -340,8 +341,12 @@ test("a car sale ad goes from conversation to quote, approval, generation and th
     const confirmation = confirmed.conversation.at(-1).text;
     assert.match(confirmation, /costs up to \$0\.25/);
     assert.match(confirmation, /Review image quote/);
-    assert.match(confirmation, /Nothing has been charged/);
+    assert.match(confirmation, /approve the charge/);
+    assert.doesNotMatch(confirmation, /Nothing has been charged/);
     assert.doesNotMatch(confirmation, /paid generation isn’t enabled/);
+    assert.equal(confirmed.generationStatus, "not_started");
+    assert.equal(confirmed.creatives.length, 0);
+    assert.equal(confirmed.paidImageCount, 0);
 
     const blocked = (await send("where is the ad", "local_action")).messages.at(-1);
     assert.equal(blocked.reviewCampaignId, campaignId);
