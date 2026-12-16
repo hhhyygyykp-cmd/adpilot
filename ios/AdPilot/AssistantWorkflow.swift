@@ -8,39 +8,42 @@ struct AssistantTab: View {
 
     var body: some View {
         Group {
-            if let id = model.customer?.usesPersonalWorkspace == true ? personalID : model.activeBusiness?.id {
+            if let id = chatBusinessID {
                 NavigationStack {
                     BusinessChat(businessId: id, showsTabBar: true) {
                         showBusinesses = true
                     }
                     .id(id)
                 }
-            } else if model.customer?.usesPersonalWorkspace == true {
-                if let error {
-                    VStack {
-                        Text(error)
-                        Button(Copy.text("Retry", "أعد المحاولة", language: model.language)) { Task { await load() } }
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .background(AppColor.background)
-                } else {
-                    ProgressView()
+            } else if let error {
+                VStack {
+                    Text(error)
+                    Button(Copy.text("Retry", "أعد المحاولة", language: model.language)) { Task { await load() } }
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(AppColor.background)
             } else {
-                BusinessTab()
+                ProgressView()
             }
         }
         .sheet(isPresented: $showBusinesses) { BusinessTab() }
         .task(id: model.customer?.id) { await load() }
     }
 
+    private var chatBusinessID: String? {
+        if model.customer?.usesPersonalWorkspace == true || model.activeBusiness == nil { return personalID }
+        return model.activeBusiness?.id
+    }
+
     private func load() async {
-        guard model.customer?.usesPersonalWorkspace == true else {
+        guard model.customer?.usesPersonalWorkspace == true || model.activeBusiness == nil else {
             personalID = nil
+            error = nil
             return
         }
         error = nil
-        do { personalID = try await model.ensurePersonalWorkspace() }
+        do { personalID = try await model.ensurePersonalWorkspace(unnamed: model.activeBusiness == nil) }
+        catch is CancellationError { return }
         catch { self.error = error.localizedDescription }
     }
 }

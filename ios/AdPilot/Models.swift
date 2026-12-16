@@ -540,6 +540,22 @@ struct AdminCampaign: Decodable, Identifiable {
     var customerEmail: String
     var businessName: String
     var updatedAt: String
+    var creativeId: String?
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        status = c.str(.status)
+        productName = try? c.decode(String.self, forKey: .productName)
+        customerEmail = c.str(.customerEmail)
+        businessName = c.str(.businessName)
+        updatedAt = c.str(.updatedAt)
+        creativeId = try? c.decode(String.self, forKey: .creativeId)
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, status, productName, customerEmail, businessName, updatedAt, creativeId
+    }
 }
 
 struct AdminCustomersPayload: Decodable { var customers: [AdminCustomer] }

@@ -190,6 +190,7 @@ struct APIClient {
         do {
             (data, response) = try await session.data(for: request)
         } catch {
+            if let urlError = error as? URLError, urlError.code == .cancelled { throw CancellationError() }
             let timedOut = (error as? URLError)?.code == .timedOut
             if timedOut {
                 throw APIError.gateway(appDataMessage)

@@ -163,6 +163,8 @@ private struct CampaignThumbnail: View {
     @EnvironmentObject private var model: AppModel
     var creative: Creative?
     @State private var image: UIImage?
+    @State private var failed = false
+    @State private var retry = 0
 
     var body: some View {
         Color.clear.aspectRatio(4 / 5, contentMode: .fit)
@@ -172,6 +174,18 @@ private struct CampaignThumbnail: View {
                         Image(uiImage: image).resizable().scaledToFit()
                             .frame(width: frame.size.width, height: frame.size.height)
                     }
+                } else if failed {
+                    VStack(spacing: AppSpacing.xs) {
+                        Text(Copy.text("Image could not be loaded", "تعذر تحميل الصورة", language: model.language))
+                            .appFont(.caption)
+                            .foregroundStyle(AppColor.destructive)
+                            .multilineTextAlignment(.center)
+                        Button(Copy.text("Retry image", "أعد تحميل الصورة", language: model.language)) { retry += 1 }
+                            .appFont(.caption)
+                    }
+                    .padding(AppSpacing.sm)
+                } else if creative?.kind == "image" {
+                    AppSkeleton(rows: 1)
                 } else {
                     AppColor.muted.overlay {
                         Image(systemName: creative?.kind == "video" ? "play.rectangle" : "photo")
@@ -181,18 +195,28 @@ private struct CampaignThumbnail: View {
             }
             .background(AppColor.card)
             .clipped()
-            .accessibilityHidden(true)
-            .task(id: creative?.id) {
+            .accessibilityElement(children: .combine)
+            .task(id: "\(creative?.id ?? "")-\(retry)") {
                 image = nil
-                guard let creative, creative.kind == "image", let data = try? await model.creativeData(creative.id),
-                      !Task.isCancelled, let source = CGImageSourceCreateWithData(data as CFData, nil),
-                      let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, [
-                          kCGImageSourceCreateThumbnailFromImageAlways: true,
-                          kCGImageSourceCreateThumbnailWithTransform: true,
-                          kCGImageSourceThumbnailMaxPixelSize: 600,
-                      ] as CFDictionary)
-                else { return }
-                image = UIImage(cgImage: thumbnail)
+                failed = false
+                guard let creative, creative.kind == "image" else { return }
+                do {
+                    let data = try await model.creativeData(creative.id)
+                    guard !Task.isCancelled else { return }
+                    guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+                          let thumbnail = CGImageSourceCreateThumbnailAtIndex(source, 0, [
+                            kCGImageSourceCreateThumbnailFromImageAlways: true,
+                            kCGImageSourceCreateThumbnailWithTransform: true,
+                            kCGImageSourceThumbnailMaxPixelSize: 600,
+                          ] as CFDictionary)
+                    else { failed = true; return }
+                    image = UIImage(cgImage: thumbnail)
+                } catch is CancellationError {
+                    return
+                } catch {
+                    guard !Task.isCancelled else { return }
+                    failed = true
+                }
             }
     }
 }

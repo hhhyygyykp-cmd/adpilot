@@ -298,6 +298,8 @@ struct CreativeImage: View {
                     let export = data.starts(with: [0xff, 0xd8]) ? data : jpeg
                     if (try? export.write(to: url, options: .atomic)) != nil { shareFile = url }
                 }
+            } catch is CancellationError {
+                return
             } catch {
                 guard !Task.isCancelled else { return }
                 failed = true
@@ -1507,6 +1509,8 @@ struct BusinessChat: View {
         do {
             let next = try await model.assistantCampaign(id)
             if activeCampaignID == id { currentCampaign = next }
+        } catch is CancellationError {
+            return
         } catch { businessError = error.localizedDescription }
     }
 
@@ -1533,6 +1537,8 @@ struct BusinessChat: View {
                 }
             }
             await loadCampaign()
+        } catch is CancellationError {
+            return
         } catch { businessError = error.localizedDescription }
     }
 

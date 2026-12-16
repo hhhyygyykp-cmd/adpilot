@@ -16,9 +16,16 @@ export async function GET(request: Request) {
     customer_email: string;
     business_name: string;
     updated_at: string;
+    creative_id: string | null;
   }>(
     `select c.id, c.status, c.product_name, c.offer, c.objective,
-            cu.email as customer_email, b.name as business_name, c.updated_at
+            cu.email as customer_email, b.name as business_name, c.updated_at,
+            (
+              select cc.id from campaign_creatives cc
+              where cc.campaign_id = c.id and cc.customer_id = c.customer_id and cc.kind = 'image'
+              order by cc.created_at desc
+              limit 1
+            ) as creative_id
      from campaigns c
      join customers cu on cu.id = c.customer_id
      join businesses b on b.id = c.business_id
@@ -35,6 +42,7 @@ export async function GET(request: Request) {
       customerEmail: row.customer_email,
       businessName: row.business_name,
       updatedAt: row.updated_at,
+      creativeId: row.creative_id,
     })),
   });
 }
