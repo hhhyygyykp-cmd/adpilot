@@ -145,3 +145,26 @@ export function parseJson<T>(value: unknown, fallback: T): T {
   }
   return value as T;
 }
+
+// Never replay a transaction after a lost connection or an ambiguous commit.
+export async function transaction<T>(run: (query: typeof sql) => Promise<T>): Promise<T> {
+  const urls = databaseUrls();
+  const url = urls.primary || urls.direct;
+  if (!url) {
+    await sql("select 1");
+    return (await store.local!).transaction(async tx =>
+      run(async <Row = Record<string, unknown>>(text: string, params: unknown[] = []) =>
+        (await tx.query<Row>(text, params)).rows));
+  }
+  const client = await poolFor(url).connect();
+  try {
+    await client.query("begin isolation level read committed");
+    const result = await run(async <Row = Record<string, unknown>>(text: string, params: unknown[] = []) =>
+      (await client.query(text, params)).rows as Row[]);
+    await client.query("commit");
+    return result;
+  } catch (error) {
+    await client.query("rollback");
+    throw error;
+  } finally { client.release(); }
+}

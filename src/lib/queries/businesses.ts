@@ -24,7 +24,7 @@ import { campaignState, campaignStateContext, campaignStateReply, replyContradic
 import { hasPaidGenerationApproval } from "../paid-generation";
 import { ChatWaitError } from "../agent/chat-wait";
 import { extractBusinessDetails, fallbackBusinessReply, isHelpRequest, isMarketingRequest, planBusinessTurn, providerNotice, recoverMissedFacts } from "../conversation/business-agent";
-import { isAffirmation, senseBusiness, senseLine, type BusinessSense } from "../conversation/business-sense";
+import { isAffirmation } from "../conversation/business-sense";
 import {
   BUSINESS_FIELDS,
   isSkip,
@@ -562,53 +562,6 @@ export async function replyAsBusinessAgent(input: {
   return persist(next, next.onboardingComplete);
 }
 
-function senseForTurn(name: string, fieldKey: string, answer: string, skipped: boolean): BusinessSense | null {
-  if (fieldKey === "name" || skipped || (fieldKey === "category" && isAffirmation(answer))) {
-    return senseBusiness(name);
-  }
-  if (fieldKey === "category") return senseBusiness(answer);
-  return senseBusiness(`${name} ${answer}`) ?? senseBusiness(name);
-}
-
-function applySense(
-  business: Business,
-  sense: BusinessSense | null,
-  language: Language,
-): { business: Business; sense: BusinessSense | null } {
-  if (!sense) return { business, sense: null };
-  const next = { ...business };
-  const lang = language === "ar" ? "ar" : "en";
-  let applied = false;
-  if (!next.category.trim()) {
-    next.category = sense.category[lang];
-    applied = true;
-  }
-  if (!next.productsServices.trim()) {
-    next.productsServices = sense.services[lang];
-    applied = true;
-  }
-  if (!next.description.trim()) {
-    next.description = sense.description[lang];
-    applied = true;
-  }
-  if (!next.targetCustomers.trim()) {
-    next.targetCustomers = sense.customers[lang];
-    applied = true;
-  }
-  return { business: next, sense: applied ? sense : null };
-}
-
-function questionFor(
-  business: Business,
-  field: (typeof BUSINESS_FIELDS)[number],
-  language: Language,
-  sense: BusinessSense | null,
-): string {
-  const prompt = field.prompt[language];
-  if (!sense || !business.name.trim()) return prompt;
-  return `${senseLine(business.name.trim(), sense, language)} ${prompt}`;
-}
-
 async function rememberWorkspaceFacts(business: Business) {
   await sql(
     `update businesses set
@@ -707,7 +660,7 @@ export async function continueBusinessOnboarding(input: {
 
   const spoken = input.text.trim();
   const readyToTalk =
-    Boolean(next.name.trim()) &&
+    (next.personalWorkspace || Boolean(next.name.trim())) &&
     awaiting !== "name" &&
     !input.skip &&
     !input.skipRemaining &&
@@ -771,10 +724,6 @@ export async function continueBusinessOnboarding(input: {
     next.category = "";
   }
 
-  const sensed = senseForTurn(next.name, field.key, userText, input.skip || isSkip(userText));
-  const understood = { business: next, sense: null as BusinessSense | null };
-  next = understood.business;
-
   const values = valuesFromBusiness(next);
   if (field.key === "name" && next.name) values.name = next.name;
   const remaining = BUSINESS_FIELDS.filter((item) => item.key !== field.key);
@@ -820,7 +769,7 @@ export async function continueBusinessOnboarding(input: {
     return persistBusiness(next, true);
   }
 
-  messages.push(message("agent", questionFor(next, nextField, input.language, understood.sense), nextField.key));
+  messages.push(message("agent", nextField.prompt[input.language], nextField.key));
   next.onboardingState = { ...next.onboardingState, messages, awaiting: nextField.key };
   next.onboardingComplete = false;
   return persistBusiness(next, false);

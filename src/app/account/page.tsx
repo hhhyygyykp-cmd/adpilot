@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { LanguageToggle } from "@/components/language-toggle";
 import { Shell } from "@/components/shell";
 import { useSession } from "@/components/providers";
@@ -8,11 +8,8 @@ import { api } from "@/lib/api-client";
 
 export default function AccountPage() {
   const { customer, t, refresh } = useSession();
-  const [name, setName] = useState(customer?.name ?? "");
-
-  useEffect(() => {
-    if (customer?.name) setName(customer.name);
-  }, [customer]);
+  const [draft, setDraft] = useState<{id:string; name:string}>();
+  const name = customer && draft?.id === customer.id ? draft.name : customer?.name ?? "";
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [message, setMessage] = useState("");
@@ -57,7 +54,7 @@ export default function AccountPage() {
           {t("auth.name")}
           <input
             value={name}
-            onChange={(event) => setName(event.target.value)}
+            onChange={(event) => customer && setDraft({id:customer.id,name:event.target.value})}
             className="mt-2 w-full rounded-2xl border border-[var(--line)] bg-black/20 px-4 py-3"
           />
         </label>

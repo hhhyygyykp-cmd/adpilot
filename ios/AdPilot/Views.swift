@@ -289,7 +289,8 @@ struct CreativeImage: View {
             do {
                 let data = try await model.creativeData(id)
                 guard !Task.isCancelled else { return }
-                image = UIImage(data: data)?.preparingForDisplay()
+                let decoded = UIImage(data: data)
+                image = decoded?.preparingForDisplay() ?? decoded
                 failed = image == nil
                 onLoad?(id, !failed)
                 if allowsSharing, let image, let jpeg = image.jpegData(compressionQuality: 0.98) {

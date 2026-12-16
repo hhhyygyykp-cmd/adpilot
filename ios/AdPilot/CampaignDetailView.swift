@@ -387,5 +387,5 @@ struct CampaignDetailView: View {
         }
     }
 
-    private func amount(_ value: Double) -> String { String(format: "$%.3f", value) }
+    private func amount(_ value: Double) -> String { value.formatted(.currency(code: "USD").precision(.fractionLength(2...6))) }
 }

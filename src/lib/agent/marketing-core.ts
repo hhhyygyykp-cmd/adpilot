@@ -13,7 +13,6 @@ import {
   approvedStrategies, approvedOfferFor, compactMarketingContext, dailyCalendar, excludesOffers, formatFrom, isRecurringRequest, MARKETING_INTENTS,
   MARKETING_RESPONSE_SCHEMA, draftReviewReply, requestsAdGeneration, addsAdvertisedDetail, customerWantsDraftNow, contextualArabicProducts, isContextAcknowledgement, norm, normalizeChannel, record, safeProposedCopy, requestsBothProducts, requestsNewAd, selectedCatalogProducts, supportedCTA, text, validateCampaignProposal,
 } from "./marketing-contract";
-import { replyContradictsCampaign } from "./campaign-state";
 import { nativeExecutionTools, runStructuredExecution } from "./execution-loop";
 import { assistantContextTokens, assistantTransportBytes, conversationContext, estimatedContextTokens } from "./context-budget";
 import { responsesRequestBody } from "../creative/model-request";

@@ -27,7 +27,10 @@ struct AssistantTab: View {
             }
         }
         .sheet(isPresented: $showBusinesses) { BusinessTab() }
-        .task(id: model.customer?.id) { await load() }
+        .task(id: "\(model.customer?.id ?? ""):\(model.activeBusiness?.id ?? "")") {
+            personalID = nil
+            await load()
+        }
     }
 
     private var chatBusinessID: String? {
@@ -42,7 +45,12 @@ struct AssistantTab: View {
             return
         }
         error = nil
-        do { personalID = try await model.ensurePersonalWorkspace(unnamed: model.activeBusiness == nil) }
+        guard let owner = model.customer?.id else { return }
+        do {
+            let workspace = try await model.ensurePersonalWorkspace(unnamed: model.activeBusiness == nil)
+            guard !Task.isCancelled, model.customer?.id == owner else { return }
+            personalID = workspace
+        }
         catch is CancellationError { return }
         catch { self.error = error.localizedDescription }
     }
@@ -154,13 +162,26 @@ struct AssistantWorkflow: View {
         let assetIDs: [String]
         var imageMode = "reference"
         var campaignRevision: String?
+        var serverQuote: ServerMediaQuote?
+        var request: [String:Any] {
+            var body: [String:Any] = ["authorizePaid":true,"maximumCost":usd]
+            body["revision"] = campaignRevision
+            body["quoteId"] = serverQuote?.quoteId
+            if let reference {
+                var preview: [String:Any] = ["action":"generate","imageMode":imageMode,"model":reference.model,
+                                             "usd":reference.usd,"assetIds":assetIDs]
+                preview["campaignRevision"] = campaignRevision
+                body["referencePreview"] = preview
+            }
+            return body
+        }
         var id: String { campaignID }
     }
 
     private var canGenerate: Bool { model.localTestMode != "live" }
     private var isFullLive: Bool { model.localTestMode == "full-live" }
     private func copy(_ en: String, _ ar: String) -> String { Copy.text(en, ar, language: model.language) }
-    private func amount(_ usd: Double) -> String { usd.formatted(.currency(code: "USD")) }
+    private func amount(_ usd: Double) -> String { usd.formatted(.currency(code: "USD").precision(.fractionLength(2...6))) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: AppSpacing.md) {
@@ -293,18 +314,11 @@ struct AssistantWorkflow: View {
         .alert(item: $approval) { quote in
             Alert(
                 title: Text(copy("Approve generation", "وافق على الإنشاء")),
-                message: Text(quote.modelLabel + " · " + copy("Up to ", "حتى ") + amount(quote.usd)),
+                message: Text(quote.modelLabel + " · " + copy("Up to ", "حتى ") + amount(quote.usd) + "\n" + balanceText(quote)),
                 primaryButton: .default(Text(copy("Approve charge", "وافق على التكلفة"))) {
                     Task {
-                        var body: [String: Any] = ["authorizePaid": true, "maximumCost": quote.usd]
-                        if let reference = quote.reference {
-                            var preview: [String: Any] = ["action": "generate", "imageMode": quote.imageMode, "model": reference.model,
-                                                          "usd": reference.usd, "assetIds": quote.assetIDs]
-                            if let version = quote.campaignRevision { preview["campaignRevision"] = version }
-                            body["referencePreview"] = preview
-                        }
-                        guard quote.campaignID == campaign.id else { return }
-                        await act("generate", body)
+                        guard quote.campaignID == campaign.id, quote.serverQuote != nil else { return }
+                        await act("generate", quote.request)
                     }
                 },
                 secondaryButton: .cancel(Text(copy("Cancel", "إلغاء")))
@@ -337,7 +351,7 @@ struct AssistantWorkflow: View {
     @ViewBuilder
     private func generationQuote(_ quote: MediaQuote) -> some View {
         let textMode = campaign.referenceAssetIds.isEmpty
-        let paidApproved = model.customer?.paidGenerationApproved == true
+        let paidApproved = model.customer != nil
             if let reference = textMode ? quote.textImage : quote.referenceEdit, campaign.creatives.isEmpty || campaign.pendingVisualRevision {
             let canReserve = !isFullLive || (model.localTestRemainingUSD ?? 0) >= reference.usd
             Text(copy("Image quote", "تكلفة الصورة")).appFont(.secondary, weight: .bold)
@@ -366,7 +380,7 @@ struct AssistantWorkflow: View {
             }
             AppButton(copy("Review image quote", "راجع تكلفة الصورة"), isLoading: busy,
                       isEnabled: canReserve && reference.available && paidApproved && campaign.generationStatus != "generating") {
-                approval = GenerationApproval(campaignID: campaign.id, usd: reference.usd, modelLabel: reference.label, reference: reference, assetIDs: campaign.referenceAssetIds, imageMode: textMode ? "text" : "reference", campaignRevision: campaign.updatedAt)
+                review(GenerationApproval(campaignID: campaign.id, usd: reference.usd, modelLabel: reference.label, reference: reference, assetIDs: campaign.referenceAssetIds, imageMode: textMode ? "text" : "reference", campaignRevision: campaign.updatedAt))
             }
         } else if campaign.creatives.isEmpty, let blocker = quote.imageBlocker ?? (isFullLive ? "" : nil) {
             Text(imageBlockerText(blocker, wantsVideo: quote.wantsVideo))
@@ -374,8 +388,8 @@ struct AssistantWorkflow: View {
         } else if quote.wantsVideo && campaign.creatives.isEmpty {
             Text(copy("Video quote", "تكلفة الفيديو") + " · " + amount(quote.totalUsd)).appFont(.secondary)
             AppButton(copy("Review video quote", "راجع تكلفة الفيديو"), isLoading: busy,
-                      isEnabled: quote.keyConfigured && model.customer?.paidGenerationApproved == true && campaign.generationStatus != "generating") {
-                approval = GenerationApproval(campaignID: campaign.id, usd: quote.totalUsd, modelLabel: quote.video?.label ?? "Video", reference: nil, assetIDs: [])
+                      isEnabled: quote.keyConfigured && model.customer != nil && campaign.generationStatus != "generating") {
+                review(GenerationApproval(campaignID: campaign.id, usd: quote.totalUsd, modelLabel: quote.video?.label ?? "Video", reference: nil, assetIDs: [], campaignRevision: campaign.updatedAt))
             }
         }
     }
@@ -656,6 +670,26 @@ struct AssistantWorkflow: View {
             "Nothing is posted or promoted until @adpilot.ae confirms it. Advertising spend is separate from image generation.",
             "لا يتم النشر أو الترويج قبل تأكيد @adpilot.ae. ميزانية الإعلان منفصلة عن تكلفة الصورة."
         )
+    }
+
+    private func balanceText(_ quote: GenerationApproval) -> String {
+        let available = quote.serverQuote?.budget.availableUsd ?? 0
+        return copy("Available ", "المتاح ") + amount(available) + copy(" · After ", " · بعد الحجز ") + amount(max(0,available-quote.usd))
+    }
+
+    private func review(_ quote: GenerationApproval) {
+        guard !busy else { return }
+        busy = true
+        error = nil
+        Task {
+            defer { busy = false }
+            do {
+                var offered = quote
+                offered.serverQuote = try await model.api.mediaQuote("/api/campaigns/\(quote.campaignID)/generate", body:quote.request, price:quote.usd)
+                guard campaign.id == quote.campaignID && campaign.updatedAt == quote.campaignRevision else { return }
+                approval = offered
+            } catch { self.error = error.localizedDescription }
+        }
     }
 
     private func act(_ action: String, _ body: [String: Any] = [:]) async {

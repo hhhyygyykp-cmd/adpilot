@@ -383,8 +383,12 @@ test("a car sale ad goes from conversation to quote, approval, generation and th
     assert.match(quoted.text, /illustrative/);
 
     const quote = paid.mediaQuote.textImage;
+    const offered = await request(paidPath + "/generate",{session:approved,body:{
+      quoteOnly:true,referencePreview:{action:"generate",imageMode:"text",model:quote.model,usd:quote.usd,assetIds:[]}
+    }});
+    assert.equal(offered.maximumCost,quote.usd);
     const generated = await request(paidPath + "/generate", { session: approved, body: {
-      authorizePaid: true, maximumCost: quote.usd,
+      authorizePaid: true, maximumCost: quote.usd, quoteId:offered.quoteId,
       referencePreview: { action: "generate", imageMode: "text", model: quote.model, usd: quote.usd, assetIds: [] },
     } });
     assert.equal(generated.generation.status, "review_required", generated.generation.note);

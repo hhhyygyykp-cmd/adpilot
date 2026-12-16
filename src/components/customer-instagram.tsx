@@ -21,7 +21,7 @@ export function CustomerInstagramPanel({ businessId }: { businessId: string }) {
   const params = useSearchParams();
   const [instagram, setInstagram] = useState<InstagramPublic | null>(null);
   const [error, setError] = useState("");
-  const [busy, setBusy] = useState("");
+  const [busy, setBusy] = useState(() => params.get("instagram")==="pending" && params.get("state") ? "complete" : "");
 
   const load = useCallback(async () => {
     const data = await api<{ instagram: InstagramPublic }>(
@@ -31,13 +31,16 @@ export function CustomerInstagramPanel({ businessId }: { businessId: string }) {
   }, [businessId]);
 
   useEffect(() => {
-    load().catch((err: Error) => setError(err.message));
+    const controller = new AbortController();
+    void Promise.resolve().then(() => {
+      if (!controller.signal.aborted) return load();
+    }).catch((err: Error) => setError(err.message));
+    return () => controller.abort();
   }, [load]);
 
   useEffect(() => {
     const state = params.get("state");
     if (params.get("instagram") !== "pending" || !state) return;
-    setBusy("complete");
     api(`/api/businesses/${businessId}/instagram/complete`, {
       method: "POST",
       body: JSON.stringify({ state }),

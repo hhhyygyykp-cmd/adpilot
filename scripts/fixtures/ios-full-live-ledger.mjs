@@ -3,11 +3,11 @@ import { DatabaseSync } from "node:sqlite";
 const limitMicros = 1_000_000;
 const dollars = (micros) => micros / 1_000_000;
 
-function withLedger(file, use) {
+function withLedger(file, operation) {
   const database = new DatabaseSync(file);
   try {
     database.exec("pragma busy_timeout = 5000; pragma synchronous = FULL;");
-    return use(database);
+    return operation(database);
   } finally {
     database.close();
   }

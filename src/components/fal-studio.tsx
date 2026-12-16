@@ -1,4 +1,5 @@
 "use client";
+import { confirmGeneration } from "@/lib/confirm-generation";
 
 import { useEffect, useState } from "react";
 import { api } from "@/lib/api-client";
@@ -35,7 +36,7 @@ export function FalStudio({
   initialPrompt?: string;
 }) {
   const { t, customer } = useSession();
-  const approved = customer?.paidGenerationApproved === true;
+  const approved = Boolean(customer);
   return (
     <section className="mt-10">
       <h2 className="serif text-3xl">{t("studio.title")}</h2>
@@ -87,6 +88,9 @@ function Generator({ kind, initialPrompt, approved }: { kind: Kind; initialPromp
         body.duration = duration;
         body.aspectRatio = aspectRatio;
       }
+      const approvedBody = await confirmGeneration(paths[kind], body);
+      if (!approvedBody) return;
+      Object.assign(body,approvedBody);
       let data = await api<Payload>(paths[kind], { method: "POST", body: JSON.stringify(body) });
       let current = data.job ?? null;
       setJob(current);

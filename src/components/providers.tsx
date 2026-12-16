@@ -47,7 +47,11 @@ export function Providers({
   }, []);
 
   useEffect(() => {
-    refresh().catch(() => setLoading(false));
+    const controller = new AbortController();
+    void Promise.resolve().then(() => {
+      if (!controller.signal.aborted) return refresh();
+    }).catch(() => setLoading(false));
+    return () => controller.abort();
   }, [refresh]);
 
   useEffect(() => {

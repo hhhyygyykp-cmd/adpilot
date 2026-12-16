@@ -21,7 +21,11 @@ export default function BusinessPage() {
   }
 
   useEffect(() => {
-    load().catch((err: Error) => setError(err.message));
+    const controller = new AbortController();
+    void Promise.resolve().then(() => {
+      if (!controller.signal.aborted) return load();
+    }).catch((err: Error) => setError(err.message));
+    return () => controller.abort();
   }, []);
 
   async function add() {

@@ -132,12 +132,20 @@ export async function editReferenceImage(input: {
 }
 
 
-async function readSunburstImage(result: any, receipt: Receipt, save: (receipt: Receipt) => Promise<void>, textOnly: boolean) {
+type ImageResponse = {
+  data?: { b64_json?:string }[];
+  usage?: {
+    input_tokens?:number; output_tokens?:number;
+    input_tokens_details?: {text_tokens?:number;image_tokens?:number};
+    output_tokens_details?: {text_tokens?:number;image_tokens?:number};
+  };
+};
+async function readSunburstImage(result: ImageResponse, receipt: Receipt, save: (receipt: Receipt) => Promise<void>, textOnly: boolean) {
   const usage = result.usage;
   const textIn = usage?.input_tokens_details?.text_tokens ?? (textOnly ? usage?.input_tokens : undefined);
   const imageIn = usage?.input_tokens_details?.image_tokens ?? (textOnly ? 0 : undefined);
   const imageOut = usage?.output_tokens_details?.image_tokens ?? (textOnly ? usage?.output_tokens : undefined);
-  if ([textIn, imageIn, imageOut].every((value) => Number.isSafeInteger(value) && value >= 0)
+  if (textIn !== undefined && imageIn !== undefined && imageOut !== undefined && [textIn, imageIn, imageOut].every((value) => Number.isSafeInteger(value) && value >= 0)
       && (!textOnly || (imageIn === 0 && (usage?.output_tokens_details?.text_tokens ?? 0) === 0
         && usage?.input_tokens === textIn && usage?.output_tokens === imageOut))) {
     await save({ ...receipt, usage: { textIn, imageIn, imageOut },

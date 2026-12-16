@@ -1,5 +1,6 @@
 import "server-only";
 
+import { submitAndWait, definitelyRejected } from "../media/fal-submit";
 import { fal } from "@fal-ai/client";
 import { falKeyProblem, publicFalError, readFalKey } from "../media/fal-key";
 import { attachFalRequest, finishFalJob, reserveFalJob } from "../media/fal-jobs";
@@ -24,7 +25,7 @@ export async function generateCreativeScene(call: SceneCall, customerId: string,
   });
   if (!job) throw new Error("Testing budget reached");
   try {
-    const result = await fal.subscribe(call.modelId, { input, logs: false });
+    const result = await submitAndWait(call.modelId,input,id => attachFalRequest(job.id,id));
     const data = result.data as { images?: Array<{ url?: string }> };
     const url = data.images?.[0]?.url;
     await attachFalRequest(job.id, result.requestId);
@@ -35,7 +36,7 @@ export async function generateCreativeScene(call: SceneCall, customerId: string,
     return buffer;
   } catch (error) {
     const message = publicFalError(error);
-    await finishFalJob(job.id, "failed", [], message);
+    await finishFalJob(job.id, "failed", [], message, definitelyRejected(error));
     throw new Error(message);
   }
 }

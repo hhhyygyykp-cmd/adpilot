@@ -52,7 +52,7 @@ export async function POST(request: Request) {
       business = requestedBusinessId
         ? await getBusiness(auth.customer.id, requestedBusinessId)
         : await getActiveBusiness(auth.customer.id);
-      if (!business || !business.name.trim()) {
+      if (!business || (!business.name.trim() && !business.personalWorkspace)) {
         return errorJson("Add a business profile first", 409);
       }
     }

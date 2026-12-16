@@ -1,4 +1,5 @@
 "use client";
+import { confirmGeneration } from "@/lib/confirm-generation";
 
 import Image from "next/image";
 import Link from "next/link";
@@ -14,7 +15,8 @@ import { api } from "@/lib/api-client";
 import type { Business, Campaign } from "@/lib/types";
 
 function CreateAd() {
-  const { t } = useSession();
+  const { t,customer,language } = useSession();
+  const [workspace,setWorkspace] = useState("");
   const params = useSearchParams();
   const router = useRouter();
   const id = params.get("id");
@@ -27,9 +29,19 @@ function CreateAd() {
 
   useEffect(() => {
     api<{ businesses: Business[] }>("/api/businesses")
-      .then((data) => setBusinesses(data.businesses))
+      .then(async (data) => {
+        if (!customer) return;
+        if (customer.accountType==="individual" || !data.businesses.length) {
+          const result = await api<{id:string}>("/api/account/personal-workspace",{method:"POST",body:JSON.stringify({unnamed:true})});
+          setWorkspace(result.id);
+          setBusinesses([]);
+        } else {
+          setWorkspace("");
+          setBusinesses(data.businesses);
+        }
+      })
       .catch((err: Error) => setError(err.message));
-  }, []);
+  }, [customer]);
 
   useEffect(() => {
     if (!id) return;
@@ -43,6 +55,7 @@ function CreateAd() {
   }, [id]);
 
   const active = businesses.find((item) => item.isActive) ?? businesses[0];
+  const assistantId = active?.id ?? workspace;
   const loadError = loadFailure?.id === id ? loadFailure.message : "";
   const loading = Boolean(id && !campaign && !loadError);
 
@@ -54,13 +67,16 @@ function CreateAd() {
       {error || loadError ? <p className="mt-4 text-sm text-[var(--danger)]">{error || loadError}</p> : null}
       {loading ? <p className="mt-8 text-[var(--muted)]">{t("common.loading")}</p> : null}
       {!loading && !campaign ? (
-        active ? (
+        assistantId ? (
+          <>
+          <Link className="mt-4 inline-block text-[var(--gold)]" href={`/business/${assistantId}`}>{language==="ar"?"تحدث مع المساعد":"Chat with the assistant"}</Link>
           <CampaignStartForm
-            key={active.id}
-            businessId={active.id}
+            key={assistantId}
+            businessId={assistantId}
             onStart={(created) => router.replace(`/create?id=${created.id}`)}
             className="panel mt-8 rounded-3xl p-6"
           />
+          </>
         ) : (
           <div className="mt-8">
             <p>{t("create.needBusiness")}</p>
@@ -144,9 +160,14 @@ function CreateAd() {
                       setError("");
                       setGenerating(true);
                       try {
+                        const path = `/api/campaigns/${campaign.id}/generate`;
+                        const paid = body.authorizePaid && (body.referencePreview?.action === "generate" ||
+                          (body.regenerateStill ? campaign.mediaQuote.still.usd : campaign.mediaQuote.totalUsd) > 0);
+                        const payload = paid ? await confirmGeneration(path, {...body,revision:campaign.updatedAt}) : body;
+                        if (!payload) return;
                         const data = await api<{ campaign: Campaign }>(
-                          `/api/campaigns/${campaign.id}/generate`,
-                          { method: "POST", body: JSON.stringify(body ?? {}) },
+                          path,
+                          { method: "POST", body: JSON.stringify(payload) },
                         );
                         setCampaign(data.campaign);
                       } catch (err) {

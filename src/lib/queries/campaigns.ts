@@ -1,6 +1,7 @@
 import "server-only";
 
-import { conceptIntro, emptyConceptSet, isConceptSet } from "../agent/concepts";
+import { planStrategies } from "../agent/strategies";
+import { proposeConcepts, conceptIntro, emptyConceptSet, isConceptSet } from "../agent/concepts";
 import { relevantHistory } from "../agent/context";
 import { emptyPlan, reuseFromHistory } from "../agent/orchestrator";
 import { runCampaignMarketingTurn } from "../agent/marketing-server";
@@ -521,6 +522,17 @@ export async function startCampaign(input: {
   nextConversation = ready.conversation;
   nextInterpreter = ready.interpreter;
   if (ready.concepts.concepts.length >= 1 && ready.plan.creativeBrief?.verification === "catalog_context") status = "brief_ready";
+  // The structured form already supplies a title, description and format. A
+  // local draft is selectable without claiming a verified catalog match.
+  if (!concepts.concepts.length && facts.productName &&
+      /^Ad title:[ \t]*\S.+$/mi.test(input.prompt) && /^Ad brief:[ \t]*\S.+$/mi.test(input.prompt) &&
+      /^Requested format:[ \t]*(image|video|both)\s*$/mi.test(input.prompt) && !ready.plan.creativeBrief) {
+    const local = planStrategies({business:input.business,facts,prompt:input.prompt,history});
+    concepts = proposeConcepts({business:input.business,facts,plan:ready.plan,strategies:local.strategies});
+    concepts.recommendedId = local.recommendedId;
+    nextConversation = [...conversation,message("agent",conceptIntro(input.language,concepts))];
+    status = "brief_ready";
+  }
   const resolvedFacts = resolvedCampaignFacts(facts, ready.plan.creativeBrief, ready.plan.campaignPreferences);
   const photoId = input.productPhotoAssetId || briefPhotoId(ready.plan.creativeBrief);
   await sql(

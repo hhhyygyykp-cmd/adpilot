@@ -67,7 +67,7 @@ test("logical backup encrypts with recovery passphrase", async () => {
   const parsed = JSON.parse(gunzipSync(decrypted).toString("utf8"));
   assert.equal(parsed.format, "adpilot-logical-backup-v1");
 
-  const storePath = "/cursor/stores/bc-722a992e-d34d-4782-bc02-e756a3cc0598/internal/adpilot-logical-backup-fixture-sample.json.gz";
+  const storePath = path.join(dataDir, "adpilot-logical-backup-fixture-sample.json.gz");
   await writeFile(storePath, backup.body);
 });
 

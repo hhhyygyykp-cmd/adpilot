@@ -1,5 +1,6 @@
 import "server-only";
 
+import { submitFalOnce, definitelyRejected } from "./fal-submit";
 import { fal } from "@fal-ai/client";
 import { falKeyProblem, publicFalError, readFalKey } from "./fal-key";
 import { prepareFalInput } from "./fal-input";
@@ -43,12 +44,9 @@ export async function startFalGeneration(customerId: string, kind: FalKind, body
     settings: prepared.input,
     costUsd: prepared.costUsd,
   });
-  if (!reserved) throw new FalRequestError("Testing budget reached", 402);
+  if (!reserved) throw new FalRequestError("Media balance unavailable", 402);
   try {
-    const submitted = await withRetry(() =>
-      fal.queue.submit(prepared.modelId, { input: prepared.input }),
-    );
-    const requestId = submitted.request_id;
+    const requestId = await submitFalOnce(prepared.modelId,prepared.input);
     if (!requestId) throw new Error("fal did not return a request id");
     await attachFalRequest(reserved.id, requestId);
     if (kind === "video") {
@@ -59,7 +57,7 @@ export async function startFalGeneration(customerId: string, kind: FalKind, body
     return await waitForJob(customerId, kind, requestId, 45_000);
   } catch (error) {
     if (error instanceof FalRequestError) throw error;
-    await finishFalJob(reserved.id, "failed", [], safeFalMessage(error));
+    await finishFalJob(reserved.id, "failed", [], safeFalMessage(error), definitelyRejected(error));
     throw new FalRequestError(safeFalMessage(error), 502);
   }
 }
@@ -105,7 +103,7 @@ async function pullRemote(job: FalJob): Promise<FalJob> {
         await finishFalJob(job.id, "completed", urls, null);
       }
     } else if (name === "FAILED" || name === "CANCELLED") {
-      await finishFalJob(job.id, "failed", [], `fal ${name.toLowerCase()}`);
+      await finishFalJob(job.id, "failed", [], `fal ${name.toLowerCase()}`, true);
     } else {
       await finishFalJob(job.id, name === "IN_PROGRESS" ? "in_progress" : "queued", [], null);
     }

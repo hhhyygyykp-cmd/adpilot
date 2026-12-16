@@ -1,5 +1,6 @@
 import "server-only";
 
+import { submitAndWait, definitelyRejected } from "../media/fal-submit";
 import { fal } from "@fal-ai/client";
 import {
   FAL_IMAGE_MODEL,
@@ -50,7 +51,7 @@ export async function falGenerateStill(prompt: string, customerId: string, panel
   if (!job) throw new Error("Testing budget reached");
   const jobId = job.id;
   try {
-    const result = await fal.subscribe(FAL_IMAGE_MODEL, { input, logs: false });
+    const result = await submitAndWait(FAL_IMAGE_MODEL,input,id => attachFalRequest(jobId,id));
     const urls = mediaUrls(result.data);
     await attachFalRequest(jobId, result.requestId);
     if (!urls[0]) throw new Error("fal still did not return an image");
@@ -61,7 +62,7 @@ export async function falGenerateStill(prompt: string, customerId: string, panel
     return { buffer, mimeType: mime.split(";")[0], provider: "fal", kind: "image" };
   } catch (error) {
     const message = publicFalError(error);
-    await finishFalJob(jobId, "failed", [], message);
+    await finishFalJob(jobId, "failed", [], message, definitelyRejected(error));
     throw new Error(message);
   }
 }
@@ -92,20 +93,13 @@ export async function falGenerateVideo(
   if (!job) throw new Error("Testing budget reached");
   const jobId = job.id;
   try {
-    const result = await fal.subscribe(FAL_VIDEO_MODEL, {
-      input,
-      logs: false,
-      mode: "polling",
-      onEnqueue: (requestId) => {
-        if (requestId) void attachFalRequest(jobId, requestId);
-      },
-    });
+    const result = await submitAndWait(FAL_VIDEO_MODEL,input,id => attachFalRequest(jobId,id));
     return await storedVideo(jobId, result.requestId, result.data);
   } catch (error) {
     const recovered = await videoFromRequest(jobId, requestIdOf(error));
     if (recovered) return recovered;
     const message = publicFalError(error);
-    await finishFalJob(jobId, "failed", [], message);
+    await finishFalJob(jobId, "failed", [], message, definitelyRejected(error));
     throw new Error(message);
   }
 }

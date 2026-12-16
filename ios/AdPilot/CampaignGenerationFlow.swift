@@ -38,9 +38,16 @@ struct CampaignGenerationFlow {
             throw APIError.message("The brief could not be confirmed. Try generating again.")
         }
         try validate(campaign, id: initial.id, authorizePaid: authorizePaid, maximumCost: maximumCost, regenerateStill: regenerateStill)
+        var body: [String:Any] = ["authorizePaid":authorizePaid,"video":campaign.mediaQuote?.wantsVideo ?? false,"regenerateStill":regenerateStill]
+        if authorizePaid && maximumCost > 0 {
+            body["revision"] = campaign.updatedAt
+            let offer = try await api.mediaQuote(path + "/generate",body:body,price:maximumCost)
+            body["quoteId"] = offer.quoteId
+            body["maximumCost"] = offer.maximumCost
+        }
         return try await api.send(
             "POST", path + "/generate",
-            body: ["authorizePaid": authorizePaid, "video": campaign.mediaQuote?.wantsVideo ?? false, "regenerateStill": regenerateStill],
+            body: body,
             timeout: 600
         )
     }
@@ -61,5 +68,24 @@ struct CampaignGenerationFlow {
                 throw APIError.message("The generation estimate changed. Review the updated price and generate again.")
             }
         }
+    }
+}
+
+struct ServerMediaQuote: Decodable {
+    struct Balance: Decodable { let availableUsd: Double }
+    let quoteId: String
+    let maximumCost: Double
+    let budget: Balance
+}
+
+extension APIClient {
+    func mediaQuote(_ path:String, body:[String:Any], price:Double) async throws -> ServerMediaQuote {
+        var request = body
+        request["quoteOnly"] = true
+        request["authorizePaid"] = false
+        let offer:ServerMediaQuote = try await send("POST",path,body:request)
+        guard price == offer.maximumCost else { throw APIError.message("The price changed. Review the new quote.") }
+        guard offer.budget.availableUsd >= price else { throw APIError.message("Insufficient media balance · الرصيد المتاح لا يكفي") }
+        return offer
     }
 }

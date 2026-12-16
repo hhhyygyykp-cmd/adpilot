@@ -177,9 +177,11 @@ test("Full Live routes new conversations through guarded Luna and identify local
     await request(appPath + "/concept", { session: individual, body: { useRecommended: true } });
     await request(appPath + "/confirm", { session: individual, body: {} });
     await request(appPath + "/generate", { session: individual, body: { referencePreview: body.referencePreview }, status: 409 });
-    const invalidQuote = await request(appPath + "/generate", { session: individual,
+    const offer = await request(appPath + "/generate",{session:individual,body:{quoteOnly:true,referencePreview:body.referencePreview}});
+    assert.equal(offer.maximumCost,.25);
+    Object.assign(body,{maximumCost:offer.maximumCost,quoteId:offer.quoteId});
+    await request(appPath + "/generate", { session: individual, status:409,
       body: { ...body, referencePreview: { ...body.referencePreview, usd: 0.01 } } });
-    assert.equal(invalidQuote.generation.status, "not_started");
     assert.equal(await callCount(), beforeNavigation);
     const artwork = await request(appPath + "/generate", { session: individual, body });
     assert.equal(artwork.generation.status, "review_required", artwork.generation.note);
@@ -201,7 +203,7 @@ test("Full Live routes new conversations through guarded Luna and identify local
     const approved = await request(appPath + "/fidelity", { session: individual, body: { creativeId: revised.id, action: "approve" } });
     assert.equal(approved.campaign.creatives[0].previewApproved, true);
     await request(appPath + "/approve", { session: individual, body: { creativeId: revised.id }, status: 403 });
-    await request(appPath + "/generate", { session: individual, body });
+    await request(appPath + "/generate", { session: individual, body, status:409 });
     assert.equal(await callCount(), beforeNavigation + 1);
     assert.equal((await sendPersonal("Where is my saved ad?", "local_action")).conversation.messages.at(-1).advertisements[0].campaignId, appDraft);
 
@@ -221,7 +223,9 @@ test("Full Live routes new conversations through guarded Luna and identify local
     const serviceQuote = { ...body.referencePreview, model: serviceAd.mediaQuote.textImage.model, usd: serviceAd.mediaQuote.textImage.usd };
     await request(servicePath + "/generate", { session: owner, body: { referencePreview: serviceQuote }, status: 409 });
     const beforeService = await callCount();
-    const serviceArtwork = await request(servicePath + "/generate", { session: owner, body: { authorizePaid: true, referencePreview: serviceQuote } });
+    const serviceOffer = await request(servicePath + "/generate",{session:owner,body:{quoteOnly:true,referencePreview:serviceQuote}});
+    assert.equal(serviceOffer.maximumCost,serviceQuote.usd);
+    const serviceArtwork = await request(servicePath + "/generate", { session: owner, body: { authorizePaid: true, referencePreview: serviceQuote,maximumCost:serviceOffer.maximumCost,quoteId:serviceOffer.quoteId } });
     assert.equal(serviceArtwork.generation.status, "review_required", serviceArtwork.generation.note);
     assert.equal(serviceArtwork.campaign.customerId, owner.customer.id);
     const servicePreview = serviceArtwork.campaign.creatives[0];

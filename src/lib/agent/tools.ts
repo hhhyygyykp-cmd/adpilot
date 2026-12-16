@@ -242,6 +242,7 @@ function hooksFor(
   _category: ReturnType<typeof detectCategory>,
 ): string[] {
   void frameworkId;
+  void _category;
   const priced = offer ? `${product} · ${offer}` : product;
   const withBrand = (line: string) => (brand ? `${brand} — ${line}` : line);
   return [priced, withBrand(product), offer ? `${product} · ${offer}` : product];

@@ -10,5 +10,5 @@ export class PaidGenerationApprovalRequired extends Error {
 
 /** Every signed-in customer can generate. The stored flag no longer blocks an account. */
 export async function hasPaidGenerationApproval(_customerId: string): Promise<boolean> {
-  return true;
+  return Boolean(_customerId);
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, type FormEvent } from "react";
+import { SpendingPanel } from "@/components/spending-panel";
 import { Shell } from "@/components/shell";
 import { useSession } from "@/components/providers";
 import { api } from "@/lib/api-client";
@@ -15,12 +16,12 @@ type Row = {
 };
 
 export default function AdminCustomersPage() {
-  const { t } = useSession();
+  const { t, language } = useSession();
   const [rows, setRows] = useState<Row[]>([]);
   const [query, setQuery] = useState("");
   const [search, setSearch] = useState("");
   const [error, setError] = useState("");
-  const [saving, setSaving] = useState("");
+  const [expanded, setExpanded] = useState("");
 
   useEffect(() => {
     const controller = new AbortController();
@@ -40,32 +41,15 @@ export default function AdminCustomersPage() {
     setSearch(query.trim());
   }
 
-  async function setApproval(row: Row) {
-    if (saving) return;
-    setSaving(row.id);
-    setError("");
-    try {
-      const status = await api<Pick<Row, "id" | "paidGenerationApproved">>(
-        `/api/admin/customers/${row.id}/paid-generation`,
-        { method: "PATCH", body: JSON.stringify({ approved: !row.paidGenerationApproved }) },
-      );
-      setRows((current) => current.map((item) => item.id === status.id ? { ...item, ...status } : item));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : t("common.error"));
-    } finally {
-      setSaving("");
-    }
-  }
-
   return (
     <Shell admin>
       <h1 className="serif text-4xl">{t("admin.customers")}</h1>
-      <p className="mt-2 text-sm text-[var(--muted)]">{t("admin.paidAccessHelp")}</p>
+      <SpendingPanel />
       <form onSubmit={findCustomers} role="search" className="mt-6 flex flex-wrap gap-2">
-        <input type="search" value={query} onChange={(event) => setQuery(event.target.value)} disabled={Boolean(saving)}
+        <input type="search" value={query} onChange={(event) => setQuery(event.target.value)}
           aria-label={t("admin.customerSearch")} placeholder={t("admin.customerSearch")}
           className="min-w-0 flex-1 rounded-full border border-[var(--line)] px-4 py-2" />
-        <button type="submit" disabled={Boolean(saving)} className="rounded-full border border-[var(--line)] px-4 py-2 text-sm">
+        <button type="submit" className="rounded-full border border-[var(--line)] px-4 py-2 text-sm">
           {t("admin.search")}
         </button>
       </form>
@@ -80,16 +64,10 @@ export default function AdminCustomersPage() {
                 {row.isAdmin ? ` · ${t("nav.admin")}` : ""}
               </p>
             </div>
-            <div className="flex flex-wrap items-center gap-3">
-              <span role="status" className={row.paidGenerationApproved ? "text-sm text-[var(--ok)]" : "text-sm text-[var(--muted)]"}>
-                {row.paidGenerationApproved ? t("admin.paidApproved") : t("admin.paidNotApproved")}
-              </span>
-              <button type="button" disabled={Boolean(saving)} onClick={() => void setApproval(row)}
-                aria-label={t(row.paidGenerationApproved ? "admin.revokeCustomer" : "admin.approveCustomer", { email: row.email })}
-                className="rounded-full border border-[var(--line)] px-4 py-2 text-sm disabled:opacity-50">
-                {saving === row.id ? t("common.loading") : t(row.paidGenerationApproved ? "admin.revokePaid" : "admin.approvePaid")}
-              </button>
-            </div>
+            <button aria-expanded={expanded===row.id} onClick={()=>setExpanded(expanded===row.id?"":row.id)}>
+              {language==="ar"?"إدارة الإنفاق":"Manage spending"}
+            </button>
+            {expanded===row.id && <SpendingPanel customerId={row.id}/>}
           </li>
         ))}
       </ul>

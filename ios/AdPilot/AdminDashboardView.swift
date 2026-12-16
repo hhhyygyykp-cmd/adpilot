@@ -148,6 +148,7 @@ struct AdminDashboardView: View {
 
     private var customers: some View {
         VStack(alignment: .leading, spacing: AppSpacing.md) {
+            SpendingEditor(customerID: nil)
             ForEach(model.adminCustomers) { customer in
                 VStack(alignment: .leading, spacing: AppSpacing.sm) {
                     Text(customer.name).appFont(.section)
@@ -155,16 +156,7 @@ struct AdminDashboardView: View {
                     if customer.isAdmin {
                         AppBadge(title: copy("Administrator", "مسؤول"), tone: .accent)
                     }
-                    AppButton(
-                        customer.paidGenerationApproved
-                            ? copy("Paid image generation is on", "توليد الصور المدفوع مفعّل")
-                            : copy("Enable paid image generation", "تفعيل توليد الصور المدفوع"),
-                        role: customer.paidGenerationApproved ? .outline : .primary,
-                        size: .medium,
-                        isEnabled: !model.busy && !customer.isAdmin
-                    ) {
-                        Task { await model.setPaidGeneration(customerId: customer.id, approved: !customer.paidGenerationApproved) }
-                    }
+                    SpendingEditor(customerID: customer.id)
                 }
                 .padding(AppSpacing.md)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -366,5 +358,105 @@ private enum AdminSection: String, CaseIterable, Identifiable {
         case .promotions: return Copy.text("Promotions", "الترويج", language: language)
         case .instagram: return Copy.text("Instagram", "إنستغرام", language: language)
         }
+    }
+}
+
+private struct SpendingEditor: View {
+    @EnvironmentObject private var model: AppModel
+    let customerID: String?
+    private struct Totals: Decodable {
+        var limitUsd: Double?
+        var spentUsd, heldUsd: Double
+        var remainingUsd: Double?
+    }
+    private struct Entry: Decodable, Identifiable {
+        let id, event, reason, createdAt: String
+        let amount: Double
+    }
+    private struct Pending: Decodable, Identifiable {
+        let id, kind: String
+        let amount: Double
+    }
+    private struct Report: Decodable {
+        let global: Totals
+        let limitUsd, remainingUsd: Double?
+        let spentUsd, heldUsd: Double
+        let paused: Bool
+        let events: [Entry]
+        let pending: [Pending]
+    }
+    @State private var report: Report?
+    @State private var amount = ""
+    @State private var reason = ""
+    @State private var busy = false
+    @State private var error = ""
+    @State private var expanded = false
+    @State private var pending: Pending?
+    private func label(_ en:String,_ ar:String) -> String { Copy.text(en,ar,language:model.language) }
+    private func usd(_ value: Double?) -> String {
+        guard let value else { return "∞" }
+        return value.formatted(.currency(code:"USD").precision(.fractionLength(2...6)))
+    }
+
+    var body: some View {
+        DisclosureGroup(isExpanded: $expanded) {
+            VStack(alignment:.leading,spacing:12) {
+                if let report {
+                    let totals = customerID == nil ? report.global : Totals(limitUsd:report.limitUsd,spentUsd:report.spentUsd,heldUsd:report.heldUsd,remainingUsd:report.remainingUsd)
+                    Text(label("Limit ", "السقف ") + usd(totals.limitUsd))
+                    Text(label("Spent ", "المصروف ") + usd(totals.spentUsd))
+                    Text(label("Held ", "المحجوز ") + usd(totals.heldUsd))
+                    Text(label("Remaining ", "المتبقي ") + usd(totals.remainingUsd))
+                    TextField(label("Reason for change", "سبب التعديل"),text:$reason)
+                    TextField(label("Lifetime limit (USD)", "السقف التراكمي بالدولار"),text:$amount).keyboardType(.decimalPad)
+                    Group {
+                        Button(label("Set limit","حفظ السقف")) {
+                            if let value = try? Double(amount, format:.number) {
+                                Task { await update(["limitUsd":value]) }
+                            } else { error = label("Enter a valid amount","أدخل مبلغاً صالحاً") }
+                        }.disabled(amount.isEmpty)
+                        if customerID != nil {
+                            Button(report.paused ? label("Resume","استئناف") : label("Pause generation","إيقاف التوليد")) {
+                                Task { await update(["paused":!report.paused]) }
+                            }
+                            ForEach(report.pending) { job in
+                                Button(label("Review ","مراجعة ") + job.kind + " " + usd(job.amount) + " · " + job.id) { pending = job }
+                            }
+                        }
+                    }.disabled(busy || reason.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
+                    DisclosureGroup(label("Recent activity","سجل العمليات")) {
+                        ForEach(report.events) { item in
+                            Text("\(item.createdAt.prefix(16)) · \(item.event) · \(usd(item.amount)) \(item.reason)").font(.caption)
+                        }
+                    }
+                }
+                if busy { ProgressView() }
+                if !error.isEmpty { Text(error).foregroundStyle(.red) }
+                Button(label("Refresh","تحديث")) { Task { await update() } }.disabled(busy)
+            }.textFieldStyle(.roundedBorder).padding(.vertical,8)
+        } label: {
+            Text(customerID == nil ? label("Global media spending","الإنفاق الإجمالي للوسائط") : label("Manage spending","إدارة الإنفاق"))
+        }
+        .task(id:expanded) { if expanded { await update() } }
+        .alert(item:$pending) { job in
+            Alert(title:Text(label("Verified provider billing?","تم التحقق من فاتورة المزوّد؟")),message:Text(job.id),
+                  primaryButton:.default(Text(label("Confirm charge","تأكيد الخصم"))) { Task { await update(["jobId":job.id,"charged":true]) } },
+                  secondaryButton:.destructive(Text(label("Release hold","تحرير الحجز"))) { Task { await update(["jobId":job.id,"charged":false]) } })
+        }
+    }
+
+    private func update(_ change:[String:Any]? = nil) async {
+        guard !busy else { return }
+        busy = true
+        error = ""
+        defer { busy = false }
+        do {
+            var body = change
+            body?["customerId"] = customerID
+            body?["reason"] = reason
+            let query = customerID.map { [URLQueryItem(name:"customerId",value:$0)] } ?? []
+            report = try await model.api.send(change == nil ? "GET" : "PATCH","/api/admin/spending",body:body,query:query)
+            if change != nil { amount = ""; reason = "" }
+        } catch { self.error = error.localizedDescription }
     }
 }

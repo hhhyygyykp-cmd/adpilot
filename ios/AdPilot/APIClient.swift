@@ -145,7 +145,8 @@ struct APIClient {
         var request = URLRequest(url: endpoint(path, query: query), timeoutInterval: timeout)
         request.httpMethod = method
         request.cachePolicy = .reloadIgnoringLocalCacheData
-        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        let media = path.hasPrefix("/api/creatives/") || path.hasPrefix("/api/assets/")
+        request.setValue(media ? "image/*,video/*,application/octet-stream" : "application/json", forHTTPHeaderField: "Accept")
         request.setValue("no-store", forHTTPHeaderField: "Cache-Control")
         if let token, !token.isEmpty {
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")

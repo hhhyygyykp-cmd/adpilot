@@ -20,7 +20,6 @@ import { runCreativeProduction } from "../creative/pipeline";
 import { createOpenAiVisualReviewer } from "../creative/visual-review";
 import { DEFAULT_CREATIVE_TEXT_MODEL } from "../agent/runtime";
 import { composeProductPhotoAd, composeStillAd } from "../media/compose-still";
-import { imagePanels } from "../media/image-layout";
 import { composeVideoAd } from "../media/compose-video";
 import { downloadFalFile, falGenerateVideo } from "../media/fal";
 import { findCompletedFalVideos } from "../media/fal-recover";
@@ -289,9 +288,10 @@ export async function generateCampaignMedia(input: {
   const started = await sql<{ id: string }>(
     `update campaigns set generation_status = 'generating', generation_note = '', updated_at = now()
      where id = $1 and customer_id = $2
-       and (not $3::boolean or generation_status <> 'generating' or updated_at < now() - interval '15 minutes')
+       and status='confirmed' and date_trunc('milliseconds',updated_at)=$3::timestamptz
+       and (generation_status <> 'generating' or updated_at < now() - interval '15 minutes')
      returning id`,
-    [campaign.id, campaign.customerId, Boolean(campaign.productPhotoAssetId || imagePanels(campaign.originalPrompt))],
+    [campaign.id, campaign.customerId, campaign.updatedAt],
   );
   if (started.length === 0) return { status: "generating", note: "This ad is already being edited." };
 
@@ -448,7 +448,7 @@ export async function generateReferencePreview(input: {
        ))
      returning id`, [campaign.id, campaign.customerId, textMode && request.action === "generate",
       campaign.marketingPlan?.campaignPreferences?.pendingVisualRevision === true,
-      request.action === "generate" ? request.campaignRevision ?? null : null],
+      request.action === "generate" ? request.campaignRevision ?? campaign.updatedAt : null],
   );
   if (!started.length) return { status: campaign.generationStatus, note: "This image is already saved, being generated, or awaiting a provider receipt." };
   let jobId: string | null = null;
@@ -495,9 +495,14 @@ export async function generateReferencePreview(input: {
       providerStarted = true;
       const receipt: Parameters<typeof generateSunburstImage>[0]["receipt"] = async (receipt) => {
         providerStatus = receipt.status;
+        // Never debit the customer above the authorized price. Retain the
+        // receipt and freeze further purchases on unexpected provider pricing.
+        if (receipt.calculatedUsd !== null && receipt.calculatedUsd > quote.usd) {
+          await sql("update media_spending_policy set ceiling=0 where id=1");
+        }
         await sql(
           `update fal_generations set request_id = $2, settings = settings || $3::jsonb,
-             cost_usd = coalesce($4::numeric, cost_usd), updated_at = now() where id = $1`,
+             cost_usd = least(cost_usd,coalesce($4::numeric, cost_usd)), updated_at = now() where id = $1`,
           [job.id, receipt.requestId, JSON.stringify(receipt), receipt.calculatedUsd],
         );
       };
@@ -665,8 +670,8 @@ async function runFlaggedCreative(input: {
     productDataUris: products.map((buffer) => `data:${sniff(buffer) ?? "image/jpeg"};base64,${buffer.toString("base64")}`),
     logo: input.brand.logo,
     accent: input.business.brandColors.accent || input.business.brandColors.primary || "#e6c27a",
-    authorizedUsd: input.campaign.mediaQuote.totalUsd,
-    retries: 1,
+    authorizedUsd: input.campaign.mediaQuote.still.usd,
+    retries: 0,
     directorMode,
     model: directorMode === "model" ? createOpenAiDirector({ apiKey, model: modelName }) : undefined,
     visualReviewer: visualReviewEnabled() && apiKey ? createOpenAiVisualReviewer({ apiKey, model: modelName }) : undefined,

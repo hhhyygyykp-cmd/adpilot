@@ -3,7 +3,8 @@ import "server-only";
 import { newId } from "../crypto";
 import { sql } from "../db";
 import { redactFalMessage } from "./fal-key";
-import { generationBudgetLimits, type FalKind } from "./fal-models";
+import { allocate, customerBudget } from "./spending";
+import { type FalKind } from "./fal-models";
 
 export type FalJobStatus = "queued" | "in_progress" | "completed" | "failed";
 
@@ -43,64 +44,31 @@ export async function reserveFalJob(input: {
   campaignId?: string;
 }): Promise<FalJob | null> {
   const id = newId();
-  const { customerUsd, globalUsd } = generationBudgetLimits();
-  const rows = await sql<Row | { id: null }>(
-    `with locked_customer as (
-       select id from customers where id = $1 for share
-     ), spent as (
-       select
-         coalesce((
-           select sum(cost_usd) from fal_generations
-           where customer_id = $1 and (status in ('queued', 'in_progress', 'completed') or (status = 'failed' and settings->>'chargeUncertain' = 'true'))
-         ), 0)::numeric as customer_total,
-         coalesce((
-           select sum(cost_usd) from fal_generations
-           where (status in ('queued', 'in_progress', 'completed') or (status = 'failed' and settings->>'chargeUncertain' = 'true'))
-         ), 0)::numeric as global_total
-     ), reservation as (
-       insert into fal_generations (
-         id, customer_id, kind, model_id, prompt, settings, status, cost_usd, campaign_id
-       )
-       select $2, $1, $3, $4, $5, $6::jsonb, 'queued', $7, $10
-       from locked_customer, spent
-       where ($8::numeric is null or spent.customer_total + $7::numeric <= $8::numeric)
-         and ($9::numeric is null or spent.global_total + $7::numeric <= $9::numeric)
-       returning id, kind, model_id, prompt, status, request_id, media_urls, cost_usd, error, created_at
-     )
-     select reservation.id, reservation.kind, reservation.model_id, reservation.prompt, reservation.status,
-            reservation.request_id, reservation.media_urls, reservation.cost_usd, reservation.error, reservation.created_at
-     from locked_customer left join reservation on true`,
-    [
-      input.customerId,
-      id,
-      input.kind,
-      input.modelId,
-      input.prompt,
-      JSON.stringify(input.settings),
-      input.costUsd,
-      customerUsd,
-      globalUsd,
-      input.campaignId ?? null,
-    ],
-  );
-  const row = rows[0];
-  return row?.id ? mapJob(row) : null;
+  return allocate(input.customerId,input.costUsd,async (query,quoteId) => {
+    const [row] = await query<Row>(
+      `insert into fal_generations(id,customer_id,kind,model_id,prompt,settings,cost_usd,campaign_id,quote_id,status)
+       values ($1,$2,$3,$4,$5,$6::jsonb,$7,$8,$9,'queued') returning *`,
+      [id,input.customerId,input.kind,input.modelId,input.prompt,JSON.stringify(input.settings),
+       input.costUsd,input.campaignId ?? null,quoteId]);
+    return mapJob(row);
+  });
 }
 
 export async function attachFalRequest(id: string, requestId: string) {
   await sql(`update fal_generations set request_id = $2, updated_at = now() where id = $1`, [id, requestId]);
 }
 
-export async function finishFalJob(id: string, status: FalJobStatus, mediaUrls: string[], error: string | null) {
+export async function finishFalJob(id: string, status: FalJobStatus, mediaUrls: string[], error: string | null, rejected = false) {
   await sql(
     `update fal_generations
      set status = $2,
          media_urls = $3::jsonb,
          error = $4,
-         cost_usd = case when $2 = 'failed' then 0 else cost_usd end,
+         cost_usd = case when $5 then 0 else cost_usd end,
+         settings = settings || jsonb_build_object('chargeUncertain', $2::text = 'failed' and not $5::boolean),
          updated_at = now()
-     where id = $1`,
-    [id, status, JSON.stringify(mediaUrls), error],
+     where id = $1 and status in ('queued','in_progress')`,
+    [id, status, JSON.stringify(mediaUrls), error, rejected],
   );
 }
 
@@ -136,21 +104,7 @@ export async function listFalJobs(customerId: string, kind: FalKind): Promise<Fa
   return rows.map(mapJob);
 }
 
-export async function falBudget(customerId: string) {
-  const rows = await sql<{ spent: string | number }>(
-    `select coalesce(sum(cost_usd), 0) as spent
-     from fal_generations
-     where customer_id = $1 and (status in ('queued', 'in_progress', 'completed') or (status = 'failed' and settings->>'chargeUncertain' = 'true'))`,
-    [customerId],
-  );
-  const spent = Number(rows[0]?.spent ?? 0);
-  const { customerUsd } = generationBudgetLimits();
-  return {
-    limitUsd: customerUsd,
-    spentUsd: Number(spent.toFixed(6)),
-    remainingUsd: customerUsd === null ? null : Number(Math.max(0, customerUsd - spent).toFixed(6)),
-  };
-}
+export const falBudget = customerBudget;
 
 function mapJob(row: Row): FalJob {
   const urls = Array.isArray(row.media_urls)

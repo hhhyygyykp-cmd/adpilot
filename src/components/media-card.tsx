@@ -27,7 +27,7 @@ export function MediaCard({
   busy?: boolean;
 }) {
   const { t, customer } = useSession();
-  const paidApproved = customer?.paidGenerationApproved === true;
+  const paidApproved = Boolean(customer);
   const [authorized, setAuthorized] = useState(false);
   const images = campaign.creatives.filter((item) => item.kind === "image");
   const videos = campaign.creatives.filter((item) => item.kind === "video");

@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Shell } from "@/components/shell";
@@ -34,6 +35,7 @@ export default function AdsPage() {
       ) : (
         <ul className="mt-8 grid gap-3">
           {campaigns.map((campaign) => {
+            const image = campaign.creatives.find(item => item.kind === "image");
             const published = campaign.publications.find((item) => item.status === "published");
             const latest = campaign.publications[0];
             const href = published ? `/ads/${campaign.id}` : `/create?id=${campaign.id}`;
@@ -41,7 +43,9 @@ export default function AdsPage() {
             <li key={campaign.id}>
               <Link href={href} className="panel block rounded-2xl p-5">
                 <div className="flex items-start justify-between gap-4">
-                  <div>
+                  {image && <Image unoptimized width={128} height={128} src={`/api/creatives/${image.id}`}
+                    alt={campaign.productName || campaign.businessName || campaign.originalPrompt} className="size-20 shrink-0 rounded-lg object-contain sm:size-32" />}
+                  <div className="min-w-0 flex-1 break-words">
                     <p className="font-medium">
                       {campaign.productName || campaign.originalPrompt}
                     </p>

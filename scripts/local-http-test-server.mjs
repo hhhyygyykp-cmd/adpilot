@@ -46,7 +46,7 @@ async function releaseLock() {
 }
 
 /** Isolated local AdPilot for HTTP tests. No provider keys and no production database. */
-export async function startLocalHttpTestServer() {
+export async function startLocalHttpTestServer({mockMedia = false} = {}) {
   await acquireLock();
   const dir = await mkdtemp(path.join(tmpdir(), "adpilot-http-test."));
   let server;
@@ -55,6 +55,24 @@ export async function startLocalHttpTestServer() {
       await cp(path.join(repo, entry), path.join(dir, entry), { recursive: true });
     }
     await symlink(path.join(repo, "node_modules"), path.join(dir, "node_modules"), "dir");
+    if (mockMedia) {
+      await writeFile(path.join(dir,"offline-media.mjs"),`
+        const original = globalThis.fetch;
+        globalThis.fetch = async (input,init) => {
+          const url = new URL(input.url ?? input);
+          if (url.hostname === "127.0.0.1" || url.hostname === "localhost") return original(input,init);
+          if (url.hostname !== "queue.fal.run") throw new Error("Unexpected external call");
+          if (init?.method === "POST") {
+            const {prompt} = JSON.parse(init.body);
+            if (prompt === "timeout") throw new Error("timeout after submission");
+            if (prompt === "reject") return Response.json({},{status:422});
+            return Response.json({request_id:crypto.randomUUID()});
+          }
+          return Response.json(url.pathname.endsWith("/status") ? {status:"COMPLETED"} :
+            {images:[{url:"https://fal.media/fixture.jpg"}]});
+        };
+      `);
+    }
     const database = path.join(dir, "db");
     const { query, close } = await marketingValidationStore(database);
     try {
@@ -77,9 +95,10 @@ export async function startLocalHttpTestServer() {
         HOME: process.env.HOME,
         TMPDIR: dir,
         NEXT_TELEMETRY_DISABLED: "1",
+        ...(mockMedia ? {NODE_OPTIONS:"--import=./offline-media.mjs",FAL_KEY:"offline:fixture"} : {}),
         NODE_ENV: "development",
         ADPILOT_PGLITE_DIR: database,
-        ADMIN_EMAILS: "demo@adpilot.local",
+        ADMIN_EMAILS: "demo@adpilot.local,reserved@local.test",
       },
     });
     for (const pipe of [server.stdout, server.stderr]) pipe.on("data", (chunk) => { log += chunk; });

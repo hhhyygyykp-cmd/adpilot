@@ -147,7 +147,7 @@ struct CampaignTile: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: AppSpacing.xs) {
-            CampaignThumbnail(creative: campaign.creatives.first)
+            CampaignThumbnail(creative: campaign.creatives.first(where: { $0.kind == "image" }) ?? campaign.creatives.first)
                 .clipShape(RoundedRectangle(cornerRadius: AppRadius.field))
             Text(campaign.displayName).appFont(.fieldLabel).foregroundStyle(AppColor.foreground)
                 .lineLimit(2).fixedSize(horizontal: false, vertical: true)

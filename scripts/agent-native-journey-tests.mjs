@@ -160,7 +160,10 @@ test("native Luna preserves old history and completes 100 consecutive turns desp
     assert.equal(await lunaCalls(), beforeFollowUp + 1);
     const quote = { action: "generate", imageMode: "text", model: "gpt-image-2.6-sunburst", usd: 0.25, assetIds: [], campaignRevision: confirmed.updatedAt };
     await request(endpoint + "/generate", { referencePreview: quote }, 409);
-    const image = await request(endpoint + "/generate", { authorizePaid: true, referencePreview: quote });
+    const offer = await request(endpoint + "/generate", {quoteOnly:true,referencePreview:quote});
+    assert.equal(offer.maximumCost,quote.usd);
+    const approvedBody = {authorizePaid:true,referencePreview:quote,quoteId:offer.quoteId,maximumCost:offer.maximumCost};
+    const image = await request(endpoint + "/generate", approvedBody);
     assert.equal(image.generation.status, "review_required", image.generation.note);
     const firstImage = image.campaign.creatives[0].id;
     const typeTurn = await send("Can you make the headline smaller and align it to the right?");
@@ -188,8 +191,7 @@ test("native Luna preserves old history and completes 100 consecutive turns desp
     const { campaign: reconfirmed } = await request(endpoint + "/confirm", {});
     assert.equal(reconfirmed.productName, "morning pastries");
     assert.equal(reconfirmed.interpretedBrief.productName, "morning pastries");
-    const stale = await request(endpoint + "/generate", { authorizePaid: true, referencePreview: quote });
-    assert.equal(stale.generation.status, "not_started");
+    await request(endpoint + "/generate", approvedBody, 409);
     const staleLayout = await request(endpoint + "/generate", { referencePreview: { action: "render", headline: "Morning pastries" } });
     assert.equal(staleLayout.generation.status, "not_started");
     assert.equal(staleLayout.campaign.creatives[0].id, original);

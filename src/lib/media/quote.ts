@@ -51,7 +51,7 @@ export function buildMediaQuote(input: {
         format: "feed",
         exactProduct: Boolean(input.hasReferencePhoto),
         referenceCount: input.hasReferencePhoto ? 1 : 0,
-        retries: 1,
+        retries: 0,
       })
     : null;
   const stillUsd = creative?.providerId === "fal-ai/flux/schnell" ? 0 : creative?.totalUsd ?? 0;
