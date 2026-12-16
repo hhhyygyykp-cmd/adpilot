@@ -3,6 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
+    "build:railway": "next build",
+    "db:restore": "node --conditions=react-server --experimental-strip-types scripts/restore-railway.mjs",
+    "test:postgres": "node --conditions=react-server --experimental-strip-types --test scripts/railway-postgres-tests.mjs",
     "dev": "next dev --hostname 127.0.0.1 --port 3000",
     "build": "next build && node scripts/migrate.mjs",
     "start": "next start --hostname 127.0.0.1 --port 3000",

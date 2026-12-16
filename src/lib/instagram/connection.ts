@@ -4,7 +4,6 @@ import { audit } from "../audit";
 import { decryptSecret, encryptSecret, newId, randomToken } from "../crypto";
 import { parseJson, sql } from "../db";
 import {
-  HOSTED_CALLBACK,
   TARGET_INSTAGRAM_USERNAME,
   UNIFIED_PERMISSIONS,
   hostedOrigin,
@@ -165,7 +164,7 @@ export async function startInstagramOAuth(input: {
   const missing = missingMetaSecrets();
   if (missing.length) {
     return {
-      error: `Add these Cursor secrets, then connect Instagram: ${missing.join(", ")}. Redirect URI: ${HOSTED_CALLBACK}`,
+      error: `Instagram is not connected. Configure these server variables, then connect Instagram: ${missing.join(", ")}. Redirect URI: ${instagramRedirectUri()}`,
       status: 409,
     };
   }
@@ -334,7 +333,7 @@ export async function completeInstagramOAuth(input: {
   if (!code) return { error: "This Instagram connection link expired. Start Connect Instagram again.", status: 400 };
   if (!metaConfigured()) {
     return {
-      error: `Add these Cursor secrets, then connect Instagram: ${missingMetaSecrets().join(", ")}. Redirect URI: ${HOSTED_CALLBACK}`,
+      error: `Instagram is not connected. Configure these server variables, then connect Instagram: ${missingMetaSecrets().join(", ")}. Redirect URI: ${instagramRedirectUri()}`,
       status: 409,
     };
   }
@@ -469,7 +468,7 @@ export async function readLiveConnection(): Promise<
 > {
   if (!metaConfigured()) {
     return {
-      error: `Add these Cursor secrets, then connect Instagram: ${missingMetaSecrets().join(", ")}. Redirect URI: ${HOSTED_CALLBACK}`,
+      error: `Instagram is not connected. Configure these server variables, then connect Instagram: ${missingMetaSecrets().join(", ")}. Redirect URI: ${instagramRedirectUri()}`,
       status: 409,
     };
   }

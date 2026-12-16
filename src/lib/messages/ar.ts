@@ -221,13 +221,13 @@ export const ar: typeof en = {
     instagramIntro:
       "يملك محمد يونس حساب إنستغرام الاحترافي @adpilot.ae. كل إعلان موافق عليه يُنشر عبر ذلك الحساب فقط، بعد موافقة العميل وتفويض المسؤول. يربط العميل إنستغرام الخاص به ليقرأه أدبايلوت ويحلّله فقط. لا ينشر العميل من خلاله.",
     notConfigured:
-      "أضف أسرار Cursor الأربعة ثم اربط إنستغرام: META_APP_ID وMETA_APP_SECRET وMETA_CONFIGURATION_ID وMETA_PUBLIC_ORIGIN. عنوان إعادة التوجيه: https://adpilot.apps.grok.bot/api/admin/instagram/callback. زر الربط يبقى معطّلاً ولا يدّعي أنه متصل.",
-    addSecrets: "أضف أسرار Cursor هذه ثم اربط إنستغرام: {names}. عنوان إعادة التوجيه: {uri}",
+      "أضف متغيرات الخادم الأربعة ثم اربط إنستغرام: META_APP_ID وMETA_APP_SECRET وMETA_CONFIGURATION_ID وMETA_PUBLIC_ORIGIN. عنوان إعادة التوجيه: {META_PUBLIC_ORIGIN}/api/admin/instagram/callback. زر الربط يبقى معطّلاً ولا يدّعي أنه متصل.",
+    addSecrets: "أضف متغيرات الخادم هذه ثم اربط إنستغرام: {names}. عنوان إعادة التوجيه: {uri}",
     loginUnified: "تسجيل الدخول الموحّد من ميتا (Facebook Login for Business)",
     connectedAs: "متصل باسم {username}",
     usernameNote: "أعادت ميتا {username}. الحساب المستهدف للوكالة هو {target}.",
     startOnHosted:
-      "ابدأ الربط وأنت مسجّل الدخول على https://adpilot.apps.grok.bot/admin/settings حتى تعود ميتا إلى عنوان الاستدعاء.",
+      "ابدأ الربط وأنت مسجّل الدخول على /admin/settings حتى تعود ميتا إلى عنوان الاستدعاء.",
     disconnected: "غير متصل",
     connected: "متصل",
     expired: "انتهت صلاحية الرمز",
@@ -247,7 +247,7 @@ export const ar: typeof en = {
     setup1:
       "في تطبيق ميتا استخدم Facebook Login for Business (التسجيل الموحّد). أنشئ إعداد تسجيل دخول وانسخ معرّف الإعداد.",
     setup2:
-      "في أسرار Cursor أضف META_APP_ID وMETA_APP_SECRET وMETA_CONFIGURATION_ID وMETA_PUBLIC_ORIGIN بقيمة https://adpilot.apps.grok.bot. لا تلصق القيم في المحادثة.",
+      "في متغيرات الخادم أضف META_APP_ID وMETA_APP_SECRET وMETA_CONFIGURATION_ID وMETA_PUBLIC_ORIGIN بقيمة عنوان التطبيق العام عبر HTTPS. لا تلصق القيم في المحادثة.",
     setup3: "أضف عنوان إعادة التوجيه الظاهر هنا كـ Valid OAuth Redirect URI في تطبيق ميتا.",
     setup4:
       "ربط النشر للوكالة يستخدم إعداد Facebook Login for Business هذا. لا تعِد استخدام معرّف الإعداد للعملاء. العملاء يسجّلون عبر تسجيل دخول إنستغرام، وهو منفصل ولا يستطيع النشر.",

@@ -9,5 +9,6 @@ export function postgresConnectionString(connectionString, env = process.env) {
   // certificate chain and the hostname for every production connection.
   url.searchParams.delete("ssl");
   url.searchParams.set("sslmode", "verify-full");
+  if (env.ADPILOT_PG_ROOT_CERT) url.searchParams.set("sslrootcert", env.ADPILOT_PG_ROOT_CERT);
   return url.toString();
 }

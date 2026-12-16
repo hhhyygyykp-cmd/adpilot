@@ -6,6 +6,10 @@ const url = process.env.DATABASE_URL?.trim() ?? "";
 const files = (await readdir("migrations").catch(() => []))
   .filter((f) => f.endsWith(".sql"))
   .sort();
+const requireRestore = process.argv.includes("--restored");
+if (requireRestore && (!url || !files.includes("025_media_spending.sql"))) {
+  throw new Error("Missing database or migrations");
+}
 if (url === "" || files.length === 0) {
   console.log("migrate: nothing to do");
   process.exit(0);
@@ -19,6 +23,13 @@ await client.connect();
 try {
   await client.query("set lock_timeout = '60s'");
   await client.query("select pg_advisory_lock(7272741)");
+  if (requireRestore) {
+    const { rows } = await client.query("select name from public.schema_migrations order by name");
+    if (!rows.some(row => row.name === "024_official_instagram_distribution.sql") ||
+        rows.some((row, index) => row.name !== files[index])) {
+      throw new Error("Expected a verified AD Pilot restore before deployment");
+    }
+  }
   await client.query(
     "create table if not exists schema_migrations (name text primary key, applied_at timestamptz not null default now())",
   );

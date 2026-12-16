@@ -47,8 +47,14 @@ export const INSTAGRAM_LOGIN_PROFILE_FIELDS = [
 
 const PUBLISH_PATH = /media_publish|content_publish|pages_manage_posts|publish_video/i;
 
-export function customerInstagramRedirectUri(): string {
-  return HOSTED_CUSTOMER_CALLBACK;
+export function customerInstagramRedirectUri(origin = process.env.META_PUBLIC_ORIGIN): string {
+  if (!origin?.trim()) return HOSTED_CUSTOMER_CALLBACK;
+  const url = new URL(origin.trim());
+  if (url.protocol !== "https:" || url.origin !== origin.trim().replace(/\/$/, "") ||
+      ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname) || url.hostname.endsWith(".local")) {
+    throw new Error("Invalid META_PUBLIC_ORIGIN");
+  }
+  return url.origin + CUSTOMER_CALLBACK_PATH;
 }
 
 export function assertSeparateCustomerConfig(customerConfigId: string, agencyConfigId: string): string {

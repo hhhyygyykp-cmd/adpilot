@@ -38,9 +38,15 @@ enum APIEnvironment {
         #endif
     }
 
-    static let baseURL = URL(string: isLocalSimulator
-                             ? "http://127.0.0.1:3149"
-                             : "https://adpilot.apps.grok.bot")!
+    static let baseURL: URL = {
+        if isLocalSimulator { return URL(string: "http://127.0.0.1:3149")! }
+        guard let host = Bundle.main.object(forInfoDictionaryKey: "ADPilotProductionHost") as? String,
+              host.range(of: #"^[A-Za-z0-9.-]+$"#, options: .regularExpression) != nil,
+              let url = URL(string: "https://\(host)"), url.host == host else {
+            preconditionFailure("Invalid ADPILOT_PRODUCTION_HOST")
+        }
+        return url
+    }()
 }
 
 struct LocalLiveBackend: Decodable {

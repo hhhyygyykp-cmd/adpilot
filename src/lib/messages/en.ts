@@ -219,14 +219,14 @@ export const en = {
     instagramIntro:
       "Mohammad Younes owns the one professional Instagram account @adpilot.ae. Every approved customer ad publishes only through that account, after the customer approves it and an administrator authorizes it. Customers connect their own Instagram only so AdPilot can read and analyze it. They never publish through it.",
     notConfigured:
-      "Add these four Cursor secrets, then connect Instagram: META_APP_ID, META_APP_SECRET, META_CONFIGURATION_ID, META_PUBLIC_ORIGIN. Redirect URI: https://adpilot.apps.grok.bot/api/admin/instagram/callback. Connect stays disabled and does not pretend to be connected.",
+      "Add these four server variables, then connect Instagram: META_APP_ID, META_APP_SECRET, META_CONFIGURATION_ID, META_PUBLIC_ORIGIN. Redirect URI: {META_PUBLIC_ORIGIN}/api/admin/instagram/callback. Connect stays disabled and does not pretend to be connected.",
     addSecrets:
-      "Add these Cursor secrets, then connect Instagram: {names}. Redirect URI: {uri}",
+      "Add these server variables, then connect Instagram: {names}. Redirect URI: {uri}",
     loginUnified: "Meta Unified Login (Facebook Login for Business)",
     connectedAs: "Connected as {username}",
     usernameNote: "Meta returned {username}. The target agency account is {target}.",
     startOnHosted:
-      "Start Connect while signed in at https://adpilot.apps.grok.bot/admin/settings so Meta can return to the callback URL.",
+      "Start Connect while signed in at /admin/settings so Meta can return to the callback URL.",
     disconnected: "Not connected",
     connected: "Connected",
     expired: "Token expired",
@@ -246,7 +246,7 @@ export const en = {
     setup1:
       "In the Meta app, use Facebook Login for Business (Unified Login). Create a login configuration and copy its configuration id.",
     setup2:
-      "In Cursor secrets, add META_APP_ID, META_APP_SECRET, META_CONFIGURATION_ID, and META_PUBLIC_ORIGIN set to https://adpilot.apps.grok.bot. Do not paste the values into chat.",
+      "In server variables, add META_APP_ID, META_APP_SECRET, META_CONFIGURATION_ID, and META_PUBLIC_ORIGIN set to the public HTTPS origin. Do not paste the values into chat.",
     setup3: "Add this Valid OAuth Redirect URI in the Meta app.",
     setup4:
       "The agency publishing connection uses that Facebook Login for Business configuration. Do not reuse its configuration id for customers. Customers sign in with Instagram Login, which is separate and cannot publish.",

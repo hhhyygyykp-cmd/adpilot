@@ -42,3 +42,13 @@ next-env.d.ts
 
 # local data (PGlite + uploads)
 /data
+
+# Private migration material
+*.enc
+*.dump
+*.sql.gz
+*.json.gz
+*.adpbk
+railway.env
+*.env.local
+adpilot-logical-backup-*.json

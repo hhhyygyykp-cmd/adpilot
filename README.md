@@ -1,26 +1,31 @@
 # AdPilot
 
-An AI advertising agency app. Customers describe what they want to promote. AdPilot stores the business, interprets the brief, and (in later phases) generates ads.
+## Railway deployment
 
-Phase 1–2 in this tree: accounts, business profiles, conversational briefs. No Runway or paid media calls.
+1. Use the owner's private Railway project with PostgreSQL 17. Keep the web service private during verification. Copy the server variables in [railway.env.example](railway.env.example) through Railway. Leave unset options absent. Keep the original Meta secret, administrator list, model flags and legacy budget settings. Verify the Postgres [root certificate fingerprint](https://github.com/railwayapp-templates/postgres-ssl) against the database logs. Use a hostname covered by the certificate.
+2. On a trusted workstation with Node 24 and `npm ci`, supply the empty target's direct TLS URL as `RESTORE_DATABASE_URL` via a secret manager and the verified CA file path as `ADPILOT_PG_ROOT_CERT`. Pipe the Admin v2 recovery passphrase from the secret manager into `npm run db:restore -- /private/path/backup.json.gz.enc --check`. This checks the full import then rolls back. No plaintext export is needed. For large backups allow memory for decompressed JSON plus binary data.
+3. Rehearse on a disposable empty database. For the approved transfer, drain jobs and pause source writes during the final export and verification. Use a fresh consistent backup, repeat the check on the empty destination, then use `--apply` in place of `--check`. Missing media or unknown schema stops the import. Confirm customer counts, balances, history and images before routing traffic. External provider links alone are not archived image bytes.
+4. Connect the GitHub repo on Railway, select the reviewed branch and enable **Wait for CI**. The Docker build needs no runtime secrets. Pre-deploy checks migration history and applies pending migrations. Verify `/api/health/ready`, private sign-in and saved creatives. Register both HTTPS callbacks below while retaining the old ones. At approved cutover set Xcode's `ADPILOT_PRODUCTION_HOST` to the new DNS name only, move traffic, then enable workers on the new service only. Keep Meta publishing subject to its separate approval. Never run both schedulers or allow writes to both copies.
+
+Migration 025 leaves existing allowances intact, gives new customers $0.25 once and limits total media spending to $10 or a lower administrator limit. A paid job requires explicit quote approval.
 
 ## iPhone app (Xcode)
 
 Open `ios/AdPilot.xcodeproj` in Xcode and press Run. The app talks to the live AdPilot server.
 
-Customers connect their own Instagram for analysis with a second Facebook Login for Business configuration (`META_CUSTOMER_CONFIGURATION_ID`). Required permissions are `instagram_basic` and `instagram_manage_insights`. Meta may lock `instagram_manage_messages` on; AdPilot keeps that connection and does not call messaging or submit it for App Review. Do not add `instagram_content_publish`, and do not reuse the agency configuration. The customer OAuth redirect is `https://adpilot.apps.grok.bot/api/instagram/customer/callback`, and the app returns to `adpilot://instagram-customer`.
+Customers connect their own Instagram for analysis with a second Facebook Login for Business configuration (`META_CUSTOMER_CONFIGURATION_ID`). Required permissions are `instagram_basic` and `instagram_manage_insights`. Meta may lock `instagram_manage_messages` on; AdPilot keeps that connection and does not call messaging or submit it for App Review. Do not add `instagram_content_publish`, and do not reuse the agency configuration. The customer OAuth redirect is `${META_PUBLIC_ORIGIN}/api/instagram/customer/callback`, and the app returns to `adpilot://instagram-customer`.
 
 Sign in as an administrator and use the Queue tab to connect the one publishing account @adpilot.ae. That connection stays on Facebook Login for Business. Nothing is posted until the customer approves the ad and an administrator authorizes it.
 
-Agency Instagram uses Meta Unified Login (Facebook Login for Business with a configuration id). The OAuth callback is exactly `https://adpilot.apps.grok.bot/api/admin/instagram/callback`, and the app returns to `adpilot://instagram`. Do not reuse `META_CONFIGURATION_ID` for customers.
+Agency Instagram uses Meta Unified Login (Facebook Login for Business with a configuration id). The OAuth callback is exactly `${META_PUBLIC_ORIGIN}/api/admin/instagram/callback`, and the app returns to `adpilot://instagram`. Do not reuse `META_CONFIGURATION_ID` for customers.
 
-Optional Instagram secrets (add in Cursor secrets, never paste values into chat):
+Optional Instagram secrets (configure on the server, never paste values into chat):
 
 - `META_APP_ID` — Meta app ID
 - `META_APP_SECRET` — Meta app secret
 - `META_CONFIGURATION_ID` — agency publishing configuration id only
 - `META_CUSTOMER_CONFIGURATION_ID` — second configuration id for customer analysis only (`instagram_basic` and `instagram_manage_insights`)
-- `META_PUBLIC_ORIGIN` — must be `https://adpilot.apps.grok.bot` (OAuth redirect origin and the public HTTPS origin Instagram uses to fetch creatives)
+- `META_PUBLIC_ORIGIN` — set to the canonical public HTTPS origin without a path (OAuth redirect origin and the public HTTPS origin Instagram uses to fetch creatives)
 
 ## Run locally
 
@@ -31,7 +36,7 @@ env -u DATABASE_URL npm run dev
 
 Open http://127.0.0.1:3000
 
-When `DATABASE_URL` is unset the app uses PGlite (file-backed under `data/pglite`). Production Postgres is provisioned on publish via `cursor-app.json`.
+Development can use PGlite under `data/pglite`. Production requires PostgreSQL.
 
 Optional:
 
@@ -39,8 +44,6 @@ Optional:
 - Paid media generation requires account approval in **Admin → Customers**. Signup remains open and new accounts start with paid generation disabled.
 - Hosted Postgres connections verify the certificate and hostname. Keep the hosting provider's trusted CA configuration available to the app and migration process.
 - `OPENAI_API_KEY` — optional LLM interpretation; without it a structured conversation engine is used
-- `FAL_GLOBAL_BUDGET_USD` — optional ceiling for all fal spend on this server (defaults to the per-account testing budget so extra signups cannot multiply cost)
-- `FAL_TEST_BUDGET_MODE=unlimited` — turns off both the per-account and shared testing caps. Generated media is still billed to the fal account configured on the server.
 
 ## AD Pilot on the iPhone simulator
 
