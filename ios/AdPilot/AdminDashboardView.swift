@@ -5,6 +5,7 @@ struct AdminDashboardView: View {
     @State private var section = AdminSection.overview
     @State private var captions: [String: String] = [:]
     @State private var reviewItem: QueueItem?
+    @State private var expandedAd: String?
 
     var body: some View {
         NavigationStack {
@@ -176,7 +177,16 @@ struct AdminDashboardView: View {
     private var ads: some View {
         VStack(alignment: .leading, spacing: AppSpacing.md) {
             ForEach(model.adminCampaigns) { campaign in
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: AppSpacing.sm) {
+                    if let creativeId = campaign.creativeId {
+                        CreativeImage(id: creativeId, name: campaign.businessName, allowsSharing: false, maximumHeight: expandedAd == campaign.id ? nil : 180)
+                        Button(expandedAd == campaign.id
+                               ? copy("Show thumbnail", "عرض المصغّر")
+                               : copy("Full size", "الحجم الكامل")) {
+                            expandedAd = expandedAd == campaign.id ? nil : campaign.id
+                        }
+                        .appFont(.caption)
+                    }
                     Text(campaign.productName?.isEmpty == false ? (campaign.productName ?? campaign.businessName) : campaign.businessName)
                         .appFont(.section)
                     Text("\(campaign.businessName) · \(campaign.customerEmail)")

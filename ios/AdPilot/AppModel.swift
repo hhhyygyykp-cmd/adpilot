@@ -115,6 +115,8 @@ final class AppModel: ObservableObject {
             let campaigns: CampaignListPayload = try await api.send("GET", "/api/campaigns")
             self.businesses = businesses.businesses
             self.campaigns = campaigns.campaigns
+        } catch is CancellationError {
+            return
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -282,8 +284,8 @@ final class AppModel: ObservableObject {
     }
 
     /// Creates the hidden workspace when the account does not have one yet, and returns its id.
-    func ensurePersonalWorkspace() async throws -> String {
-        let payload: PersonalWorkspacePayload = try await api.send("POST", "/api/account/personal-workspace", body: [:])
+    func ensurePersonalWorkspace(unnamed: Bool = false) async throws -> String {
+        let payload: PersonalWorkspacePayload = try await api.send("POST", "/api/account/personal-workspace", body: unnamed ? ["unnamed": true] : [:])
         guard let id = payload.workspaceID else {
             throw APIError.message("Personal workspace is unavailable.")
         }
@@ -826,6 +828,8 @@ final class AppModel: ObservableObject {
             let payload: CustomerInstagramPayload = try await api.send("GET", "/api/businesses/\(businessId)/instagram")
             customerInstagram = payload.instagram
             customerAnalysis = payload.analysis
+        } catch is CancellationError {
+            return
         } catch {
             errorMessage = error.localizedDescription
         }

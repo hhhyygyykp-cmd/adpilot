@@ -192,16 +192,16 @@ export async function ensurePersonalWorkspace(customer: {
   id: string;
   name: string;
   preferredLanguage: Language;
-}) {
+}, options?: { unnamed?: boolean }) {
   const id = newId();
-  const name = customer.name.trim().slice(0, 120) || "Personal";
+  const name = options?.unnamed ? "" : customer.name.trim().slice(0, 120) || "Personal";
   const rows = await sql<BusinessRow>(
     `insert into businesses (
        id, customer_id, name, preferred_language, is_active, onboarding_complete, onboarding_state, personal_workspace
      ) values ($1, $2, $3, $4, false, true, $5::jsonb, true)
      on conflict (customer_id) where personal_workspace
      do update set
-       name = excluded.name,
+       name = case when businesses.name <> '' then businesses.name else excluded.name end,
        is_active = false,
        onboarding_complete = true,
        updated_at = now()
@@ -524,7 +524,7 @@ export async function replyAsBusinessAgent(input: {
   let reviewCampaignId: string | undefined;
   let marketingDraftId = next.onboardingState.marketingDraftId;
   let pendingQuestion = next.onboardingState.pendingQuestion;
-  if ((input.selectedPhotoAssetId || input.selectedCatalogProductId || Boolean(pendingQuestion) || !plan.decisive || isMarketingRequest(input.text)) && next.name.trim()) {
+  if (input.selectedPhotoAssetId || input.selectedCatalogProductId || Boolean(pendingQuestion) || !plan.decisive || isMarketingRequest(input.text)) {
     try {
       const marketing = await runAgent(next);
       source = modelResponseSource(marketing);
@@ -548,7 +548,7 @@ export async function replyAsBusinessAgent(input: {
       reply = `${providerNotice(input.language)} ${grounded}`;
     }
   }
-  if (!next.name.trim()) {
+  if (!next.name.trim() && source === "local_action") {
     reply += input.language === "ar" ? " ما اسم العمل؟" : " What is your business called?";
   }
   input.reportTurn?.(source, sourceReason);
