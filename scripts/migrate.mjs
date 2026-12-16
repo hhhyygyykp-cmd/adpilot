@@ -23,7 +23,14 @@ await client.connect();
 try {
   await client.query("set lock_timeout = '60s'");
   await client.query("select pg_advisory_lock(7272741)");
-  if (requireRestore) {
+  if (process.env.ADPILOT_TRIAL_PREVIEW === "1") {
+    // Never seed public, which must remain empty for the real backup restore.
+    const existing = await client.query("select 1 from pg_tables where schemaname='public' limit 1");
+    if (existing.rowCount) throw new Error("Preview requires an empty public schema");
+    await client.query("create schema if not exists adpilot_trial");
+    const schema = await client.query("select current_schema() as name");
+    if (schema.rows[0].name !== "adpilot_trial") throw new Error("Incorrect preview schema");
+  } else if (requireRestore) {
     const { rows } = await client.query("select name from public.schema_migrations order by name");
     if (!rows.some(row => row.name === "024_official_instagram_distribution.sql") ||
         rows.some((row, index) => row.name !== files[index])) {

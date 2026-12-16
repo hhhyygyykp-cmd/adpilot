@@ -10,5 +10,6 @@ export function postgresConnectionString(connectionString, env = process.env) {
   url.searchParams.delete("ssl");
   url.searchParams.set("sslmode", "verify-full");
   if (env.ADPILOT_PG_ROOT_CERT) url.searchParams.set("sslrootcert", env.ADPILOT_PG_ROOT_CERT);
+  if (env.ADPILOT_TRIAL_PREVIEW === "1") url.searchParams.set("options", "-c search_path=adpilot_trial");
   return url.toString();
 }

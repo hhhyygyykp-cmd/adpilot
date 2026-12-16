@@ -10,6 +10,9 @@ import { clientKey, rateLimit } from "@/lib/rate-limit";
 export const dynamic = "force-dynamic";
 
 export async function POST(request: Request) {
+  if (process.env.ADPILOT_TRIAL_PREVIEW === "1") {
+    return errorJson("Registration is closed during deployment verification.", 503);
+  }
   try {
     return await register(request);
   } catch (error) {

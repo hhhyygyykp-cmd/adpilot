@@ -15,6 +15,7 @@
 !scripts/
 !scripts/migrate.mjs
 !scripts/railway.sh
+!scripts/railway-ca.mjs
 **/.env*
 **/*.pem
 **/*.key
