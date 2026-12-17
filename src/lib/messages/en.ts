@@ -207,7 +207,6 @@ export const en = {
     revokePaid: "Revoke",
     approveCustomer: "Approve paid generation for {email}",
     revokeCustomer: "Revoke paid generation for {email}",
-    jobsStub: "Generation jobs will appear here in a later phase. Nothing is queued.",
     customerCount: "Customers",
     businessCount: "Business profiles",
     campaignCount: "Campaign briefs",

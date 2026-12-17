@@ -23,12 +23,12 @@ export async function GET(request: Request) {
             (
               select cc.id from campaign_creatives cc
               where cc.campaign_id = c.id and cc.customer_id = c.customer_id and cc.kind = 'image'
-              order by cc.created_at desc
+              order by cc.created_at desc, cc.id desc
               limit 1
             ) as creative_id
      from campaigns c
      join customers cu on cu.id = c.customer_id
-     join businesses b on b.id = c.business_id
+     join businesses b on b.id = c.business_id and b.customer_id = c.customer_id
      order by c.updated_at desc
      limit 200`,
   );

@@ -11,6 +11,7 @@ export async function GET(request: Request) {
   const [customers] = await sql<{ n: string }>(`select count(*)::text as n from customers`);
   const [businesses] = await sql<{ n: string }>(`select count(*)::text as n from businesses`);
   const [campaigns] = await sql<{ n: string }>(`select count(*)::text as n from campaigns`);
+  const [jobs] = await sql<{ n: string }>("select count(*)::text as n from fal_generations");
   const [pending] = await sql<{ n: string }>(
     `select count(*)::text as n from instagram_publications
      where publish_status in ('pending_admin', 'awaiting_customer', 'awaiting_live_approval', 'scheduled', 'authorized')
@@ -27,7 +28,7 @@ export async function GET(request: Request) {
       customers: Number(customers?.n ?? 0),
       businesses: Number(businesses?.n ?? 0),
       campaigns: Number(campaigns?.n ?? 0),
-      jobs: 0,
+      jobs: Number(jobs.n),
       pendingPublications: Number(pending?.n ?? 0),
       promotionRequests: Number(promotions?.n ?? 0),
     },

@@ -5,7 +5,8 @@ struct AdminDashboardView: View {
     @State private var section = AdminSection.overview
     @State private var captions: [String: String] = [:]
     @State private var reviewItem: QueueItem?
-    @State private var expandedAd: String?
+    @State private var previewAd: AdminCampaign?
+    @State private var jobsRefresh = 0
 
     var body: some View {
         NavigationStack {
@@ -27,6 +28,7 @@ struct AdminDashboardView: View {
                         case .history: history
                         case .customers: customers
                         case .ads: ads
+                        case .jobs: GenerationJobsView().id(jobsRefresh)
                         case .promotions: promotions
                         case .instagram: instagram
                         }
@@ -37,7 +39,13 @@ struct AdminDashboardView: View {
             .background(AppColor.background)
             .navigationTitle(copy("Admin", "الإدارة"))
             .task { await model.loadAdminDashboard() }
-            .refreshable { await model.loadAdminDashboard() }
+            .refreshable {
+                if section == .jobs { jobsRefresh += 1 }
+                else { await model.loadAdminDashboard() }
+            }
+            .fullScreenCover(item: $previewAd) { campaign in
+                if let id = campaign.creativeId { AdminImagePreview(creativeID: id) }
+            }
             .sheet(item: $reviewItem) { item in
                 publicationReview(item)
             }
@@ -167,16 +175,14 @@ struct AdminDashboardView: View {
     }
 
     private var ads: some View {
-        VStack(alignment: .leading, spacing: AppSpacing.md) {
+        LazyVStack(alignment: .leading, spacing: AppSpacing.md) {
             ForEach(model.adminCampaigns) { campaign in
                 VStack(alignment: .leading, spacing: AppSpacing.sm) {
                     if let creativeId = campaign.creativeId {
-                        CreativeImage(id: creativeId, name: campaign.businessName, allowsSharing: false, maximumHeight: expandedAd == campaign.id ? nil : 180)
-                        Button(expandedAd == campaign.id
-                               ? copy("Show thumbnail", "عرض المصغّر")
-                               : copy("Full size", "الحجم الكامل")) {
-                            expandedAd = expandedAd == campaign.id ? nil : campaign.id
-                        }
+                        CreativeImage(id: creativeId, name: campaign.businessName, allowsSharing: false, maximumHeight: 180)
+                            .id(creativeId)
+                            .onTapGesture { previewAd = campaign }
+                        Button(copy("Full size", "الحجم الكامل")) { previewAd = campaign }
                         .appFont(.caption)
                     }
                     Text(campaign.productName?.isEmpty == false ? (campaign.productName ?? campaign.businessName) : campaign.businessName)
@@ -345,7 +351,7 @@ struct AdminDashboardView: View {
 }
 
 private enum AdminSection: String, CaseIterable, Identifiable {
-    case overview, queue, scheduled, history, customers, ads, promotions, instagram
+    case overview, queue, scheduled, history, customers, ads, jobs, promotions, instagram
     var id: String { rawValue }
     func title(_ language: String) -> String {
         switch self {
@@ -354,6 +360,7 @@ private enum AdminSection: String, CaseIterable, Identifiable {
         case .scheduled: return Copy.text("Scheduled", "المجدول", language: language)
         case .history: return Copy.text("History", "السجل", language: language)
         case .customers: return Copy.text("Customers", "العملاء", language: language)
+        case .jobs: return Copy.text("Generation jobs", "مهام التوليد", language: language)
         case .ads: return Copy.text("Ads", "الإعلانات", language: language)
         case .promotions: return Copy.text("Promotions", "الترويج", language: language)
         case .instagram: return Copy.text("Instagram", "إنستغرام", language: language)
@@ -409,12 +416,18 @@ private struct SpendingEditor: View {
                     Text(label("Remaining ", "المتبقي ") + usd(totals.remainingUsd))
                     TextField(label("Reason for change", "سبب التعديل"),text:$reason)
                     TextField(label("Lifetime limit (USD)", "السقف التراكمي بالدولار"),text:$amount).keyboardType(.decimalPad)
+                    let limit = spendingLimit(amount, global: customerID == nil)
+                    if !amount.isEmpty && limit == nil {
+                        Text(customerID == nil
+                             ? label("Enter a global limit of $0–$10 with up to 6 decimal places.", "أدخل سقفاً بين 0 و10 دولارات بما لا يزيد عن 6 منازل عشرية.")
+                             : label("Enter 0–999999999 USD with up to 6 decimal places.", "أدخل مبلغاً بين 0 و999999999 بما لا يزيد عن 6 منازل عشرية."))
+                            .font(.caption).foregroundStyle(AppColor.destructive)
+                    }
                     Group {
                         Button(label("Set limit","حفظ السقف")) {
-                            if let value = try? Double(amount, format:.number) {
-                                Task { await update(["limitUsd":value]) }
-                            } else { error = label("Enter a valid amount","أدخل مبلغاً صالحاً") }
-                        }.disabled(amount.isEmpty)
+                            guard let limit else { return }
+                            Task { await update(["limitUsd": limit]) }
+                        }.disabled(limit == nil)
                         if customerID != nil {
                             Button(report.paused ? label("Resume","استئناف") : label("Pause generation","إيقاف التوليد")) {
                                 Task { await update(["paused":!report.paused]) }
@@ -459,4 +472,148 @@ private struct SpendingEditor: View {
             if change != nil { amount = ""; reason = "" }
         } catch { self.error = error.localizedDescription }
     }
+}
+
+private struct GenerationJobsView: View {
+    @EnvironmentObject private var model: AppModel
+    private struct Job: Decodable, Identifiable {
+        let id, customerEmail, model, kind, status, createdAt: String
+        let quotedUsd, actualUsd: Double?
+    }
+    private struct Page: Decodable {
+        let jobs: [Job]
+        let next: String?
+    }
+    @State private var rows: [Job] = []
+    @State private var next: String?
+    @State private var loading = false
+    @State private var failed = false
+    @State private var loaded = false
+    private func copy(_ en: String, _ ar: String) -> String { Copy.text(en, ar, language: model.language) }
+    private func usd(_ amount: Double?) -> String {
+        amount?.formatted(.currency(code: "USD").precision(.fractionLength(2...6))) ?? "—"
+    }
+    private func label(_ value: String) -> String {
+        switch value {
+        case "queued": return copy("Queued", "في الانتظار")
+        case "in_progress": return copy("In progress", "قيد التنفيذ")
+        case "completed": return copy("Completed", "مكتملة")
+        case "failed": return copy("Failed", "فشلت")
+        case "image": return copy("Image", "صورة")
+        case "logo": return copy("Logo", "شعار")
+        case "video": return copy("Video", "فيديو")
+        default: return value
+        }
+    }
+
+    var body: some View {
+        LazyVStack(alignment: .leading, spacing: AppSpacing.md) {
+            ForEach(rows) { job in
+                VStack(alignment: .leading, spacing: AppSpacing.sm) {
+                    Text(job.customerEmail).font(.headline)
+                    Text(job.model).font(.caption)
+                    Text(label(job.kind) + " · " + label(job.status))
+                    LabeledContent(copy("Quoted cost", "السعر المعروض"), value: usd(job.quotedUsd))
+                    LabeledContent(copy("Actual cost", "التكلفة الفعلية"), value: usd(job.actualUsd))
+                    if let date = try? Date(job.createdAt, strategy: .iso8601.time(includingFractionalSeconds: true)) {
+                        Text(date.formatted(date: .abbreviated, time: .shortened)).font(.caption)
+                    } else {
+                        Text(job.createdAt).font(.caption)
+                    }
+                }
+                .padding(AppSpacing.md)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(AppColor.card, in: RoundedRectangle(cornerRadius: AppRadius.card))
+            }
+            if loading {
+                ProgressView(copy("Loading jobs…", "جارٍ تحميل المهام…"))
+            } else if failed {
+                Text(copy("Could not load generation jobs.", "تعذّر تحميل مهام التوليد."))
+                    .foregroundStyle(AppColor.destructive)
+                Button(copy("Retry", "إعادة المحاولة")) { Task { await load(after: next) } }
+            } else if loaded && rows.isEmpty {
+                AppEmptyState(systemImage: "tray", message: copy("No generation jobs yet.", "لا توجد مهام توليد حتى الآن."))
+            } else if let next {
+                Button(copy("Load more", "عرض المزيد")) { Task { await load(after: next) } }
+            }
+        }
+        .task { await load(after: nil) }
+    }
+
+    private func load(after cursor: String?) async {
+        guard !loading, model.customer?.isAdmin == true else { return }
+        loading = true
+        failed = false
+        defer { loading = false }
+        do {
+            let query = cursor.map { [URLQueryItem(name: "before", value: $0)] } ?? []
+            let page: Page = try await model.api.send("GET", "/api/admin/jobs", query: query)
+            guard !Task.isCancelled, model.customer?.isAdmin == true else { return }
+            rows = cursor == nil ? page.jobs : rows + page.jobs
+            next = page.next
+            loaded = true
+        } catch {
+            if !Task.isCancelled { failed = true }
+        }
+    }
+}
+
+private struct AdminImagePreview: View {
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    let creativeID: String
+    @State private var image: UIImage?
+    @State private var failed = false
+    @State private var zoom: CGFloat = 1
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if let image {
+                    GeometryReader { geometry in
+                        ScrollView([.horizontal, .vertical]) {
+                            Image(uiImage: image)
+                                .resizable()
+                                .scaledToFit()
+                                .frame(width: geometry.size.width * zoom, height: geometry.size.height * zoom)
+                                .onTapGesture(count: 2) { zoom = zoom == 1 ? 2 : 1 }
+                        }
+                    }
+                } else if failed {
+                    Text(Copy.text("Image unavailable", "تعذّر تحميل الصورة", language: model.language))
+                } else { ProgressView() }
+            }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(Copy.text("Close", "إغلاق", language: model.language)) { dismiss() }
+                }
+                ToolbarItem(placement: .primaryAction) {
+                    Button { zoom = zoom == 1 ? 2 : 1 } label: {
+                        Image(systemName: zoom == 1 ? "plus.magnifyingglass" : "minus.magnifyingglass")
+                    }
+                }
+            }
+        }
+        .task(id: creativeID) {
+            guard model.customer?.isAdmin == true else { return }
+            let data = try? await model.creativeData(creativeID)
+            guard !Task.isCancelled else { return }
+            image = data.flatMap { UIImage(data: $0) }
+            failed = image == nil
+        }
+    }
+}
+
+private func spendingLimit(_ input: String, global: Bool) -> Double? {
+    var value = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        .replacingOccurrences(of: "٫", with: ".")
+    for (digit, arabic) in "٠١٢٣٤٥٦٧٨٩".enumerated() {
+        value = value.replacingOccurrences(of: String(arabic), with: String(digit))
+    }
+    if Locale.current.decimalSeparator == "," {
+        value = value.replacingOccurrences(of: ",", with: ".")
+    }
+    guard value.range(of: #"^(?:[0-9]+(?:\.[0-9]{1,6})?|\.[0-9]{1,6})$"#, options: .regularExpression) != nil,
+          let amount = Double(value), amount.isFinite, amount <= (global ? 10 : 999999999) else { return nil }
+    return amount
 }

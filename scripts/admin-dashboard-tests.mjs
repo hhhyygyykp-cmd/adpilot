@@ -58,6 +58,7 @@ const creative = { id: creativeId, kind: "image", provider: "sunburst-text-previ
 test("admin routes check the administrator on the server before reading data", async () => {
   for (const file of [
     "src/app/api/admin/overview/route.ts",
+    "src/app/api/admin/jobs/route.ts",
     "src/app/api/admin/customers/route.ts",
     "src/app/api/admin/campaigns/route.ts",
     "src/app/api/admin/instagram/publications/route.ts",
@@ -193,4 +194,49 @@ test("intake stores an approved image and refuses to publish without a live Inst
   assert.equal(stored.ig_media_id, null);
   assert.equal(stored.permalink, null);
   assert.notEqual(stored.publish_status, "published");
+});
+
+test("admin jobs distinguish quotes, settled costs, pending holds and unavailable historical quotes", async () => {
+  const { listAdminJobs } = await import("../src/lib/admin/generation-jobs.ts");
+  const quote = randomUUID();
+  const ids = Array.from({length: 5}, () => randomUUID());
+  assert.deepEqual(await listAdminJobs(null), { jobs: [], next: null });
+  await sql("insert into generation_quotes(id,customer_id,fingerprint,price,expires_at) values ($1,$2,'fixture',0.25,now())", [quote,customer]);
+  for (const [index, status] of ["completed","in_progress","queued","failed","failed"].entries()) {
+    const settings = [{estimatedUsd:0.2},{estimatedUsd:0.4},{},{chargeUncertain:true},{chargeUncertain:false}][index];
+    await sql(`insert into fal_generations(id,customer_id,kind,model_id,prompt,settings,status,cost_usd,quote_id,created_at)
+      values($1,$2,'image','test-model','private text',$3,$4,$5,$6,'2026-01-01')`,
+      [ids[index], index === 2 ? adminId : customer,JSON.stringify(settings),status,[0.05334,0.4,0.1,0.5,0][index],index === 0 ? quote : null]);
+  }
+  const first = await listAdminJobs(null, 2);
+  const rest = await listAdminJobs(first.next, 3);
+  assert.equal(rest.next,null);
+  const jobs = [...first.jobs,...rest.jobs];
+  assert.deepEqual(jobs.map(j => j.id),[...ids].sort().reverse());
+  const byId = ids.map(id => jobs.find(j=>j.id===id));
+  assert.deepEqual(byId.map(j=>j.actualUsd),[0.05334,null,null,null,0]);
+  assert.deepEqual(byId.map(j=>j.quotedUsd),[0.25,0.4,null,null,null]);
+  assert.equal(byId[0].customerEmail,"customer-dashboard@example.test");
+  assert.equal(byId[2].customerEmail,"admin-dashboard@example.test");
+  assert.equal(byId[0].model,"test-model");
+  assert.equal(JSON.stringify(jobs).includes("private text"),false);
+});
+
+test("spending limit input is decimal, precise and capped only for the global policy", async () => {
+  const { parseSpendingLimit } = await import("../src/lib/admin/spending-limit.ts");
+  for (const invalid of ["", " ", "1.", "-1", "10.01", "10.000001", "0.0000001", "1e1", "Infinity", "NaN", "0x10", "abc", "1,000", "١٠٫١"]) {
+    assert.equal(parseSpendingLimit(invalid,true),null,invalid);
+  }
+  for (const [raw,n] of [["0",0],["10",10],["10.000000",10],[".25",0.25],["٠٫٢٥",0.25],["0.000001",0.000001]]) {
+    assert.equal(parseSpendingLimit(raw,true),n);
+  }
+  assert.equal(parseSpendingLimit("12.25",false),12.25);
+  assert.equal(parseSpendingLimit("1000000000",false),null);
+});
+
+test("saved campaign previews remain restricted to the owner and verified administrators", async () => {
+  const { getOwnedCreative } = await import("../src/lib/queries/creatives.ts");
+  assert.equal(await getOwnedCreative(adminId, creativeId, false), null);
+  assert.equal((await getOwnedCreative(customer, creativeId)).campaign_id, campaignId);
+  assert.equal((await getOwnedCreative(adminId, creativeId, true)).customer_id, customer);
 });

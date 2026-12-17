@@ -209,7 +209,6 @@ export const ar: typeof en = {
     revokePaid: "إلغاء الموافقة",
     approveCustomer: "الموافقة على التوليد المدفوع لحساب {email}",
     revokeCustomer: "إلغاء الموافقة على التوليد المدفوع لحساب {email}",
-    jobsStub: "ستظهر مهام التوليد هنا في مرحلة لاحقة. لا يوجد شيء في الانتظار.",
     customerCount: "العملاء",
     businessCount: "ملفات الأعمال",
     campaignCount: "ملخصات الحملات",
