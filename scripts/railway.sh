@@ -6,6 +6,15 @@ if [ "${NODE_ENV:-}" != production ] || [ -n "${ADPILOT_LOCAL_TEST_MODE:-}" ] ||
   echo "Expected production mode and a single direct Railway database URL" >&2
   exit 1
 fi
+# The public origin also serves app links. Meta credentials are optional.
+if [ -z "${META_PUBLIC_ORIGIN:-}" ] && [ -n "${RAILWAY_PUBLIC_DOMAIN:-}" ]; then
+  export META_PUBLIC_ORIGIN="https://$RAILWAY_PUBLIC_DOMAIN"
+fi
+if [ "${ADPILOT_OPENAI_ONLY:-}" = 1 ]; then
+  unset FAL_KEY META_APP_ID META_APP_SECRET META_CONFIGURATION_ID META_CUSTOMER_CONFIGURATION_ID
+  export ADPILOT_WORKERS_ENABLED=0 ADPILOT_META_PUBLISH_APPROVAL=0
+  export ADPILOT_REFERENCE_IMAGE_EDITS=0 ADPILOT_SUNBURST_TEXT_IMAGES=0
+fi
 node -e '
   const value = (process.env.META_PUBLIC_ORIGIN || "").trim().replace(/\/$/, "");
   let url;
@@ -27,9 +36,11 @@ else
 fi
 unset ADPILOT_PG_CA
 if [ "${ADPILOT_TRIAL_PREVIEW:-}" = 1 ] || [ "${ADPILOT_RESTORE_VERIFY:-}" = 1 ]; then
-  if [ -n "${OPENAI_API_KEY:-}${FAL_KEY:-}${META_APP_SECRET:-}" ] ||
+  # The empty trial never sends AI requests. Restored access is administrator-only.
+  if [ "${ADPILOT_TRIAL_PREVIEW:-}" = 1 ]; then unset OPENAI_API_KEY; fi
+  if [ -n "${FAL_KEY:-}${META_APP_SECRET:-}" ] ||
      [ "${ADPILOT_WORKERS_ENABLED:-0}" != 0 ] || [ "${ADPILOT_META_PUBLISH_APPROVAL:-0}" != 0 ]; then
-    echo "Preview requires inactive providers and workers" >&2
+    echo "Verification requires inactive media and publishing workers" >&2
     exit 1
   fi
 fi

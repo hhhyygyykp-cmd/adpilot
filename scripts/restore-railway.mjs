@@ -21,6 +21,18 @@ async function importRows(db, name, rows) {
     "select column_name from information_schema.columns where table_schema='public' and table_name=$1",
     [name]
   )).rows.map(c => c.column_name).sort();
+  // Bound round trips on private tunnels. Keep binary files out of JSON and
+  // validate their returned digest in the same transaction as the import.
+  const conflict = name === "media_spending_policy" ? " on conflict(id) do update set ceiling=excluded.ceiling" : "";
+  const sql = "insert into " + name + " overriding system value select * from jsonb_populate_recordset(null::" +
+    name + ", $1)" + conflict;
+  let batch = [], size = 0;
+  async function flush() {
+    if (!batch.length) return;
+    await db.query(sql, ["[" + batch.join(",") + "]"]);
+    batch = [];
+    size = 0;
+  }
   for (const original of rows) {
     requireValid(sameKeys(original, columns), "Column mismatch in " + name);
     const row = { ...original };
@@ -29,19 +41,19 @@ async function importRows(db, name, rows) {
       requireValid(row.bytes?.__bytea === true, "Missing binary data");
       const bytes = Buffer.from(row.bytes.base64, "base64");
       requireValid(bytes.length === row.byte_size && bytes.toString("base64") === row.bytes.base64, "Invalid media");
-      row.bytes = "\\x" + bytes.toString("hex");
       const result = await db.query(
-        "insert into media_objects select * from jsonb_populate_record(null::media_objects,$1) returning sha256(bytes) as digest",
-        [JSON.stringify(row)]
+        "insert into media_objects(storage_key,mime_type,byte_size,bytes,created_at) values($1,$2,$3,$4,$5) returning sha256(bytes) as digest",
+        [row.storage_key,row.mime_type,row.byte_size,bytes,row.created_at]
       );
       requireValid(result.rows[0].digest.equals(createHash("sha256").update(bytes).digest()), "Media digest mismatch");
       continue;
     }
-    // Only the row seeded by migration 025 can be present in this new schema.
-    const conflict = name === "media_spending_policy" ? " on conflict(id) do update set ceiling=excluded.ceiling" : "";
-    await db.query("insert into " + name + " overriding system value select * from jsonb_populate_record(null::" +
-      name + ", $1)" + conflict, [JSON.stringify(row)]);
+    const encoded = JSON.stringify(row);
+    batch.push(encoded);
+    size += Buffer.byteLength(encoded);
+    if (batch.length >= 250 || size >= 512 * 1024) await flush();
   }
+  await flush();
   const count = (await db.query("select count(*) from " + name)).rows[0].count;
   requireValid(Number(count) === rows.length, "Count mismatch in " + name);
 }
@@ -82,9 +94,13 @@ export async function restore(db, encrypted, passphrase, apply = false) {
       await importRows(db, name, data[name]);
       pending.delete(name);
     }
-    for (const campaign of data.campaigns) {
-      if (campaign.assistant_conversation_id) await db.query(
-        "update campaigns set assistant_conversation_id=$2 where id=$1", [campaign.id, campaign.assistant_conversation_id]);
+    const links = data.campaigns.filter(c => c.assistant_conversation_id)
+      .map(({id, assistant_conversation_id}) => ({id, assistant_conversation_id}));
+    if (links.length) {
+      const linked = await db.query(
+        "update campaigns c set assistant_conversation_id=l.assistant_conversation_id " +
+        "from jsonb_to_recordset($1) as l(id uuid, assistant_conversation_id uuid) where c.id=l.id", [JSON.stringify(links)]);
+      requireValid(linked.rowCount === links.length, "Conversation link mismatch");
     }
     if (journal) {
       requireValid(data.media_spending_policy.length === 1, "Missing spending policy");

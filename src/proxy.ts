@@ -8,6 +8,16 @@ const protectedPaths = ["/create", "/ads", "/business", "/account", "/admin"];
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
   if (pathname.startsWith("/api/")) {
+    if (process.env.ADPILOT_OPENAI_ONLY === "1") {
+      const instagram = /^\/api\/(?:admin\/|businesses\/[^/]+\/)?instagram(?:\/|$)/.test(pathname);
+      const oauth = /\/(?:callback|connect|complete)\/?$/.test(pathname);
+      const standalone = /^\/api\/generate-(?:image|video|logo)\/?$/.test(pathname);
+      const publish = /^\/api\/campaigns\/[^/]+\/publication\/?$/.test(pathname);
+      // Keep stored history readable. Block disconnects and callbacks as well as submissions.
+      if ((instagram && oauth) || ((instagram || standalone || publish) && !["GET", "HEAD"].includes(request.method))) {
+        return NextResponse.json({ error: "This integration is disabled." }, { status: 503 });
+      }
+    }
     const mode = process.env.ADPILOT_LOCAL_TEST_MODE;
     const blockAdmin = Boolean(mode) && mode !== "full-live";
     if (mode && (

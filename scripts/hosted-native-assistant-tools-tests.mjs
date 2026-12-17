@@ -39,3 +39,20 @@ test("createOpenAiMarketingModel nativeTools mirrors flag", async () => {
   assert.equal(createOpenAiMarketingModel("test-key", fetch, true).nativeTools, true);
   assert.equal(createOpenAiMarketingModel("test-key", fetch, false).nativeTools, false);
 });
+test("hosted OpenAI chat responds without fal or Instagram credentials", async () => {
+  const { marketingRuntime } = await import("../src/lib/agent/runtime.ts");
+  const { createOpenAiMarketingModel } = await import("../src/lib/agent/openai-marketing.ts");
+  const env = { OPENAI_API_KEY: "local-fixture-only", ADPILOT_OPENAI_ONLY: "1", ADPILOT_RESTORE_VERIFY: "1" };
+  const runtime = marketingRuntime(env);
+  assert.equal(runtime.available, true);
+  let calls = 0;
+  const model = createOpenAiMarketingModel(env.OPENAI_API_KEY, async (url, init) => {
+    calls++;
+    assert.equal(url, "https://api.openai.com/v1/responses");
+    assert.equal(JSON.parse(init.body).model, runtime.model);
+    return Response.json({ output_text: "أهلاً، ما هدف الإعلان؟" });
+  });
+  const response = await model.complete({ model: runtime.model, input: "مرحباً", instructions: "Answer in Arabic.", tools: [] });
+  assert.equal(response.outputText, "أهلاً، ما هدف الإعلان؟");
+  assert.equal(calls, 1);
+});
