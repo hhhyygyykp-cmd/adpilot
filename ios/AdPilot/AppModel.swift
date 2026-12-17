@@ -1086,7 +1086,11 @@ final class InstagramLoginPresenter: NSObject, ASWebAuthenticationPresentationCo
 
 enum Keychain {
     private static let service = "app.adpilot.ios"
-    private static let account = APIEnvironment.isLocalSimulator ? "local-full-live-session" : "session"
+    private static let account: String = {
+        if APIEnvironment.isLocalSimulator { return "local-full-live-session" }
+        let host = APIEnvironment.baseURL.host?.lowercased() ?? ""
+        return host == "adpilot.apps.grok.bot" ? "session" : "session." + host
+    }()
 
     static var session: StoredSession? {
         get {

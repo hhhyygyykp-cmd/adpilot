@@ -47,6 +47,17 @@ function buy(id,approval,run=async()=>{
 }) {
   return paidRequest(id,terms,approval.maximumCost,approval,run);
 }
+test("preview and restored verification reject new quotes and reservations",async()=>{
+  const id=await customer();
+  for(const flag of ["ADPILOT_TRIAL_PREVIEW","ADPILOT_RESTORE_VERIFY"]) {
+    process.env[flag]="1";
+    try {
+      await assert.rejects(offer(id),{status:503});
+      await assert.rejects(job(id,.1),{status:503});
+    } finally { delete process.env[flag]; }
+  }
+  assert.equal((await budget(id)).remainingUsd,.25);
+});
 test("starter is one-time; legacy limits and historical jobs survive",async()=>{
   const a=await customer(),b=await customer();
   assert.equal((await budget(a)).remainingUsd,.25);

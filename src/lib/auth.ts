@@ -91,7 +91,7 @@ export async function authenticate(email: string, password: string) {
   const row = await findCustomerByEmail(email);
   if (!row) return null;
   const ok = await verifyPassword(password, row.password_hash);
-  if (!ok) return null;
+  if (!ok || (process.env.ADPILOT_RESTORE_VERIFY === "1" && !isAdminEmail(row.email))) return null;
   return mapCustomer(row);
 }
 
@@ -141,6 +141,7 @@ async function readSessionByToken(token: string): Promise<{
   );
   const row = rows[0];
   if (!row) return null;
+  if (process.env.ADPILOT_RESTORE_VERIFY === "1" && !isAdminEmail(row.email)) return null;
   if (new Date(row.expires_at).getTime() <= Date.now()) {
     await sql(`delete from sessions where id = $1`, [row.id]);
     return null;

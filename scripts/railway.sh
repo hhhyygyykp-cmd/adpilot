@@ -26,7 +26,7 @@ else
   printf '%s\n' "$ADPILOT_PG_CA" > "$ADPILOT_PG_ROOT_CERT"
 fi
 unset ADPILOT_PG_CA
-if [ "${ADPILOT_TRIAL_PREVIEW:-}" = 1 ]; then
+if [ "${ADPILOT_TRIAL_PREVIEW:-}" = 1 ] || [ "${ADPILOT_RESTORE_VERIFY:-}" = 1 ]; then
   if [ -n "${OPENAI_API_KEY:-}${FAL_KEY:-}${META_APP_SECRET:-}" ] ||
      [ "${ADPILOT_WORKERS_ENABLED:-0}" != 0 ] || [ "${ADPILOT_META_PUBLISH_APPROVAL:-0}" != 0 ]; then
     echo "Preview requires inactive providers and workers" >&2

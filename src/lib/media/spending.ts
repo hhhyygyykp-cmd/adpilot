@@ -11,6 +11,11 @@ export class SpendingError extends Error {
   readonly status: number;
   constructor(message: string, status = 409) { super(message); this.status=status; }
 }
+function requireActiveGeneration() {
+  if (process.env.ADPILOT_TRIAL_PREVIEW === "1" || process.env.ADPILOT_RESTORE_VERIFY === "1") {
+    throw new SpendingError("Media generation is closed during deployment verification.", 503);
+  }
+}
 const invalid = () => new SpendingError("Review and approve a fresh quote for this exact request.");
 function fingerprint(value: unknown) {
   return createHash("sha256").update(JSON.stringify(value, (_, v) =>
@@ -55,6 +60,7 @@ export async function customerBudget(customerId: string) {
 }
 export async function paidRequest(customerId: string, terms: unknown, price: number, approval: Approval,
   run: () => Promise<Response>): Promise<Response> {
+  requireActiveGeneration();
   if (!validMoney(price) || !price) throw invalid();
   const hash = fingerprint(terms);
   if (approval.quoteOnly === true) {
@@ -96,6 +102,7 @@ export async function paidRequest(customerId: string, terms: unknown, price: num
 }
 
 export async function allocate<T>(customerId:string, cost:number, insert:(q: Query,id:string)=>Promise<T>) {
+  requireActiveGeneration();
   const approval = scope.getStore();
   if (!approval || customerId !== approval.customerId || !validMoney(cost) || !cost) throw invalid();
   return transaction(async q => {
