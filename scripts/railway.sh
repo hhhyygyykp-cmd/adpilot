@@ -13,7 +13,11 @@ fi
 if [ "${ADPILOT_OPENAI_ONLY:-}" = 1 ]; then
   unset FAL_KEY META_APP_ID META_APP_SECRET META_CONFIGURATION_ID META_CUSTOMER_CONFIGURATION_ID
   export ADPILOT_WORKERS_ENABLED=0 ADPILOT_META_PUBLISH_APPROVAL=0
-  export ADPILOT_REFERENCE_IMAGE_EDITS=0 ADPILOT_SUNBURST_TEXT_IMAGES=0
+  export ADPILOT_REFERENCE_IMAGE_PROVIDER=openai
+  # Require explicit image opt-in and keep restored data locked until cutover.
+  if [ "${ADPILOT_TRIAL_PREVIEW:-}" = 1 ] || [ "${ADPILOT_RESTORE_VERIFY:-}" = 1 ]; then
+    export ADPILOT_REFERENCE_IMAGE_EDITS=0 ADPILOT_SUNBURST_TEXT_IMAGES=0
+  fi
 fi
 node -e '
   const value = (process.env.META_PUBLIC_ORIGIN || "").trim().replace(/\/$/, "");
