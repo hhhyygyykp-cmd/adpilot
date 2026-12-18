@@ -17,6 +17,8 @@ import { clientKey, rateLimit } from "@/lib/rate-limit";
 export const dynamic = "force-dynamic";
 export const maxDuration = 180;
 
+const internalReviewActions = new Set(["authorize", "revoke", "caption", "approve_schedule", "decline"]);
+
 export async function GET(request: Request, ctx: { params: Promise<{ id: string }> }) {
   const auth = await requireAdmin(request);
   if ("error" in auth && auth.error) return auth.error;
@@ -32,6 +34,11 @@ export async function POST(request: Request, ctx: { params: Promise<{ id: string
   const { id } = await ctx.params;
   const body = await readJson<{ action?: string; caption?: string }>(request);
   const action = body?.action;
+  // Reject combined approval + publication before it can change the review record.
+  if (process.env.ADPILOT_OPENAI_ONLY === "1" && !internalReviewActions.has(action ?? "")) {
+    return errorJson("Instagram is disabled. You can review ads internally. Nothing was posted.", 503);
+  }
+  if (body?.caption !== undefined && typeof body.caption !== "string") return errorJson("Invalid caption", 400);
   if (action === "authorize") {
     const result = await authorizePublication({
       adminCustomerId: auth.customer.id,

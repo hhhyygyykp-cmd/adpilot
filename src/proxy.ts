@@ -13,8 +13,10 @@ export async function proxy(request: NextRequest) {
       const oauth = /\/(?:callback|connect|complete)\/?$/.test(pathname);
       const standalone = /^\/api\/generate-(?:image|video|logo)\/?$/.test(pathname);
       const publish = /^\/api\/campaigns\/[^/]+\/publication\/?$/.test(pathname);
-      // Keep stored history readable. Block disconnects and callbacks as well as submissions.
-      if ((instagram && oauth) || ((instagram || standalone || publish) && !["GET", "HEAD"].includes(request.method))) {
+      // The admin review endpoint also serves local decisions. It checks each action
+      // after authentication and CSRF validation, before any publication changes.
+      const review = request.method === "POST" && /^\/api\/admin\/instagram\/publications\/[^/]+\/?$/.test(pathname);
+      if ((instagram && oauth) || (!review && (instagram || standalone || publish) && !["GET", "HEAD"].includes(request.method))) {
         return NextResponse.json({ error: "This integration is disabled." }, { status: 503 });
       }
     }

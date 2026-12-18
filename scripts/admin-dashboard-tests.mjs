@@ -77,6 +77,7 @@ test("admin routes check the administrator on the server before reading data", a
 });
 
 test("local testing cannot dispatch Instagram or a paid promotion", () => {
+  assert.equal(distribution.liveInstagramDispatchAllowed({ ADPILOT_OPENAI_ONLY: "1", ADPILOT_META_PUBLISH_APPROVAL: "1" }), false);
   assert.equal(distribution.localInstagramPublishBlocked({ ADPILOT_LOCAL_TEST_MODE: "test" }), true);
   assert.equal(distribution.localInstagramPublishBlocked({ ADPILOT_LOCAL_TEST_MODE: "full-live" }), false);
   assert.equal(distribution.liveInstagramDispatchAllowed({}), false);

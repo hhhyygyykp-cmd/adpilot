@@ -46,7 +46,7 @@ async function releaseLock() {
 }
 
 /** Isolated local AdPilot for HTTP tests. No provider keys and no production database. */
-export async function startLocalHttpTestServer({mockMedia = false, mockAssistant = false} = {}) {
+export async function startLocalHttpTestServer({mockMedia = false, mockAssistant = false, openAIOnly = false, seed} = {}) {
   await acquireLock();
   const dir = await mkdtemp(path.join(tmpdir(), "adpilot-http-test."));
   let server;
@@ -79,11 +79,13 @@ export async function startLocalHttpTestServer({mockMedia = false, mockAssistant
     const database = path.join(dir, "db");
     const { query, close } = await marketingValidationStore(database);
     try {
+      const adminId = randomUUID();
       await query(
         `insert into customers (id, email, name, password_hash, preferred_language, account_type, paid_generation_approved)
          values ($1, 'demo@adpilot.local', 'Demo Owner', $2, 'en', 'company', true)`,
-        [randomUUID(), await hashPassword("DemoPass123")],
+        [adminId, await hashPassword("DemoPass123")],
       );
+      if (seed) await seed(query, adminId);
     } finally {
       await close();
     }
@@ -98,6 +100,7 @@ export async function startLocalHttpTestServer({mockMedia = false, mockAssistant
         HOME: process.env.HOME,
         TMPDIR: dir,
         NEXT_TELEMETRY_DISABLED: "1",
+        ...(openAIOnly ? { ADPILOT_OPENAI_ONLY: "1" } : {}),
         ...(mockAssistant ? {
           NODE_OPTIONS: "--import=./hosted-assistant.mjs", OPENAI_API_KEY: "offline-fixture", ADPILOT_OPENAI_ONLY: "1",
         } : {}),

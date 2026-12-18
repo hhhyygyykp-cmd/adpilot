@@ -32,7 +32,7 @@ export type DistributionCard = {
 };
 
 export function liveInstagramDispatchAllowed(env: Record<string, string | undefined> = process.env): boolean {
-  return env.ADPILOT_META_PUBLISH_APPROVAL === "1";
+  return env.ADPILOT_OPENAI_ONLY !== "1" && env.ADPILOT_META_PUBLISH_APPROVAL === "1";
 }
 
 export function localInstagramPublishBlocked(env: Record<string, string | undefined> = process.env): boolean {

@@ -75,3 +75,59 @@ test("the app publish action requires an admin and customer-approved queue item"
     hook.deregister();
   }
 });
+
+test("OpenAI-only admin review works through the HTTP proxy without permitting Meta dispatch", async () => {
+  const { startLocalHttpTestServer } = await import("./local-http-test-server.mjs");
+  const business = crypto.randomUUID(), campaign = crypto.randomUUID(), ad = crypto.randomUUID(), pending = crypto.randomUUID();
+  const server = await startLocalHttpTestServer({
+    openAIOnly: true,
+    async seed(query, owner) {
+      await query(`insert into businesses (id,customer_id,name) values ($1,$2,'Shop')`, [business,owner]);
+      await query(`insert into campaigns (id,customer_id,business_id,original_prompt) values ($1,$2,$3,'Ad')`, [campaign,owner,business]);
+      for (const id of [ad, pending]) {
+        const creative = crypto.randomUUID();
+        await query(`insert into campaign_creatives (id,customer_id,campaign_id,kind,provider,prompt,mime_type,byte_size,storage_key,original_name)
+          values ($1,$2,$3,'image','sunburst-text-preview','Ad','image/png',1,$1::uuid::text,'ad.png')`, [creative,owner,campaign]);
+        await query(`insert into instagram_publications (id,customer_id,business_id,campaign_id,creative_id,kind,caption,customer_approved_at)
+          values ($1,$2,$3,$4,$5,'image','Original',$6)`, [id,owner,business,campaign,creative,id === ad ? new Date().toISOString() : null]);
+      }
+    },
+  });
+  try {
+    const post = (path, body, session) => fetch(server.origin + path, {
+      method: "POST", headers: { "content-type": "application/json",
+        ...(session && { authorization: "Bearer " + session.token, "x-csrf-token": session.csrf }) },
+      body: JSON.stringify(body),
+    });
+    const login = await post("/api/auth/login", { email: "demo@adpilot.local", password: "DemoPass123" });
+    assert.equal(login.status, 200);
+    const admin = await login.json();
+    const path = "/api/admin/instagram/publications/";
+    const review = (action, id = ad, session = admin) => post(path + id, { action, caption: "Reviewed" }, session);
+    assert.equal((await review("authorize", ad, null)).status, 401);
+    assert.equal((await review("authorize", ad, { ...admin, csrf: "invalid" })).status, 403);
+    assert.equal((await review("authorize", pending)).status, 409);
+    for (const action of ["approve_and_publish", "publish", "insights"]) {
+      assert.equal((await review(action)).status, 503);
+    }
+    assert.equal((await post("/api/admin/instagram/connect", {}, admin)).status, 503);
+    const read = async () => (await (await fetch(server.origin + path + ad, {
+      headers: { authorization: "Bearer " + admin.token },
+    })).json()).publication;
+    assert.equal((await read()).adminAuthorized, false);
+    const approved = await review("authorize");
+    assert.equal(approved.status, 200);
+    assert.equal((await approved.json()).publication.status, "authorized");
+    assert.equal((await review("publish")).status, 503);
+    const saved = await read();
+    assert.equal(saved.adminAuthorized, true);
+    assert.equal(saved.status, "authorized");
+    assert.equal(saved.caption, "Reviewed");
+    assert.equal(saved.igMediaId, null);
+    assert.equal(saved.publishedAt, null);
+    assert.equal((await review("revoke")).status, 200);
+    assert.equal((await read()).adminAuthorized, false);
+  } finally {
+    await server.stop();
+  }
+});
