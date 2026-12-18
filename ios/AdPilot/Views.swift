@@ -1123,6 +1123,11 @@ struct BusinessChat: View {
     @State private var showConversations = false
     @State private var showCatalog = false
     @State private var switchingThread = false
+    @State private var loadID = UUID()
+    private var entry: AssistantEntry {
+        showsTabBar ? model.assistantEntry : .resume
+    }
+    private var ready: Bool { business != nil && entry == .resume }
     private var threadKey: String { "adpilot.assistant.thread." + businessId }
     private var draftScope: String {
         showsTabBar ? "assistant-\(businessId)-\(thread?.id ?? "new")" : "workspace-\(businessId)"
@@ -1142,7 +1147,7 @@ struct BusinessChat: View {
         ScrollViewReader { scroll in
             ScrollView {
                 VStack(alignment: .leading, spacing: AppSpacing.md) {
-                    if let business {
+                    if ready, let business {
                         if !showsTabBar {
                             Text(business.name.isEmpty ? copy("New business", "عمل جديد") : business.name)
                                 .appFont(.section).accessibilityAddTraits(.isHeader)
@@ -1202,7 +1207,7 @@ struct BusinessChat: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                if business != nil && thread?.archived != true && !switchingThread {
+                if ready && thread?.archived != true && !switchingThread {
                     ChatComposer(text: $draft, sending: $sending, language: model.language,
                                  picker: $pickedPhoto, hasPhoto: attachedPhoto != nil, attachmentPreview: attachedPhoto, onRemovePhoto: clearAttachment) { text in
                         if uploadedPhotoID == nil, let attachedPhoto {
@@ -1259,10 +1264,10 @@ struct BusinessChat: View {
                 ToolbarItemGroup(placement: .topBarLeading) {
                     Button { Keyboard.dismiss(); toggleHistory(true) } label: { Image(systemName: "sidebar.leading") }
                         .accessibilityLabel(copy("Conversations", "المحادثات"))
-                        .disabled(sending || switchingThread)
+                        .disabled(!ready || sending || switchingThread)
                     Button { Task { await startThread() } } label: { Image(systemName: "square.and.pencil") }
                         .accessibilityLabel(copy("New conversation", "محادثة جديدة"))
-                        .disabled(sending || switchingThread)
+                        .disabled(!ready || sending || switchingThread)
                 }
             }
             if !catalog.isEmpty || (model.customer?.usesPersonalWorkspace != true && manageBusinesses != nil) {
@@ -1280,7 +1285,7 @@ struct BusinessChat: View {
                         }
                     } label: { Image(systemName: "ellipsis") }
                     .accessibilityLabel(copy("Assistant options", "خيارات المساعد"))
-                    .disabled(sending || switchingThread)
+                    .disabled(!ready || sending || switchingThread)
                 }
             }
             ToolbarItem(placement: .principal) {
@@ -1305,16 +1310,12 @@ struct BusinessChat: View {
             conversationDrawer.presentationBackground(.clear)
                 .environment(\.layoutDirection, model.language == "ar" ? .rightToLeft : .leftToRight)
         }
-        .task { await reload(); await consumeStarter() }
+        .task(id: model.assistantNavigationID) {
+            if !ready { await reload() }
+        }
         .onChange(of: draftScope, initial: true) { _, scope in loadDraft(scope) }
         .onChange(of: draft) { _, text in
             if loadedDraftScope == draftScope { ChatDraft.save(text, in: draftScope) }
-        }
-        .onChange(of: model.assistantStarter) { _, _ in
-            if showsTabBar { Task { await consumeStarter() } }
-        }
-        .onChange(of: model.assistantConversationToOpen) { _, id in
-            if showsTabBar, let id { Task { await openRequestedThread(id) } }
         }
         .task(id: pickedPhoto) {
             guard let item = pickedPhoto else { return }
@@ -1331,7 +1332,7 @@ struct BusinessChat: View {
             }
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active && !sending { Task { await reload() } }
+            if phase == .active && ready && !sending && !switchingThread { Task { await reload() } }
         }
     }
 
@@ -1400,6 +1401,8 @@ struct BusinessChat: View {
     }
 
     private var history: [ChatMessage] {
+        // The Assistant API already returned the complete, ordered thread.
+        if showsTabBar { return workspaceMessages }
         let workspace = workspaceMessages
         let primaryIDs = Set(workspace.map(\.id))
         let legacy = currentCampaign?.conversation.filter { !primaryIDs.contains($0.id) } ?? []
@@ -1410,8 +1413,8 @@ struct BusinessChat: View {
         VStack(alignment: .leading, spacing: AppSpacing.sm) {
             Text(copy("What would you like to create?", "ماذا تريد أن تصنع؟"))
                 .appFont(.largeTitle).accessibilityAddTraits(.isHeader)
-            Text(copy("Tell me what you’re promoting, or start with a product from your catalog.",
-                      "أخبرني بما تريد الترويج له أو اختر منتجاً من كتالوجك."))
+            Text(copy("Describe an item, product or service you’d like to advertise.",
+                      "صف لي الغرض أو المنتج أو الخدمة التي تريد الإعلان عنها."))
                 .appFont(.secondary).foregroundStyle(AppColor.mutedForeground)
             VStack(spacing: 0) {
                 Button {
@@ -1509,41 +1512,51 @@ struct BusinessChat: View {
         guard let id = activeCampaignID else { currentCampaign = nil; return }
         do {
             let next = try await model.assistantCampaign(id)
-            if activeCampaignID == id { currentCampaign = next }
+            if !Task.isCancelled && activeCampaignID == id { currentCampaign = next }
         } catch is CancellationError {
             return
         } catch { businessError = error.localizedDescription }
     }
 
     private func reload() async {
+        guard !sending, !switchingThread else { return }
+        let ticket = UUID()
+        loadID = ticket
+        let destination = entry
+        businessError = nil
         do {
-            business = try await model.assistantBusiness(businessId)
-            if model.customer?.usesPersonalWorkspace != true {
-                catalog = (try? await model.assistantCatalog(businessId)) ?? []
-                if model.localTestMode == nil { await model.loadCustomerInstagram(businessId) }
-            }
+            let workspace = try await model.assistantBusiness(businessId)
+            guard !Task.isCancelled, ticket == loadID, entry == destination else { return }
+            var selected: AssistantConversation?
             if showsTabBar {
-                if let requested = model.assistantConversationToOpen {
-                    await openRequestedThread(requested)
-                } else if let id = thread?.id ?? UserDefaults.standard.string(forKey: threadKey),
-                          let saved = try? await model.assistantConversation(businessId, id) {
-                    thread = saved
-                } else {
-                    let options = try await model.assistantConversations(businessId)
-                    if let recent = options.first(where: { !$0.archived }) {
-                        let saved = try await model.assistantConversation(businessId, recent.id)
-                        thread = saved
-                        UserDefaults.standard.set(saved.id, forKey: threadKey)
-                    }
-                }
+                selected = try await destination.resolve(
+                    current: thread, savedID: UserDefaults.standard.string(forKey: threadKey),
+                    fetch: { try await model.assistantConversation(businessId, $0) },
+                    create: { try await model.createAssistantConversation(businessId) }
+                )
             }
+            guard !Task.isCancelled, ticket == loadID, entry == destination else { return }
+            // Publish the workspace and the resolved thread in one main-actor pass.
+            if showsTabBar {
+                selectThread(selected)
+                if case .starter(let text) = destination { draft = text }
+                model.assistantEntry = .resume
+            }
+            business = workspace
             await loadCampaign()
-        } catch is CancellationError {
-            return
-        } catch { businessError = error.localizedDescription }
+            if model.customer?.usesPersonalWorkspace != true {
+                let items = try? await model.assistantCatalog(businessId)
+                guard !Task.isCancelled, ticket == loadID else { return }
+                catalog = items ?? []
+                if !showsTabBar && model.localTestMode == nil { await model.loadCustomerInstagram(businessId) }
+            }
+        } catch {
+            if !Task.isCancelled && ticket == loadID { businessError = error.localizedDescription }
+        }
     }
 
     private func sendMessage(text: String = "", productID: String? = nil, photoID: String? = nil) async throws {
+        loadID = UUID()
         if showsTabBar {
             let active: AssistantConversation
             if let thread { active = thread }
@@ -1562,24 +1575,24 @@ struct BusinessChat: View {
         }
     }
 
-    private func consumeStarter() async {
-        guard showsTabBar, business != nil, !sending, !switchingThread, let starter = model.assistantStarter else { return }
-        model.assistantStarter = nil
-        await startThread(prefill: starter)
-    }
-
-    private func startThread(prefill: String? = nil) async {
+    private func startThread() async {
         guard !sending && !switchingThread else { return }
+        loadID = UUID()
         switchingThread = true
         defer { switchingThread = false }
         do {
             let created = try await model.createAssistantConversation(businessId)
             await switchThread(created)
-            if let prefill { draft = prefill }
         } catch { businessError = copy("Could not start a conversation.", "تعذّر بدء المحادثة.") }
     }
 
     private func switchThread(_ selected: AssistantConversation?) async {
+        loadID = UUID()
+        selectThread(selected)
+        await loadCampaign()
+    }
+
+    private func selectThread(_ selected: AssistantConversation?) {
         if thread?.id != selected?.id {
             clearAttachment()
             currentCampaign = nil
@@ -1588,7 +1601,6 @@ struct BusinessChat: View {
         thread = selected
         loadDraft(draftScope)
         UserDefaults.standard.set(selected?.id, forKey: threadKey)
-        await loadCampaign()
     }
 
     private func loadDraft(_ scope: String) {
@@ -1596,12 +1608,6 @@ struct BusinessChat: View {
         if let previous = loadedDraftScope { ChatDraft.save(draft, in: previous) }
         loadedDraftScope = scope
         draft = ChatDraft.read(scope)
-    }
-
-    private func openRequestedThread(_ id: String) async {
-        guard let selected = try? await model.assistantConversation(businessId, id) else { return }
-        model.assistantConversationToOpen = nil
-        await switchThread(selected)
     }
 }
 

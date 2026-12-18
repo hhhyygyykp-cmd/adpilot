@@ -97,6 +97,27 @@ struct ChatMessage: Decodable, Identifiable {
     var reviewCampaignId: String?
 }
 
+// Resolve one destination before the chat becomes interactive. Never pick an
+// unrelated conversation just because it was the last one updated on the server.
+enum AssistantEntry: Equatable {
+    case resume
+    case starter(String)
+    case requested(String)
+
+    func resolve(current: AssistantConversation?, savedID: String?,
+                 fetch: (String) async throws -> AssistantConversation,
+                 create: () async throws -> AssistantConversation) async throws -> AssistantConversation? {
+        switch self {
+        case .starter: return try await create()
+        case .requested(let id): return try await fetch(id)
+        case .resume:
+            guard let id = current?.id ?? savedID else { return nil }
+            do { return try await fetch(id) }
+            catch APIError.conversationMissing { return nil }
+        }
+    }
+}
+
 struct AssistantConversationSummary: Decodable, Identifiable {
     let id: String
     var title: String

@@ -11,8 +11,8 @@ final class AppModel: ObservableObject {
     @Published var campaign: Campaign?
     @Published var showCampaignDetail = false
     @Published var tab = 0
-    @Published var assistantConversationToOpen: String?
-    @Published var assistantStarter: String?
+    @Published var assistantEntry: AssistantEntry = .resume
+    @Published private(set) var assistantNavigationID = UUID()
     @Published var busy = false
     @Published var errorMessage: String?
     @Published var adminOverview: AdminOverview?
@@ -173,7 +173,8 @@ final class AppModel: ObservableObject {
     }
 
     func startAssistant(with draft: String) {
-        assistantStarter = draft
+        assistantEntry = .starter(draft)
+        assistantNavigationID = UUID()
         tab = 3
     }
 
@@ -225,7 +226,8 @@ final class AppModel: ObservableObject {
             }
             await refreshLists()
             showCampaignDetail = false
-            assistantConversationToOpen = result.id
+            assistantEntry = .requested(result.id)
+            assistantNavigationID = UUID()
             tab = 3
         } catch {
             errorMessage = error.localizedDescription
@@ -1042,8 +1044,7 @@ final class AppModel: ObservableObject {
         businesses = []
         campaigns = []
         campaign = nil
-        assistantStarter = nil
-        assistantConversationToOpen = nil
+        assistantEntry = .resume
         queue = []
         queueDestination = nil
         agencyInstagram = nil
