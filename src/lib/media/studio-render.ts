@@ -15,7 +15,7 @@ export async function renderStudio(
   reference: Buffer | null,
   precomposed: boolean,
 ) {
-  if (s.references.length && !reference) throw Error("Original product image unavailable");
+  if (s.tier === "basic" && !reference) throw Error("Original product image unavailable");
   if (s.tier !== "basic" && !footage) throw Error("Missing footage");
   // Finished ads already carry the advertiser's identity. Do not stamp them again.
   if (precomposed) {
@@ -98,8 +98,8 @@ export async function renderStudio(
           left: Math.floor((width - line.width) / 2),
         });
     }
-    if (footage) await writeFile(path.join(dir, "source.mp4"), footage);
-    if (reference) {
+    if (!basic && footage) await writeFile(path.join(dir, "source.mp4"), footage);
+    if (basic && reference) {
       const top = name || logo ? u(90) : 0;
       const room = (title || footer ? y : height) - top;
       // Leave margin for the push-in. No crop, background removal or AI redraw.
@@ -120,20 +120,17 @@ export async function renderStudio(
       ? ["-f", "lavfi", "-i", `color=c=0x111315:s=${width}x${height}:r=30:d=${s.duration}`]
       : ["-i", "source.mp4"];
     let picture = `[0:v]scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2,fps=30`;
-    if (reference) {
+    if (basic && reference) {
       inputs.push("-i", "original.png");
       const top = name || logo ? u(90) : 0;
       const bottom = title || footer ? y : height;
-      // The only information taken from generated images is a changing
-      // low-frequency light field. Even logos hallucinated outside the source
-      // rectangle cannot survive this reduction. Keep audio on input zero.
-      const light = basic ? "[0:v]null" :
-        `[0:v]fps=30,scale=4:4:flags=area,gblur=sigma=1,scale=${width}:${height}:flags=bilinear,eq=brightness=-0.12:saturation=0.7`;
+      // Only the free still animation uses a reference as a foreground layer.
+      // Paid footage must retain the provider's full spatial and temporal detail.
       const inset = `0.009*(1-cos(PI*on/${s.duration * 30 - 1}))`;
       const camera = `perspective=eval=frame:interpolation=cubic:x0=W*${inset}:y0=H*${inset}:x1=W-W*${inset}:y1=H*${inset}:x2=W*${inset}:y2=H-H*${inset}:x3=W-W*${inset}:y3=H-H*${inset}`;
-      picture = `${light}[light];[light][1:v]overlay=(W-w)/2:(${top + bottom}-h)/2:repeatlast=1,${camera}`;
+      picture = `[0:v][1:v]overlay=(W-w)/2:(${top + bottom}-h)/2:repeatlast=1,${camera}`;
     }
-    const copyIndex = reference ? 2 : 1;
+    const copyIndex = basic ? 2 : 1;
     await new Promise<void>((resolve, reject) => {
       if (!ffmpeg) return reject(Error("Encoder unavailable"));
       const child = spawn(

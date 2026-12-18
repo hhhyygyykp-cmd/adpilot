@@ -126,17 +126,84 @@ export function dimensions(s: VideoSpec) {
     height: s.aspect === "9:16" ? long : short,
   };
 }
-export function videoInput(s: VideoSpec, images: string[]) {
+type Direction = {
+  previous: number;
+  subject?: string;
+  style?: string;
+  audience?: string;
+  goal?: string;
+  avoid?: string;
+  distinct?: boolean;
+};
+
+// Rotate the story after completed ads, never between quote and approval.
+const stories = [
+  "Start mid-action on a detail. Follow its use. Reveal the result in a fresh setting.",
+  "Open on the result. Match-cut to what caused it. Return to the payoff from a new angle.",
+  "Follow a user's point of view from need to interaction to a wide reveal.",
+  "Build a visual loop: a moving shape leads into use, then returns as the final composition.",
+];
+
+// Pick a physical action from the matched subject, not from unrelated items
+// in the same store. A customer's own action always takes precedence.
+function actionFor(subject: string) {
+  if (/\b(app|software|dashboard|digital platform|adpilot)\b|تطبيق|منصة|برنامج/iu.test(subject))
+    return "Show a software interaction from input to result: a selection triggers a preview that unfolds into the finished output.";
+  if (/\b(perfume|fragrance|parfum|cologne)\b|عطر|عطور/iu.test(subject))
+    return "Follow the bottle in use. If a sprayer is visible, catch the mist in side light as it disperses.";
+  if (/\b(hoodie|hoody|jacket|shirt|dress|abaya|clothing)\b|هودي|سترة|قميص|عباية|فستان/iu.test(subject))
+    return "Follow a wearer in motion. Show the fabric folding with each step, then settling as they turn.";
+  if (/\b(headphones|earbuds|headset)\b|سماعات/iu.test(subject))
+    return "Track the headphones as a listener puts them on and starts moving to the beat.";
+  return "Show real use with physical contact or a software interaction from input to result.";
+}
+
+export function commercialDirection(s: VideoSpec, context: Direction = { previous: 0 }) {
+  const count = s.references.length;
+  const start = s.duration === 5 ? 1 : 2;
+  const end = s.duration - start;
+  const instructions = [
+    `Original ${s.aspect} commercial. Follow the customer's brief. Invent a new setting and action, never replay a still ad.`,
+    s.prompt && `Customer direction: ${s.prompt}`,
+    count > 0 && (s.tier === "premium"
+      ? `Use ${count === 1 ? "the photo" : `all ${count} images`} for identity and depth, not a slideshow.`
+      : "Move out of the supplied opening frame immediately."),
+    count > 1 && (context.distinct
+      ? "Keep each distinct product separate, never merge them."
+      : "Connect views through action without cloning the subject."),
+    count > 0 && "Match shape, material, color, packaging and markings. Keep blank areas blank.",
+    "The action must read even with a locked camera.",
+    "If unspecified: " + actionFor(context.subject || s.prompt || s.headline),
+    `0–${start}s: hook. ${start}–${end}s: action. ${end}–${s.duration}s: payoff.`,
+    "Unless otherwise directed: " + stories[context.previous % stories.length],
+    "No zoom-only shots, invented claims, extra logos, lettering or watermarks.",
+    s.audio && "Synchronize sound with action. No unsolicited narration.",
+  ].filter(Boolean).join(" ");
+  // Bound each field independently so a long brief cannot displace either
+  // product evidence or history. Context never changes quote or overlay copy.
+  const fields = [
+    ["Product",context.subject,150], ["Style",context.style,90],
+    ["Avoid repeating",context.avoid,55], ["Audience",context.audience,46],
+    ["Past goal",context.goal,45],
+  ] as const;
+  const active = fields.filter(([,v]) => v);
+  if (!active.length) return instructions;
+  const prefix = " Context only, defer to photos and brief. ";
+  let room = 2000 - instructions.length - prefix.length -
+    active.reduce((len,[key]) => len + key.length + 4,0);
+  const parts = active.map(([key,value,max],i) => {
+    const size = Math.min(max, Math.max(0,Math.floor(room / (active.length-i))));
+    const part = (value ?? "").slice(0, size).replace(/[\uD800-\uDBFF]$/, "");
+    room -= part.length;
+    return part && key + ": " + part;
+  }).filter(Boolean);
+  return parts.length ? instructions + prefix + parts.join(". ") : instructions;
+}
+
+export function videoInput(s: VideoSpec, images: string[], direction?: string) {
   if (s.tier === "basic" || images.length !== s.references.length)
     throw Error("Missing video input");
-  const prompt = [
-    s.prompt ||
-      "Gentle commercial camera movement with subtle studio lighting.",
-    images.length
-      ? "Keep the exact source crop, material, stitching, colors, packaging and existing lettering. Leave blank areas blank. Never reveal unseen surfaces, add logos, print, people or hands. Use smooth, subtle studio light movement around the still product."
-      : "",
-    "One continuous shot. No new text, graphics, captions, prices or watermarks. Settle on the product.",
-  ].join(" ");
+  const prompt = direction || commercialDirection(s);
   if (s.tier === "premium")
     return {
       prompt,
@@ -152,7 +219,7 @@ export function videoInput(s: VideoSpec, images: string[]) {
     duration: String(s.duration),
     enable_safety_checker: true,
     negative_prompt:
-      "distortion, product morphing, changed fabric, changed packaging, invented logos, emblems, watermarks, new lettering, extra labels, blur",
+      "static slideshow, zoom only, distortion, product morphing, changed fabric, changed packaging, invented logos, emblems, watermarks, new lettering, extra labels, blur",
   };
   if (s.tier === "economy") return { ...base, image_url: images[0] };
   return {

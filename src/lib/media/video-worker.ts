@@ -21,7 +21,7 @@ import { sourceKeys, videoKey } from "./video-studio";
 type Claim = {
   id: string;
   customer_id: string;
-  spec: VideoSpec;
+  spec: VideoSpec & { direction?: string };
   lease: string;
   previous: string;
   request_id: string | null;
@@ -145,7 +145,7 @@ async function work(j: Claim) {
           .toBuffer();
         images.push("data:image/jpeg;base64," + image.toString("base64"));
       }
-      const payload = videoInput(s, images);
+      const payload = videoInput(s, images, j.spec.direction);
       // Recheck any admin pause or ceiling reduction while this purchase was queued.
       const allowed = await transaction(async (q) => {
         await lockPolicy(q);
@@ -238,10 +238,9 @@ async function work(j: Claim) {
     });
     return;
   }
-  // Resolve the original again under the same owner and workspace. Never
-  // substitute a generated frame if the trusted reference is unavailable.
+  // Recheck ownership for every reference. Only Basic renders a still frame.
   const { keys, name, precomposed } = await sourceKeys(j.customer_id, s);
-  const reference = keys.length ? await readUpload(keys[0]) : null;
+  const reference = s.tier === "basic" ? await readUpload(keys[0]) : null;
   const footage = j.raw_key ? await readUpload(j.raw_key) : null;
   const logo = precomposed ? null : (await loadBrandMedia(j.customer_id, s.businessId)).logo;
   await save(j, s, await renderStudio(s, footage, name, logo, reference, precomposed));

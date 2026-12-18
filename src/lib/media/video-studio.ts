@@ -77,13 +77,14 @@ export async function sourceKeys(customer: string, s: VideoSpec) {
     }),
   );
   return { keys: files.map(file => file.storage_key), name: business.name,
-    precomposed: files[0]?.kind === "creative" };
+    precomposed: files.some(file => file.kind === "creative") };
 }
 
 export async function enqueueVideo(
   customer: string,
   s: VideoSpec,
   requestKey: string,
+  direction?: string,
 ) {
   if (s.usd && !videoKey())
     throw new SpendingError("Paid video is disabled.", 503);
@@ -123,7 +124,9 @@ export async function enqueueVideo(
         s.businessId,
         requestKey,
         fingerprint,
-        JSON.stringify(s),
+        // Freeze the exact server-built direction approved in the quote.
+        // Keep it outside the duplicate check on the original customer input.
+        JSON.stringify(direction ? { ...s, direction } : s),
         quote ? id : null,
       ],
     );

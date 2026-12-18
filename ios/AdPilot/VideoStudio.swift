@@ -92,7 +92,7 @@ private struct VideoStudio: View {
     _headline = State(initialValue: finishedAd ? "" : String(title.prefix(70)))
     _offer = State(initialValue: finishedAd ? "" : String((campaign?.offer ?? "").prefix(52)))
     _cta = State(initialValue: finishedAd ? "" : String((campaign?.assistantBrief?.cta ?? "").prefix(44)))
-    _prompt = State(initialValue: String((campaign?.productName ?? prompt).prefix(900)))
+    _prompt = State(initialValue: String((prompt.isEmpty ? campaign?.productName ?? "" : prompt).prefix(900)))
   }
   private func copy(_ en: String, _ ar: String) -> String {
     Copy.text(en, ar, language: model.language)
@@ -199,12 +199,12 @@ private struct VideoStudio: View {
       if tier != "basic" {
         if !references.isEmpty {
           Text(copy(
-            "The first image stays intact. AI animates the background lighting. Basic adds camera motion for free.",
-            "تبقى الصورة الأولى كما هي، ويحرّك الذكاء الاصطناعي إضاءة الخلفية. يضيف Basic حركة الكاميرا مجانًا."
+            "Use clear product views. We use relevant catalog details and past campaigns to plan a new scene. Check details and logos before publishing.",
+            "اختر صورًا واضحة للمنتج. نستفيد من الكتالوج وحملاتك السابقة عند توفرها لابتكار مشهد جديد. راجع التفاصيل والشعار قبل النشر."
           )).appFont(.caption)
         }
         TextField(
-          copy("Scene and camera motion", "المشهد وحركة الكاميرا"), text: $prompt, axis: .vertical)
+          copy("Example: A runner pulls up the hood and runs into the rain", "مثال: يرفع العدّاء غطاء سترته وينطلق تحت المطر"), text: $prompt, axis: .vertical)
         if option.min == 0 {
           Text(copy("No image selected generates from text.", "بدون صورة يُنشأ الفيديو من النص."))
             .appFont(.caption)

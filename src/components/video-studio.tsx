@@ -209,8 +209,8 @@ export function VideoStudio({
         </p>
         {tier !== "basic" && refs.length > 0 && (
           <p className="text-sm text-[var(--muted)]">
-            {t("The first image stays intact. AI animates the background lighting. Basic adds camera motion for free.",
-              "تبقى الصورة الأولى كما هي، ويحرّك الذكاء الاصطناعي إضاءة الخلفية. يضيف Basic حركة الكاميرا مجانًا.")}
+            {t("Use clear product views. We use relevant catalog details and past campaigns to plan a new scene. Check details and logos before publishing.",
+              "اختر صورًا واضحة للمنتج. نستفيد من الكتالوج وحملاتك السابقة عند توفرها لابتكار مشهد جديد. راجع التفاصيل والشعار قبل النشر.")}
           </p>
         )}
         <div className="flex gap-3 overflow-auto p-1">
@@ -254,7 +254,7 @@ export function VideoStudio({
             className={field}
             value={prompt}
             maxLength={900}
-            placeholder={t("Scene and camera motion", "المشهد وحركة الكاميرا")}
+            placeholder={t("Example: A runner pulls up the hood and runs into the rain", "مثال: يرفع العدّاء غطاء سترته وينطلق تحت المطر")}
             onChange={(e) => setPrompt(e.target.value)}
           />
         )}

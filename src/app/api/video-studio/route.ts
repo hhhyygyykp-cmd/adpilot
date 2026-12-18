@@ -9,6 +9,7 @@ import {
   videoKey,
 } from "@/lib/media/video-studio";
 import { uuid, videoSpec } from "@/lib/media/video-options";
+import { prepareVideoDirection } from "@/lib/media/video-direction";
 import { runVideoWorker } from "@/lib/media/video-worker";
 import { after } from "next/server";
 
@@ -63,6 +64,7 @@ export async function POST(request: Request) {
     if (!(await rateLimit("video:check:" + customer, 60, 3600000)).ok)
       return errorJson("Too many requests", 429);
     const sources = await sourceKeys(customer, s);
+    const direction = await prepareVideoDirection(customer, s);
     const enqueue = async () => {
       if (
         !(
@@ -76,7 +78,7 @@ export async function POST(request: Request) {
         return errorJson("Hourly video limit reached.", 429);
       if (!s.usd && !(await rateLimit("video:basic:global", 30, 3600000)).ok)
         return errorJson("Studio busy. Please try later.", 429);
-      const id = await enqueueVideo(customer, s, requestKey);
+      const id = await enqueueVideo(customer, s, requestKey, direction);
       after(async () => {
         await runVideoWorker();
       });
@@ -89,7 +91,7 @@ export async function POST(request: Request) {
     }
     return await paidRequest(
       customer,
-      { studio: s, sources, requestKey },
+      { studio: s, sources, requestKey, direction },
       s.usd,
       b,
       enqueue,

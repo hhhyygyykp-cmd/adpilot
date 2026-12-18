@@ -60,6 +60,7 @@ const { budget, paidRequest } = await import("../src/lib/media/spending.ts");
 const { studioState, sourceKeys, enqueueVideo, videoKey } = await import(
   "../src/lib/media/video-studio.ts"
 );
+const { prepareVideoDirection } = await import("../src/lib/media/video-direction.ts");
 const { runVideoWorker } = await import("../src/lib/media/video-worker.ts");
 const { renderStudio } = await import("../src/lib/media/studio-render.ts");
 const cid = randomUUID(),
@@ -87,6 +88,7 @@ const premium = videoSpec({
   references: [ref, randomUUID()],
 });
 let calls = 0,
+  sentPrompt,
   clip,
   ambiguous = false;
 globalThis.mockQueue = {
@@ -120,6 +122,7 @@ test.before(async () => {
     assert.equal(url, "https://queue.fal.run/" + eco.model);
     assert.equal(init.method, "POST");
     calls++;
+    sentPrompt = JSON.parse(init.body).prompt;
     assert.match(JSON.parse(init.body).image_url, /^data:image\/jpeg;base64,/);
     if (ambiguous) throw Error("Lost response");
     return Response.json({ request_id: "mock_request_1" });
@@ -179,7 +182,8 @@ test("Basic animates a real product with Arabic copy, saved privately without a 
 });
 async function buy(spec) {
   const key = randomUUID(),
-    terms = { spec, key };
+    direction = await prepareVideoDirection(cid, spec),
+    terms = { spec, key, direction };
   const offer = await (
     await paidRequest(cid, terms, spec.usd, { quoteOnly: true }, () =>
       assert.fail(),
@@ -191,7 +195,8 @@ async function buy(spec) {
     authorizePaid: true,
   };
   const send = async () =>
-    Response.json({ id: await enqueueVideo(cid, spec, key) });
+    Response.json({ id: await enqueueVideo(cid, spec, key, direction) });
+  await assert.rejects(paidRequest(cid, {...terms, direction:"changed"}, spec.usd, approval, send), {status:409});
   await assert.rejects(
     paidRequest(cid, { ...terms, key: randomUUID() }, spec.usd, approval, send),
     { status: 409 },
@@ -201,15 +206,59 @@ async function buy(spec) {
   await assert.rejects(submit(), { status: 409 });
   return (await result.json()).id;
 }
+test("only linked product evidence, brand and relevant confirmed history enter paid directions", async () => {
+  const campaign = randomUUID(), product = randomUUID(), other = randomUUID(), creative = randomUUID();
+  await sql("update businesses set category='Fragrance',brand_personality='Warm',target_customers='collectors', brand_colors=$2 where id=$1",
+    [biz, JSON.stringify({primary:"#af0177"})]);
+  await sql("insert into businesses(id,customer_id,name) values($1,$2,'Other')",[other,cid]);
+  await sql(`insert into business_products(id,business_id,name,description,product_photo_asset_id,verified_facts)
+    values($1,$2,'Rose Mist','Pink glass',$3,$4),($5,$2,'Unrelated','Other item',null,'[]'),
+    ($6,$7,'Rose Mist','Wrong store',null,'[]')`,
+    [product,biz,ref,JSON.stringify(["غطاء ذهبي","contact@example.test","AED 199","0501234567"]),randomUUID(),randomUUID(),other]);
+  await sql(`insert into campaigns(id,customer_id,business_id,status,product_name,objective,original_prompt,offer,marketing_plan)
+    values($1,$2,$3,'confirmed','Rose Mist','Show texture','Private transcript','Old offer',$4)`,
+    [campaign,cid,biz,JSON.stringify({creativeBrief:{verification:"catalog_context", productIds:[product]}})]);
+  await sql(`insert into business_memory(id,customer_id,business_id,source_campaign_id,kind,label,value)
+    values($1,$2,$3,$4,'preference','Chosen concept','Garden at dusk')`,[randomUUID(),cid,biz,campaign]);
+  await sql(`insert into campaign_creatives(id,customer_id,campaign_id,kind,provider,prompt,mime_type,byte_size,storage_key,original_name,note)
+    values($1,$2,$3,'image','customer-photo','Private transcript','image/png',123,'ref','ad.png','')`,[creative,cid,campaign]);
+  for (const spec of [eco,pro,{...premium,references:[creative],prompt:""},{...pro,references:[],prompt:"أظهر Rose Mist على الطاولة"}]) {
+    const text = await prepareVideoDirection(cid,spec);
+    for (const fact of ["Rose Mist","غطاء ذهبي","Warm","#af0177","collectors","Show texture","Avoid repeating: Garden at dusk"]) {
+      assert.ok(text.includes(fact), fact);
+    }
+    assert.doesNotMatch(text,/contact@|0501234567|199|Private transcript|Old offer|Wrong store|Unrelated/);
+    assert.equal(text,await prepareVideoDirection(cid,spec));
+  }
+  const clothing = await prepareVideoDirection(cid,{...pro,references:[],prompt:"هودي أسود"});
+  assert.match(clothing,/fabric folding/);
+  const app = await prepareVideoDirection(cid,{...pro,references:[],prompt:"AdPilot app"});
+  assert.match(app,/selection triggers a preview/);
+  const unlinked = await prepareVideoDirection(cid,{...pro,references:[],prompt:"blue shoes"});
+  assert.doesNotMatch(unlinked,/Rose Mist|Garden at dusk|Unrelated|Show texture/);
+  const long = await prepareVideoDirection(cid,{...premium,prompt:"x".repeat(900),audio:true});
+  assert.ok(long.length<=2000 && long.includes("x".repeat(900)) && long.includes("Rose Mist"));
+  await assert.rejects(prepareVideoDirection(randomUUID(),eco),{status:404});
+  assert.equal(await prepareVideoDirection(cid,videoSpec(base)),undefined);
+  assert.equal(videoSpec({...eco,direction:"forged"}).direction,undefined);
+  assert.equal(calls,0);
+});
+
 test("approved mock video survives client exit, settles once and respects allowance and global ceiling", async () => {
   process.env.ADPILOT_VIDEO_FAL_KEY = "fixture:only";
   process.env.ADPILOT_VIDEO_ENABLED = "1";
   await assert.rejects(buy(pro), { status: 402 });
+  const approved = await prepareVideoDirection(cid,eco);
   const id = await buy(eco);
+  await sql("update businesses set brand_personality='Changed after approval' where id=$1",[biz]);
   assert.equal((await budget(cid)).heldUsd, 0.21);
   await runVideoWorker();
   await runVideoWorker();
   assert.equal(calls, 1);
+  assert.equal(sentPrompt,approved);
+  assert.match(sentPrompt,/Rose Mist/);
+  await sql("update businesses set brand_personality='Warm' where id=$1",[biz]);
+  assert.notEqual(await prepareVideoDirection(cid,eco),approved);
   assert.equal(
     (await sql("select status from video_studio_jobs where id=$1", [id]))[0]
       .status,
@@ -270,16 +319,70 @@ test("audio survives finishing and duration is not trimmed to five seconds", asy
   assert.match(info, /Duration: 00:00:08/);
 });
 
-test("finished ads use the original pixels, never the model's invented logos or a second brand strip", async () => {
+test("paid directions use every reference, respect the brief and direct action even with no text", () => {
+  const brief = "ينقر المستخدم على الصورة ثم تظهر النتيجة · show the headphones rotating";
+  for (const spec of [eco, pro, premium, {...pro, references: []}]) {
+    const images = spec.references.map((_,i) => "ref" + i);
+    const { prompt } = videoInput({...spec, prompt: brief}, images);
+    assert.ok(prompt.includes(brief));
+    assert.doesNotMatch(prompt, /around the still product|keep the exact source crop|never reveal unseen surfaces/i);
+    assert.match(prompt, /action must read even with a locked camera/);
+    assert.ok(prompt.includes(spec.duration + "s:"));
+    assert.ok(!prompt.includes(spec.offer));
+  }
+  for (const count of [1,2,3]) {
+    const spec = videoSpec({...premium, audio:true, prompt:"", references:Array.from({length:count},()=>randomUUID())});
+    const images = spec.references.map((_,i) => "ref" + i);
+    const input = videoInput(spec, images);
+    assert.deepEqual(input.image_urls, images);
+    // The fixture still has an Arabic perfume headline even with an empty prompt.
+    assert.match(input.prompt, /catch the mist/);
+    const photosOnly = videoInput({...spec, headline:""}, images);
+    assert.match(photosOnly.prompt, /interaction from input to result/);
+    assert.doesNotMatch(photosOnly.prompt, /mist|sprayer/);
+    assert.match(input.prompt, /2–6s:.*6–8s:/);
+    assert.match(input.prompt, /Synchronize sound/);
+    if (count > 1) assert.ok(input.prompt.includes("Use all " + count + " images"));
+    assert.ok(videoInput({...spec, prompt:"x".repeat(900)}, images).prompt.length <= 2000);
+  }
+});
+
+test("paid footage preserves a moving subject instead of covering it with a reference or a duplicate logo", async () => {
+  const sharp = (await import("sharp")).default;
+  const still = await sharp({create:{width:320,height:180,channels:3,background:"red"}}).png().toBuffer();
+  const raw = path.join(dir,"moving.mp4");
+  const motion = spawnSync(ffmpeg, ["-v","error","-f","lavfi","-i","color=black:s=320x180:r=24:d=8",
+    "-f","lavfi","-i","color=white:s=32x32:r=24:d=8","-filter_complex","[0:v][1:v]overlay=x=32*t:y=74",
+    "-c:v","libx264","-pix_fmt","yuv420p",raw]);
+  assert.equal(motion.status,0, String(motion.stderr));
+  const footage = await readFile(raw);
+  for (const tier of [eco,pro,premium]) {
+    const spec = {...tier,aspect:"16:9",headline:"",offer:"",cta:""};
+    await assert.rejects(renderStudio(spec,null,"Brand",still,still,true), /Missing footage/);
+    const out = path.join(dir, spec.tier + "-motion.mp4");
+    await writeFile(out,await renderStudio(spec,footage,"Brand",still,still,true));
+    for (const time of [1,4]) {
+      const frame = spawnSync(ffmpeg, ["-v","error","-ss",String(time),"-i",out,"-frames:v","1",
+        "-vf","scale=320:180","-pix_fmt","gray","-f","rawvideo","-"]);
+      assert.equal(frame.status,0);
+      const at = (x,y) => frame.stdout[320*y+x];
+      assert.ok(at(16+32*time,90)>225, "moving subject missing");
+      assert.ok(at(16+32*(5-time),90)<20, "motion frozen or image replaced");
+      assert.ok(frame.stdout.subarray(0, 320*20).every(x=>x<20), "duplicate logo or brand strip");
+    }
+  }
+});
+
+test("Basic keeps the original artwork and skips a second brand strip", async () => {
   const sharp = (await import("sharp")).default;
   const product = await sharp({create: {width: 720, height: 900, channels: 3, background: "#1565ac"}})
     .png().toBuffer();
-  const s = { ...eco, headline: "", offer: "", cta: "" };
+  const s = videoSpec({ ...base, headline: "", offer: "", cta: "" });
   await assert.rejects(renderStudio(s, clip, "AdPilot", null, null, true), /Original product/);
   const file = await renderStudio(s, clip, "AdPilot", product, product, true);
   const out = path.join(dir, "protected.mp4");
   await writeFile(out, file);
-  // The provider fixture contains a completely different product and lettering.
+  // Even stray footage must not replace the original in Basic.
   // Check centre + edges across the shot, and a header area that must stay clean.
   for (const time of ["0", "2.5", "4.9"]) {
     const frame = spawnSync(ffmpeg, ["-v", "error", "-ss", time, "-i", out, "-frames:v",
@@ -300,6 +403,7 @@ test("finished ads use the original pixels, never the model's invented logos or 
     values($1,$2,$3,'image','customer-photo','test','image/png',123,'ref','ad.png','')`, [id,cid,campaign]);
   assert.equal((await sourceKeys(cid,{...s,references:[id]})).precomposed,true);
   assert.equal((await sourceKeys(cid,s)).precomposed,false);
+  assert.equal((await sourceKeys(cid,{...premium,references:[ref,id]})).precomposed,true);
   await assert.rejects(sourceKeys(randomUUID(),{...s,references:[id]}), {status:404});
 });
 
