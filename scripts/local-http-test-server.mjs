@@ -46,7 +46,7 @@ async function releaseLock() {
 }
 
 /** Isolated local AdPilot for HTTP tests. No provider keys and no production database. */
-export async function startLocalHttpTestServer({mockMedia = false} = {}) {
+export async function startLocalHttpTestServer({mockMedia = false, mockAssistant = false} = {}) {
   await acquireLock();
   const dir = await mkdtemp(path.join(tmpdir(), "adpilot-http-test."));
   let server;
@@ -55,6 +55,9 @@ export async function startLocalHttpTestServer({mockMedia = false} = {}) {
       await cp(path.join(repo, entry), path.join(dir, entry), { recursive: true });
     }
     await symlink(path.join(repo, "node_modules"), path.join(dir, "node_modules"), "dir");
+    if (mockAssistant) {
+      await cp(path.join(repo, "scripts/fixtures/hosted-assistant.mjs"), path.join(dir, "hosted-assistant.mjs"));
+    }
     if (mockMedia) {
       await writeFile(path.join(dir,"offline-media.mjs"),`
         const original = globalThis.fetch;
@@ -95,6 +98,9 @@ export async function startLocalHttpTestServer({mockMedia = false} = {}) {
         HOME: process.env.HOME,
         TMPDIR: dir,
         NEXT_TELEMETRY_DISABLED: "1",
+        ...(mockAssistant ? {
+          NODE_OPTIONS: "--import=./hosted-assistant.mjs", OPENAI_API_KEY: "offline-fixture", ADPILOT_OPENAI_ONLY: "1",
+        } : {}),
         ...(mockMedia ? {NODE_OPTIONS:"--import=./offline-media.mjs",FAL_KEY:"offline:fixture"} : {}),
         NODE_ENV: "development",
         ADPILOT_PGLITE_DIR: database,

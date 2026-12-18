@@ -16,6 +16,7 @@ const empty = { name: "", productsServices: "", targetCustomers: "", location: "
 
 test("a short answer after the products question is remembered", () => {
   for (const previous of [
+    "Which products?",
     "What products or services do you offer?",
     "What's your products?",
     "What are your products?",
@@ -49,7 +50,7 @@ const external = process.env.ADPILOT_TEST_URL;
 if (external && !["127.0.0.1", "localhost", "::1"].includes(new URL(external).hostname)) {
   throw new Error("ADPILOT_TEST_URL must be a local server.");
 }
-const server = external ? null : await startLocalHttpTestServer();
+const server = external ? null : await startLocalHttpTestServer({ mockAssistant: true });
 const origin = external ?? server.origin;
 test.after(async () => {
   await server?.stop();
@@ -118,10 +119,47 @@ test("signing out and back in keeps the conversation and hides it from another c
   assert.equal((await api(other, "GET", `/api/businesses/${workspace.data.id}/conversations/${conversationId}`)).status, 404);
 });
 
-async function register(octet) {
+test("hosted iOS turns keep short answers and a new ad uses only its own thread", { skip: Boolean(external) }, async () => {
+  const session = await register(92, "individual");
+  const workspace = await api(session, "POST", "/api/account/personal-workspace", { unnamed: true });
+  const path = "/api/businesses/" + workspace.data.id;
+  const create = async () => (await api(session, "POST", path + "/conversations", {})).data.conversation.id;
+  const send = async (conversationId, text) => {
+    const turn = await api(session, "POST", path + "/conversation", { conversationId, text });
+    assert.equal(turn.status, 200, JSON.stringify(turn.data));
+    assert.equal(turn.source, "provider", turn.data.conversation.messages.at(-1).text);
+    const saved = (await api(session, "GET", path + "/conversations/" + conversationId)).data.conversation;
+    assert.deepEqual(saved.messages, turn.data.conversation.messages);
+    assert.equal(saved.id, conversationId);
+    assert.equal(saved.messages.at(-2).text, text);
+    return saved.messages.at(-1).text;
+  };
+  const watch = await create();
+  await send(watch, "Advertise my products");
+  const answer = await send(watch, "A personal watch");
+  assert.match(answer, /design/);
+  assert.doesNotMatch(answer, /which products|what products or services/i);
+  assert.match(await send(watch, "Yes"), /watch face/);
+  assert.equal((await api(session, "GET", path)).data.business.productsServices, "");
+  const bike = await create();
+  await send(bike, "بدي بيع دراجتي الحمراء المستعملة بـ ٣٠٠ درهم");
+  await send(bike, "Make a new ad for it");
+  const draft = (await api(session, "GET", path + "/conversations/" + bike)).data.conversation;
+  assert.ok(draft.campaignId);
+  assert.equal(draft.messages.at(-1).reviewCampaignId, draft.campaignId);
+  const campaign = (await api(session, "GET", "/api/campaigns/" + draft.campaignId)).data.campaign;
+  assert.match(campaign.marketingPlan.creativeBrief.subject.name, /دراجتي الحمراء|Red bicycle/);
+  assert.equal(campaign.paidImageCount, 0);
+  const error = await api(session, "POST", path + "/conversation", { conversationId: bike, text: "Provider offline" });
+  assert.equal(error.status, 503);
+  assert.equal(error.source, "provider_failure");
+  assert.equal((await api(session, "GET", path + "/conversations/" + bike)).data.conversation.messages.length, 4);
+});
+
+async function register(octet, accountType = "company") {
   const email = `memory-${Date.now()}-${octet}@local.test`;
   const created = await api({ ip: `203.0.113.${octet}` }, "POST", "/api/auth/register", {
-    name: "Memory Test", email, password: "testpassword123", accountType: "company", language: "en",
+    name: "Memory Test", email, password: "testpassword123", accountType, language: "en",
   });
   assert.equal(created.status, 201, JSON.stringify(created.data));
   return { ip: `203.0.113.${octet}`, token: created.data.token, csrf: created.data.csrf };
@@ -138,5 +176,5 @@ async function api(session, method, path, body) {
   const text = await response.text();
   let data = null;
   try { data = text ? JSON.parse(text) : null; } catch { data = { raw: text.slice(0, 300) }; }
-  return { status: response.status, data };
+  return { status: response.status, data, source: response.headers.get("x-adpilot-turn-source") };
 }

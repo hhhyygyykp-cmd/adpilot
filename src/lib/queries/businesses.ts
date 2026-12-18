@@ -14,8 +14,8 @@ import type {
   AssistantPreferences,
   Language,
 } from "../types";
-import { asksForCampaignProgress, asksForDraftLocation, isContextAcknowledgement, requestsAdGeneration } from "../agent/marketing-contract";
-import { runBusinessMarketingTurn } from "../agent/marketing-server";
+import { asksForCampaignProgress, asksForDraftLocation, requestsAdGeneration } from "../agent/marketing-contract";
+import { nativeAssistantToolsForTurn, runBusinessMarketingTurn } from "../agent/marketing-server";
 import { modelResponseSource, statedPreferredName, type TurnSourceReporter } from "../agent/conversation-turn";
 import type { ConversationSource, ReferencePreviewRequest } from "../types";
 import { findSavedAdPreviews, generateReferencePreview } from "./creatives";
@@ -314,18 +314,8 @@ export async function replyAsBusinessAgent(input: {
   const persist = input.conversationId ? async (business: Business) => business : persistBusiness;
   const arabic = input.language === "ar";
   const fullLive = process.env.ADPILOT_LOCAL_TEST_MODE === "full-live";
-  const native = fullLive && process.env.ADPILOT_NATIVE_ASSISTANT_TOOLS === "1";
-  if (!fullLive && input.conversationId && isContextAcknowledgement(query) &&
-      !input.business.onboardingState.pendingQuestion && !input.selectedPhotoAssetId) {
-    const active = input.business.onboardingState.marketingDraftId;
-    const reply = active
-      ? (arabic ? "تمام. فيك تراجع تفاصيل الإعلان هون أو تخبرني شو بدك تعدّل." : "Sounds good. You can review the campaign here or tell me what you’d like to change.")
-      : (arabic ? "تمام. شو حابب نشتغل عليه؟" : "Sounds good. What would you like to work on?");
-    input.reportTurn?.("local_action", "acknowledgement");
-    return { ...input.business, onboardingState: {
-      ...input.business.onboardingState, messages: [...messages, { ...message("agent", reply), responseSource: "local_action" }],
-    } };
-  }
+  const assistant = Boolean(input.conversationId || input.business.personalWorkspace);
+  const native = nativeAssistantToolsForTurn(process.env, true);
   const lastReply = input.messages.at(-1);
   const lastCustomer = input.messages.findLast(({ role }) => role === "customer")?.text ?? "";
   const activeCampaign = await loadActiveCampaign(input.business);
@@ -399,7 +389,7 @@ export async function replyAsBusinessAgent(input: {
     selectedPhotoAssetId: input.selectedPhotoAssetId,
     selectedCatalogProductId: input.selectedCatalogProductId,
     text: input.text,
-    language: native ? replyLanguage : input.language,
+    language: assistant || native ? replyLanguage : input.language,
     readCampaignState: async (id) => {
       const [current, approval, version] = await Promise.all([
         getCampaign(business.customerId, id), hasPaidGenerationApproval(business.customerId),
@@ -436,30 +426,47 @@ export async function replyAsBusinessAgent(input: {
     activeCampaign: campaign ? campaignStateContext(campaign) : null,
   });
   let next = { ...input.business };
-  if (fullLive) {
-    const stated = Object.assign({}, ...messages.filter((item) => item.role === "customer")
-      .slice(-20).map((item) => extractBusinessDetails(item.text)));
-    // Brief context is supplied by the customer. It does not become catalog evidence.
-    const contextual = {
-      ...next,
-      name: next.name || stated.name || "",
-      productsServices: next.productsServices || stated.productsServices || "",
-      targetCustomers: next.targetCustomers || stated.targetCustomers || "",
-    };
+  if (fullLive || assistant) {
+    // A short answer names the subject of this thread, not a new workspace default.
+    // Only explicit profile statements (e.g. "we sell ...") can update the workspace.
+    const stated = extractBusinessDetails(query);
+    delete stated.marketingGoals; // "I want an ad" is a request, not a durable marketing goal.
+    if (next.productsServices && !/products?|services?|المنتجات|الخدمات/iu.test(query)) delete stated.productsServices;
+    for (const [key, value] of Object.entries(stated)) next = applyBusinessAnswer(next, key, value);
+    const contextual = { ...next };
+    if (fullLive) {
+      // Local full-live conversations don't persist profile edits between turns.
+      for (const item of input.messages.slice(-20).reverse()) {
+        if (item.role !== "customer") continue;
+        const facts = extractBusinessDetails(item.text);
+        contextual.name ||= facts.name || "";
+        contextual.productsServices ||= facts.productsServices || "";
+        contextual.targetCustomers ||= facts.targetCustomers || "";
+      }
+    }
+    // Give a short answer to "Which products?" priority over stale profile data
+    // for this turn only. Never save a guessed product in the account or catalog.
+    if (lastReply?.role === "agent" && !stated.productsServices) {
+      const answer = extractBusinessDetails(query, {
+        profile: { ...next, productsServices: "" }, previousAgentText: lastReply.text,
+      });
+      if (answer.productsServices) contextual.productsServices = answer.productsServices;
+    }
     const preferredName = input.conversationId && !native ? statedPreferredName(query) : null;
     if (preferredName) contextual.assistantPreferences = { ...next.assistantPreferences, preferredName };
     const result = await runAgent(contextual);
     const source = modelResponseSource(result);
     input.reportTurn?.(source, result.reason ?? undefined);
-    const updatesQuestion = result.mode === "model" &&
-      (result.question || !["conversation", "advice"].includes(result.intent ?? ""));
+    if (input.conversationId && !fullLive && result.mode === "model" && Object.keys(stated).length) {
+      await rememberWorkspaceFacts(next);
+    }
     const claimsAvailableCard = /(?:card below|on the card|in the card|في البطاقة|على البطاقة)/i.test(result.reply);
     const resultingId = result.campaignId ?? activeCampaign?.id;
     const saved = resultingId && (result.showCampaign || result.brief) ? await getCampaign(input.business.customerId, resultingId) : null;
     const presented = saved?.businessId === input.business.id && (saved.status !== "drafting" || saved.marketingPlan?.contentCalendar)
       ? campaignState(saved, await hasPaidGenerationApproval(input.business.customerId))
       : !native && claimsAvailableCard && campaign && campaign.stage !== "drafting" ? campaign : null;
-    if (!native && result.revision === "text" && activeCampaign && activeCampaign.creatives.length > 0) {
+    if (fullLive && !native && result.revision === "text" && activeCampaign && activeCampaign.creatives.length > 0) {
       const latest = await getCampaign(input.business.customerId, activeCampaign.id) ?? activeCampaign;
       const previousStatus = latest.generationStatus;
       const { generateReferencePreview } = await import("./creatives");
@@ -480,11 +487,11 @@ export async function replyAsBusinessAgent(input: {
       onboardingState: {
         ...next.onboardingState, messages,
         marketingDraftId: result.campaignId ?? next.onboardingState.marketingDraftId,
-        pendingQuestion: updatesQuestion ? result.question : next.onboardingState.pendingQuestion,
+        pendingQuestion: result.mode === "model" ? result.question : next.onboardingState.pendingQuestion,
       },
     }, next.onboardingComplete);
   }
-  const recovered = input.conversationId ? {} : recoverMissedFacts({
+  const recovered = recoverMissedFacts({
     profile: {
       name: next.name,
       productsServices: next.productsServices,
@@ -518,7 +525,6 @@ export async function replyAsBusinessAgent(input: {
   for (const [key, value] of Object.entries(updates)) {
     next = applyBusinessAnswer(next, key, value);
   }
-  if (input.conversationId && Object.keys(updates).length) await rememberWorkspaceFacts(next);
   const grounded = plan.reply || (updates.productsServices && !before.productsServices.trim()
     ? (arabic ? `حفظت ما ذكرته: ${updates.productsServices}.` : `I saved what you told me: ${updates.productsServices}.`)
     : fallbackBusinessReply({ text: input.text, profile: before, updates, language: input.language }));
@@ -537,7 +543,7 @@ export async function replyAsBusinessAgent(input: {
       if (marketing.mode === "model" && (marketing.question || !["conversation", "advice"].includes(marketing.intent ?? ""))) {
         pendingQuestion = marketing.question;
       }
-      reply = input.conversationId || marketing.mode === "model" || isMarketingRequest(input.text) || isHelpRequest(input.text)
+      reply = marketing.mode === "model" || isMarketingRequest(input.text) || isHelpRequest(input.text)
         ? marketing.reply
         : grounded;
       if (marketing.showCampaign && campaign) {
@@ -660,8 +666,7 @@ export async function continueBusinessOnboarding(input: {
 
   const spoken = input.text.trim();
   const readyToTalk =
-    (next.personalWorkspace || Boolean(next.name.trim())) &&
-    awaiting !== "name" &&
+    (next.personalWorkspace || (Boolean(next.name.trim()) && awaiting !== "name")) &&
     !input.skip &&
     !input.skipRemaining &&
     Boolean(spoken);

@@ -64,7 +64,7 @@ export function extractBusinessDetails(text: string, context?: { profile: Busine
   // Never replace products that are already saved, and never store yes, no, or a request for help.
   if (!Object.keys(updates).length && context && !context.profile.productsServices) {
     const phrase = text.trim();
-    const asked = /(?:what(?:['’]s| is| are)? (?:your |the )?(?:products?|services?)|what do you (?:sell|offer)|tell me about (?:the |your )?business in your own words|what products|products or services|شو منتجات|ما المنتجات|ماذا تبيع|ماذا تقدم|حدّثني عن العمل|بكلامك)/i.test(context.previousAgentText);
+    const asked = /(?:which (?:of your )?(?:products?|services?|items?)|أي (?:منتج|خدمة)|شو (?:المنتج|الخدمة)|what(?:['’]s| is| are)? (?:your |the )?(?:products?|services?)|what do you (?:sell|offer)|tell me about (?:the |your )?business in your own words|what products|products or services|شو منتجات|ما المنتجات|ماذا تبيع|ماذا تقدم|حدّثني عن العمل|بكلامك)/i.test(context.previousAgentText);
     if (asked && isProductPhrase(phrase)) updates.productsServices = phrase;
   }
   return updates;

@@ -125,7 +125,9 @@ export async function runBusinessMarketingTurn(input: {
   await validateChatLimits(input.business.customerId);
   const approved = await hasPaidGenerationApproval(input.business.customerId);
   const active = await loadMarketingDraft(sql, input.business.customerId, input.business.id, input.business.onboardingState.marketingDraftId, true);
-  const fresh = requestsNewAd(input.text);
+  // Starting the first ad from a discussion must keep the subject and the customer's answers.
+  // Only detach from earlier campaign context when there is a campaign to replace.
+  const fresh = Boolean(active) && requestsNewAd(input.text);
   const current = fresh ? null : active;
   const planning = isRecurringRequest(input.text) || Boolean(current?.previousCalendar);
   const routing = modelForTurn(planning, true);
@@ -156,6 +158,7 @@ export async function runBusinessMarketingTurn(input: {
   const selection = input.selectedCatalogProductId ?? acceptedProduct?.id ?? (contextual.length === 1 ? contextual[0].id : undefined);
   return completeMarketingTurn({
     ...routing,
+    requireLiveReply: routing.requireLiveReply || Boolean(input.conversationId || input.business.personalWorkspace),
     surface: "business",
     campaignId: current?.id ?? null,
     language: input.language,
