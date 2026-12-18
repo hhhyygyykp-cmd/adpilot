@@ -12,6 +12,7 @@ enum ChatWaitReason: String {
 
 enum APIError: LocalizedError {
     case message(String)
+    case conversationMissing
     case unauthorized(String)
     case chatWait(message: String, retryAfter: TimeInterval?, reason: ChatWaitReason?)
     /// The live proxy answered with an HTML error page instead of JSON. Generation may still be running.
@@ -19,6 +20,7 @@ enum APIError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
+        case .conversationMissing: return "Conversation not found"
         case .message(let text), .unauthorized(let text), .gateway(let text), .chatWait(let text, _, _): return text
         }
     }
@@ -232,6 +234,10 @@ struct APIClient {
             )
         }
         if isJSON(data) {
+            if status == 404, request.httpMethod == "GET",
+               request.url?.deletingLastPathComponent().lastPathComponent == "conversations" {
+                throw APIError.conversationMissing
+            }
             if status == 401 {
                 throw APIError.unauthorized(errorMessage(data) ?? "Please sign in")
             }

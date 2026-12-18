@@ -2,7 +2,7 @@ import SwiftUI
 
 struct AssistantTab: View {
     @EnvironmentObject private var model: AppModel
-    @State private var personalID: String?
+    @State private var personal: (owner: String, id: String)?
     @State private var error: String?
     @State private var showBusinesses = false
 
@@ -27,32 +27,29 @@ struct AssistantTab: View {
             }
         }
         .sheet(isPresented: $showBusinesses) { BusinessTab() }
-        .task(id: "\(model.customer?.id ?? ""):\(model.activeBusiness?.id ?? "")") {
-            personalID = nil
-            await load()
-        }
+        .task(id: personalOwner) { await load() }
+    }
+
+    private var personalOwner: String? {
+        guard let customer = model.customer, customer.usesPersonalWorkspace || model.activeBusiness == nil else { return nil }
+        return customer.id
     }
 
     private var chatBusinessID: String? {
-        if model.customer?.usesPersonalWorkspace == true || model.activeBusiness == nil { return personalID }
+        if let owner = personalOwner { return personal?.owner == owner ? personal?.id : nil }
         return model.activeBusiness?.id
     }
 
     private func load() async {
-        guard model.customer?.usesPersonalWorkspace == true || model.activeBusiness == nil else {
-            personalID = nil
-            error = nil
-            return
-        }
         error = nil
-        guard let owner = model.customer?.id else { return }
+        guard let owner = personalOwner, personal?.owner != owner else { return }
         do {
             let workspace = try await model.ensurePersonalWorkspace(unnamed: model.activeBusiness == nil)
-            guard !Task.isCancelled, model.customer?.id == owner else { return }
-            personalID = workspace
+            guard !Task.isCancelled, personalOwner == owner else { return }
+            personal = (owner, workspace)
+        } catch {
+            if !Task.isCancelled && personalOwner == owner { self.error = error.localizedDescription }
         }
-        catch is CancellationError { return }
-        catch { self.error = error.localizedDescription }
     }
 }
 
