@@ -439,16 +439,16 @@ export async function declinePublication(input: {
   return mapPublication(rows[0]);
 }
 
-export async function markPublishing(id: string): Promise<PublicationRow | null> {
+export async function markPublishing(id: string, caption?: string): Promise<PublicationRow | null> {
   const rows = await sql<PublicationRow>(
-    `update instagram_publications set publish_status = 'publishing', last_error = '', updated_at = now()
+    `update instagram_publications set publish_status = 'publishing', caption = coalesce($2, caption), last_error = '', updated_at = now()
      where id = $1
        and publish_status in ('authorized', 'failed')
        and admin_authorized_at is not null
        and customer_approved_at is not null
        and ig_media_id is null
      returning *`,
-    [id],
+    [id, caption?.trim().slice(0, 2200) || null],
   );
   return rows[0] ?? null;
 }

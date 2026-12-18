@@ -30,6 +30,7 @@ type Row = {
 
 export default function AdminPublishingPage() {
   const { t } = useSession();
+  const [canPublish, setCanPublish] = useState(false);
   const [rows, setRows] = useState<Row[]>([]);
   const [destination, setDestination] = useState<{ username: string | null; igUserId: string | null }>({
     username: null,
@@ -42,9 +43,10 @@ export default function AdminPublishingPage() {
   async function load() {
     const data = await api<{
       publications: Row[];
-      destination?: { username: string | null; igUserId: string | null };
+      destination?: { canPublish?: boolean; username: string | null; igUserId: string | null };
     }>("/api/admin/instagram/publications");
     setRows(data.publications);
+    setCanPublish(data.destination?.canPublish === true);
     setDestination({
       username: data.destination?.username ?? null,
       igUserId: data.destination?.igUserId ?? null,
@@ -82,6 +84,7 @@ export default function AdminPublishingPage() {
     <Shell admin>
       <h1 className="serif text-4xl">{t("admin.publishing")}</h1>
       <p className="mt-4 max-w-3xl text-sm text-[var(--muted)]">{t("admin.publishHint")}</p>
+      {!canPublish && <a className="mt-3 block underline" href="/admin/settings">{t("admin.publishNeedsConnection")}</a>}
       {error ? <p className="mt-4 text-sm text-[var(--danger)]">{error}</p> : null}
       {rows.length === 0 ? (
         <p className="panel mt-8 rounded-3xl p-6 text-[var(--muted)]">{t("admin.queueEmpty")}</p>
@@ -191,7 +194,7 @@ export default function AdminPublishingPage() {
                 {row.status === "authorized" || row.status === "failed" ? (
                   <button
                     type="button"
-                    disabled={Boolean(busy)}
+                    disabled={Boolean(busy) || !canPublish}
                     onClick={() => act(row.id, "publish")}
                     className="rounded-full bg-[var(--gold)] px-4 py-2 text-sm text-[var(--ink)] disabled:opacity-40"
                   >

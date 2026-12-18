@@ -1,7 +1,7 @@
 import "server-only";
 
 import { audit } from "../audit";
-import { originIsPublicHttps, publicOriginFromRequest } from "./config";
+import { originIsPublicHttps, publicOriginFromRequest, TARGET_INSTAGRAM_USERNAME, normalizeInstagramUsername } from "./config";
 import { readLiveConnection } from "./connection";
 import {
   createImageContainer,
@@ -9,6 +9,7 @@ import {
   fetchPublishedMedia,
   publicInstagramError,
   publishContainer,
+  readOfficialIdentity,
   waitForContainer,
 } from "./meta";
 import { createMediaGrant } from "./media-grant";
@@ -17,8 +18,8 @@ import {
   markPublishFailed,
   markPublishUncertain,
   markPublished,
-    markPublishing,
-    mapPublication,
+  markPublishing,
+  mapPublication,
 } from "./publications";
 import type { CampaignPublication } from "../types";
 
@@ -26,11 +27,17 @@ export async function publishAuthorizedAd(input: {
   request: Request;
   adminCustomerId: string;
   publicationId: string;
+  caption?: string;
 }): Promise<CampaignPublication | { error: string; status: number }> {
   const live = await readLiveConnection();
   if ("error" in live) return live;
 
-  const claimed = await markPublishing(input.publicationId);
+  // A restored or renamed Meta account must never redirect the approved ad.
+  const identity = await readOfficialIdentity(live.token, live.igUserId).catch(() => null);
+  if (!identity || identity.id !== live.igUserId || normalizeInstagramUsername(identity.username) !== TARGET_INSTAGRAM_USERNAME) {
+    return { error: "Could not verify @adpilot.ae. Check the agency Instagram connection. Nothing was posted.", status: 409 };
+  }
+  const claimed = await markPublishing(input.publicationId, input.caption);
   if (!claimed) {
     return {
       error:

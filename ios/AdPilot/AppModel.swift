@@ -586,49 +586,25 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func confirmOfficialIntake(creativeId: String, caption: String) async {
-        guard customer?.isAdmin == true else { return }
+    func publishApproved(_ id: String, caption: String) async -> String? {
+        guard customer?.isAdmin == true, !busy, agencyInstagram?.canPublish == true else { return nil }
+        busy = true
+        defer { busy = false }
         errorMessage = nil
+        var issue: String?
         do {
-            busy = true
-            defer { busy = false }
-            let payload: OfficialIntakePayload = try await api.send(
-                "POST",
-                "/api/admin/instagram/intake",
-                body: ["creativeId": creativeId, "caption": caption, "confirm": true]
-            )
-            let link = payload.permalink ?? payload.publication.permalink ?? ""
-            if payload.published != true || link.isEmpty || payload.publication.status != "published" {
-                errorMessage = "Nothing was posted. Instagram did not return a verified publication."
-            }
-            await loadAdminDashboard()
-        } catch {
-            errorMessage = error.localizedDescription
-            await loadAdminDashboard()
-        }
-    }
-
-    func publishApproved(_ id: String) async {
-        guard customer?.isAdmin == true else { return }
-        errorMessage = nil
-        do {
-            busy = true
-            defer { busy = false }
             let payload: PublicationActionPayload = try await api.send(
-                "POST",
-                "/api/admin/instagram/publications/\(id)",
-                body: ["action": "publish"]
+                "POST", "/api/admin/instagram/publications/\(id)",
+                body: ["action": "publish", "caption": caption], timeout: 190
             )
-            let link = payload.publication.permalink ?? ""
-            let media = payload.publication.igMediaId ?? ""
-            if link.isEmpty || media.isEmpty || payload.publication.status != "published" {
-                errorMessage = "Nothing was posted. Instagram did not return a verified publication."
+            let saved = payload.publication
+            if saved.id != id || saved.status != "published" || (saved.igMediaId ?? "").isEmpty || (saved.permalink ?? "").isEmpty {
+                issue = Copy.text("Instagram has not confirmed a link. Check the queue before trying again.",
+                                  "لم يؤكد إنستغرام رابط المنشور. راجع قائمة النشر قبل المحاولة مجدداً.", language: language)
             }
-            await loadAdminDashboard()
-        } catch {
-            errorMessage = error.localizedDescription
-            await loadAdminDashboard()
-        }
+        } catch { issue = error.localizedDescription }
+        await loadAgencyQueue()
+        return issue
     }
 
     func reviewPublication(_ id: String, action: String, caption: String? = nil) async {

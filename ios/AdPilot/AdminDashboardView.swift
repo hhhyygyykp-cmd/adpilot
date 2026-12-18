@@ -7,6 +7,7 @@ struct AdminDashboardView: View {
     @State private var reviewItem: QueueItem?
     @State private var previewAd: AdminCampaign?
     @State private var jobsRefresh = 0
+    @State private var publishIssue: String?
 
     var body: some View {
         NavigationStack {
@@ -54,7 +55,7 @@ struct AdminDashboardView: View {
 
     private var overview: some View {
         VStack(alignment: .leading, spacing: AppSpacing.md) {
-            Text(copy("Requests stay on this device until you approve a live post.", "تبقى الطلبات هنا حتى توافق على نشر مباشر."))
+            Text(copy("Approval saves the decision. Confirm publication to post on Instagram and in AD Pilot.", "الاعتماد يحفظ قرارك. أكّد النشر لعرض الإعلان على إنستغرام وداخل AD Pilot."))
                 .appFont(.caption)
                 .foregroundStyle(AppColor.mutedForeground)
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: AppSpacing.sm) {
@@ -244,11 +245,12 @@ struct AdminDashboardView: View {
         let handle = (ig?.username ?? ig?.targetUsername ?? "adpilot.ae").replacingOccurrences(of: "@", with: "")
         return VStack(alignment: .leading, spacing: AppSpacing.sm) {
             Text("@\(handle)").appFont(.screenTitle)
-            Text(ig?.status == "connected"
-                 ? copy("Connected. Credentials stay on the server.", "متصل. تبقى بيانات الاعتماد على الخادم.")
-                 : copy("Not connected in this response.", "غير متصل في هذا الرد."))
-                .appFont(.secondary)
-                .foregroundStyle(ig?.status == "connected" ? AppColor.primary : AppColor.mutedForeground)
+            if ig?.canPublish == true {
+                Text(copy("Connected for publishing.", "متصل وجاهز للنشر."))
+                    .appFont(.secondary).foregroundStyle(AppColor.primary)
+            } else {
+                instagramSetup
+            }
             if let id = ig?.igUserId, !id.isEmpty {
                 Text(copy("Account id", "معرّف الحساب") + " · " + id)
                     .appFont(.caption)
@@ -264,6 +266,19 @@ struct AdminDashboardView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(AppColor.card)
         .clipShape(RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous))
+    }
+
+    @ViewBuilder
+    private var instagramSetup: some View {
+        if let ig = model.agencyInstagram, ig.configured && ig.publishingEnabled {
+            AppButton(copy("Connect @adpilot.ae", "ربط @adpilot.ae"), isEnabled: !model.busy) {
+                Task { await model.connectInstagram() }
+            }
+        } else {
+            Text(copy("Instagram publishing needs server configuration. Your approval is saved. Nothing has been posted.",
+                      "يتطلب النشر إعداد اتصال إنستغرام على الخادم. الاعتماد محفوظ ولم يُنشر الإعلان."))
+                .appFont(.secondary).foregroundStyle(AppColor.mutedForeground)
+        }
     }
 
     private func metric(_ title: String, _ value: Int) -> some View {
@@ -293,21 +308,34 @@ struct AdminDashboardView: View {
                     TextField(copy("Caption", "التعليق"), text: captionBinding(item), axis: .vertical)
                         .textFieldStyle(.roundedBorder)
                         .lineLimit(4...10)
-                    if item.verifiedPublication {
-                        Text(item.permalink ?? "")
+                    let latest = model.queue.first { $0.id == item.id } ?? item
+                    if latest.verifiedPublication {
+                        Text(latest.permalink ?? "")
                             .appFont(.caption)
                             .textSelection(.enabled)
-                    } else if item.status == "authorized" {
-                        AppButton(copy("Confirm publication", "تأكيد النشر"), isEnabled: !model.busy) {
-                            let caption = captions[item.id] ?? item.caption
-                            Task { await model.confirmOfficialIntake(creativeId: item.creativeId, caption: caption) }
+                    } else if latest.status == "authorized" && latest.adminAuthorized && latest.customerApprovedAt != nil {
+                        if model.agencyInstagram?.canPublish == true {
+                            AppButton(copy("Publish on Instagram and in AD Pilot", "نشر على إنستغرام وداخل AD Pilot"),
+                                      isEnabled: !model.busy && publishIssue == nil) {
+                                let caption = captions[item.id] ?? item.caption
+                                Task {
+                                    publishIssue = await model.publishApproved(item.id, caption: caption)
+                                    if publishIssue == nil { reviewItem = nil }
+                                }
+                            }
+                        } else {
+                            instagramSetup
                         }
+                    }
+                    if let publishIssue {
+                        Text(publishIssue).appFont(.caption).foregroundStyle(AppColor.destructive)
                     }
                 }
                 .padding(AppSpacing.lg)
             }
             .background(AppColor.background)
             .navigationTitle(copy("Review", "مراجعة"))
+            .onAppear { publishIssue = nil }
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(copy("Close", "إغلاق")) { reviewItem = nil }

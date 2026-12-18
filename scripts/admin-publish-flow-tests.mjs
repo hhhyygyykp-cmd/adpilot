@@ -6,10 +6,10 @@ test("admin publishing records confirmed posts and prevents blind retries after 
   const modules = {
     "server-only": "export {}",
     "../audit": "export const audit=async()=>{}",
-    "./config": "export const originIsPublicHttps=()=>true;export const publicOriginFromRequest=()=> 'https://example.test'",
+    "./config": "export const TARGET_INSTAGRAM_USERNAME='adpilot.ae';export const normalizeInstagramUsername=v=>v.toLowerCase();export const originIsPublicHttps=()=>true;export const publicOriginFromRequest=()=> 'https://example.test'",
     "./connection": "export const readLiveConnection=async()=>({igUserId:'agency',token:'test-token'})",
     "./media-grant": "export const createMediaGrant=async()=>({url:'https://example.test/media'})",
-    "./meta": "export const createImageContainer=async()=> 'container';export const createReelContainer=async()=> 'container';export const waitForContainer=async()=>{};export const publishContainer=async()=>{if(globalThis.publishTest.fail)throw new Error('timeout');return 'media-id'};export const fetchPublishedMedia=async()=>({id:'media-id'});export const publicInstagramError=(e)=>e.message",
+    "./meta": "export const readOfficialIdentity=async()=>({id:'agency',username:globalThis.publishTest.username??'adpilot.ae'});export const createImageContainer=async()=> 'container';export const createReelContainer=async()=> 'container';export const waitForContainer=async()=>{};export const publishContainer=async()=>{if(globalThis.publishTest.fail)throw new Error('timeout');return 'media-id'};export const fetchPublishedMedia=async()=>({id:'media-id'});export const publicInstagramError=(e)=>e.message",
     "./publications": "export const markPublishing=async()=>globalThis.publishTest.claim;export const markPublished=async({igMediaId})=>{globalThis.publishTest.saved=igMediaId};export const markPublishFailed=async()=>{globalThis.publishTest.failed=true};export const markPublishUncertain=async()=>{globalThis.publishTest.uncertain=true};export const getPublicationRow=async()=>globalThis.publishTest.saved?{ig_media_id:globalThis.publishTest.saved}:null;export const mapPublication=(row)=>({id:row.ig_media_id})",
   };
   const hook = registerHooks({ resolve(specifier, context, next) {
@@ -24,6 +24,9 @@ test("admin publishing records confirmed posts and prevents blind retries after 
     globalThis.publishTest = { claim: { id: "ad", creative_id: "creative", kind: "image", caption: "Sale" } };
     assert.deepEqual(await publishAuthorizedAd(input), { id: "media-id" });
     assert.equal(globalThis.publishTest.saved, "media-id");
+    globalThis.publishTest = { claim: { id: "ad" }, username: "another-account" };
+    assert.equal((await publishAuthorizedAd(input)).status, 409);
+    assert.equal(globalThis.publishTest.saved, undefined);
     globalThis.publishTest = { claim: { id: "ad", creative_id: "creative", kind: "image", caption: "Sale" }, fail: true };
     const uncertain = await publishAuthorizedAd(input);
     assert.match(uncertain.error, /may have accepted/);
@@ -70,6 +73,22 @@ test("the app publish action requires an admin and customer-approved queue item"
     assert.equal(blocked.status, 409);
     assert.match((await blocked.json()).error, /Nothing was posted/);
     assert.notEqual(globalThis.routeTest.published, true);
+    const env = { ...process.env };
+    try {
+      process.env.ADPILOT_OPENAI_ONLY = "1";
+      process.env.ADPILOT_META_PUBLISH_APPROVAL = "1";
+      globalThis.routeTest = { admin: true, customerApproved: true };
+      assert.equal((await POST(request(), context)).status, 503);
+      assert.notEqual(globalThis.routeTest.published, true);
+      const manual = new Request("https://example.test", { method: "POST", body: JSON.stringify({ action: "publish" }) });
+      assert.equal((await POST(manual, context)).status, 200);
+      assert.equal(globalThis.routeTest.published, true);
+    } finally {
+      for (const key of ["ADPILOT_OPENAI_ONLY", "ADPILOT_META_PUBLISH_APPROVAL"]) {
+        if (env[key] === undefined) delete process.env[key];
+        else process.env[key] = env[key];
+      }
+    }
   } finally {
     delete globalThis.routeTest;
     hook.deregister();
@@ -127,6 +146,29 @@ test("OpenAI-only admin review works through the HTTP proxy without permitting M
     assert.equal(saved.publishedAt, null);
     assert.equal((await review("revoke")).status, 200);
     assert.equal((await read()).adminAuthorized, false);
+  } finally {
+    await server.stop();
+  }
+});
+
+test("manual Instagram permits agency login only and cannot post without credentials", async () => {
+  const { startLocalHttpTestServer } = await import("./local-http-test-server.mjs");
+  const server = await startLocalHttpTestServer({ openAIOnly: true, manualInstagram: true });
+  try {
+    const headers = { "content-type": "application/json" };
+    const post = (path, body) => fetch(server.origin + path, { headers, method: "POST", body: JSON.stringify(body) });
+    const admin = await (await post("/api/auth/login", { email: "demo@adpilot.local", password: "DemoPass123" })).json();
+    headers.authorization = "Bearer " + admin.token;
+    headers["x-csrf-token"] = admin.csrf;
+    const base = "/api/admin/instagram";
+    const status = (await (await fetch(server.origin + base, { headers })).json()).instagram;
+    assert.equal(status.publishingEnabled, true);
+    assert.equal(status.canPublish, false);
+    assert.equal((await post(base + "/connect", {})).status, 409);
+    assert.equal((await post(base + "/intake", { confirm: true })).status, 503);
+    assert.equal((await post(base + "/promotions/" + crypto.randomUUID(), { action: "approve" })).status, 503);
+    assert.equal((await post(base + "/publications/" + crypto.randomUUID(), { action: "publish" })).status, 409);
+    assert.equal((await post("/api/generate-image", {})).status, 503);
   } finally {
     await server.stop();
   }

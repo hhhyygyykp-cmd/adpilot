@@ -16,7 +16,13 @@ export async function proxy(request: NextRequest) {
       // The admin review endpoint also serves local decisions. It checks each action
       // after authentication and CSRF validation, before any publication changes.
       const review = request.method === "POST" && /^\/api\/admin\/instagram\/publications\/[^/]+\/?$/.test(pathname);
-      if ((instagram && oauth) || (!review && (instagram || standalone || publish) && !["GET", "HEAD"].includes(request.method))) {
+      // Only agency login and account maintenance are needed for manual publishing.
+      // Customer Instagram, media intake, paid promotions and standalone providers stay off.
+      const agency = process.env.ADPILOT_META_PUBLISH_APPROVAL === "1" && (
+        (request.method === "POST" && /^\/api\/admin\/instagram(?:\/(?:connect|complete))?\/?$/.test(pathname)) ||
+        (request.method === "GET" && /^\/api\/admin\/instagram\/callback\/?$/.test(pathname))
+      );
+      if ((!agency && instagram && oauth) || (!agency && !review && (instagram || standalone || publish) && !["GET", "HEAD"].includes(request.method))) {
         return NextResponse.json({ error: "This integration is disabled." }, { status: 503 });
       }
     }

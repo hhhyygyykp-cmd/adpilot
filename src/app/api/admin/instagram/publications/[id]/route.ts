@@ -35,7 +35,8 @@ export async function POST(request: Request, ctx: { params: Promise<{ id: string
   const body = await readJson<{ action?: string; caption?: string }>(request);
   const action = body?.action;
   // Reject combined approval + publication before it can change the review record.
-  if (process.env.ADPILOT_OPENAI_ONLY === "1" && !internalReviewActions.has(action ?? "")) {
+  const manualPublish = action === "publish" && process.env.ADPILOT_META_PUBLISH_APPROVAL === "1";
+  if (process.env.ADPILOT_OPENAI_ONLY === "1" && !manualPublish && !internalReviewActions.has(action ?? "")) {
     return errorJson("Instagram is disabled. You can review ads internally. Nothing was posted.", 503);
   }
   if (body?.caption !== undefined && typeof body.caption !== "string") return errorJson("Invalid caption", 400);
@@ -104,6 +105,7 @@ export async function POST(request: Request, ctx: { params: Promise<{ id: string
     }
     const result = await publishAuthorizedAd({
       request,
+      caption: body?.caption,
       adminCustomerId: auth.customer.id,
       publicationId: id,
     });

@@ -12,6 +12,7 @@ export async function GET(request: Request) {
   return json({
     publications: await listPublishingQueue(),
     destination: {
+      canPublish: instagram.canPublish,
       username: instagram.username,
       igUserId: instagram.igUserId,
       targetUsername: instagram.targetUsername,

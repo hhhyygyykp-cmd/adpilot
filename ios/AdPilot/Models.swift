@@ -612,6 +612,9 @@ struct QueuePayload: Decodable {
 }
 
 struct AgencyInstagram: Decodable {
+    var configured: Bool
+    var publishingEnabled: Bool
+    private var serverAllowsPublishing: Bool
     var status: String
     var username: String?
     var igUserId: String?
@@ -621,6 +624,9 @@ struct AgencyInstagram: Decodable {
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        configured = (try? c.decode(Bool.self, forKey: .configured)) ?? false
+        publishingEnabled = (try? c.decode(Bool.self, forKey: .publishingEnabled)) ?? false
+        serverAllowsPublishing = (try? c.decode(Bool.self, forKey: .canPublish)) ?? false
         status = c.str(.status)
         username = try? c.decode(String.self, forKey: .username)
         igUserId = try? c.decode(String.self, forKey: .igUserId)
@@ -630,6 +636,7 @@ struct AgencyInstagram: Decodable {
     }
 
     enum CodingKeys: String, CodingKey {
+        case configured, publishingEnabled, canPublish
         case status, username, igUserId, permissions, lastError, targetUsername
     }
 
@@ -640,7 +647,7 @@ struct AgencyInstagram: Decodable {
     }
 
     var canPublish: Bool {
-        status == "connected" && permissions.contains("instagram_content_publish")
+        serverAllowsPublishing && status == "connected" && permissions.contains("instagram_content_publish")
     }
 }
 

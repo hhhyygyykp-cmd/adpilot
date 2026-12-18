@@ -9,6 +9,7 @@ import { Suspense } from "react";
 
 type Instagram = {
   configured: boolean;
+  publishingEnabled: boolean;
   status: string;
   username: string | null;
   igUserId: string | null;
@@ -221,7 +222,7 @@ function AgencySettings() {
             <div className="mt-6 flex flex-wrap gap-3">
               <button
                 type="button"
-                disabled={Boolean(busy) || !data.configured}
+                disabled={Boolean(busy) || !data.configured || !data.publishingEnabled}
                 onClick={connect}
                 className="rounded-full bg-[var(--gold)] px-5 py-2 text-sm text-[var(--ink)] disabled:opacity-40"
               >

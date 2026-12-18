@@ -25,6 +25,8 @@ import {
 } from "./meta";
 
 export type AgencyInstagramPublic = {
+  publishingEnabled: boolean;
+  canPublish: boolean;
   configured: boolean;
   status: "not_configured" | "disconnected" | "connected" | "expired" | "needs_reauth";
   username: string | null;
@@ -97,7 +99,12 @@ function mapPublic(request: Request, row: AccountRow | null): AgencyInstagramPub
     else if (row.status === "expired" || expired) status = "expired";
     else status = row.status;
   }
+  const publishingEnabled = process.env.ADPILOT_OPENAI_ONLY !== "1" || process.env.ADPILOT_META_PUBLISH_APPROVAL === "1";
   return {
+    publishingEnabled,
+    canPublish: publishingEnabled && status === "connected" && Boolean(row?.ig_user_id)
+      && normalizeInstagramUsername(row?.username) === TARGET_INSTAGRAM_USERNAME
+      && parseJson<string[]>(row?.permissions, []).includes("instagram_content_publish"),
     configured,
     status,
     username: row?.username || null,
@@ -217,9 +224,15 @@ async function storeConnection(input: {
     }
   }
   const username = profile.username;
+  if (normalizeInstagramUsername(username) !== TARGET_INSTAGRAM_USERNAME) {
+    throw new Error("Connect the agency Instagram account @adpilot.ae.");
+  }
   const granted = input.permissions.length
     ? input.permissions
-    : (await listGrantedPermissions(input.token)) || [...UNIFIED_PERMISSIONS];
+    : await listGrantedPermissions(input.token);
+  if (!granted.includes("instagram_content_publish")) {
+    throw new Error("Meta did not confirm Instagram publishing permission for @adpilot.ae.");
+  }
   const expiresAt =
     input.expiresIn > 0 ? new Date(Date.now() + input.expiresIn * 1000).toISOString() : null;
   const ciphertext = encryptSecret(input.token, metaAppSecret());

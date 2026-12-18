@@ -268,6 +268,7 @@ export const en = {
     authorize: "Authorize publication",
     revokeAuth: "Revoke authorization",
     decline: "Decline",
+    publishNeedsConnection: "Connect @adpilot.ae in Settings to publish on Instagram and in AD Pilot.",
     publishNow: "Publish to Instagram",
     publishHint:
       "Publishing is never automatic. Only this button talks to Instagram, and only after customer approval and your authorization.",

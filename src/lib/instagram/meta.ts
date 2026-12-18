@@ -3,7 +3,6 @@ import "server-only";
 import {
   FACEBOOK_GRAPH_HOST,
   FACEBOOK_GRAPH_VERSION,
-  UNIFIED_PERMISSIONS,
   graphUrl,
   metaAppId,
   metaAppSecret,
@@ -182,7 +181,7 @@ export async function exchangeAuthorizationCode(input: {
     const debug = await debugAccessToken(accessToken);
     permissions = debug.scopes;
   } catch {
-    permissions = [...UNIFIED_PERMISSIONS];
+    permissions = await listGrantedPermissions(accessToken);
   }
   return { accessToken, expiresIn, permissions };
 }

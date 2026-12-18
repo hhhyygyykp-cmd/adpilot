@@ -269,6 +269,7 @@ export const ar: typeof en = {
     authorize: "تفويض النشر",
     revokeAuth: "سحب التفويض",
     decline: "رفض",
+    publishNeedsConnection: "اربط حساب @adpilot.ae في الإعدادات للنشر على إنستغرام وداخل AD Pilot.",
     publishNow: "نشر على إنستغرام",
     publishHint:
       "النشر ليس تلقائياً أبداً. هذا الزر وحده يتحدث إلى إنستغرام، وبعد موافقة العميل وتفويضك فقط.",
