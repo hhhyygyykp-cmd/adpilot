@@ -133,7 +133,7 @@ export function videoInput(s: VideoSpec, images: string[]) {
     s.prompt ||
       "Gentle commercial camera movement with subtle studio lighting.",
     images.length
-      ? "Use the supplied product exactly. Preserve shape, colors, packaging, labels and brand marks in every frame. Keep the product still and fully visible. Move only the camera or lighting slightly."
+      ? "Keep the exact source crop, material, stitching, colors, packaging and existing lettering. Leave blank areas blank. Never reveal unseen surfaces, add logos, print, people or hands. Use smooth, subtle studio light movement around the still product."
       : "",
     "One continuous shot. No new text, graphics, captions, prices or watermarks. Settle on the product.",
   ].join(" ");
@@ -152,7 +152,7 @@ export function videoInput(s: VideoSpec, images: string[]) {
     duration: String(s.duration),
     enable_safety_checker: true,
     negative_prompt:
-      "distortion, product morphing, changing packaging, new lettering, blur",
+      "distortion, product morphing, changed fabric, changed packaging, invented logos, emblems, watermarks, new lettering, extra labels, blur",
   };
   if (s.tier === "economy") return { ...base, image_url: images[0] };
   return {

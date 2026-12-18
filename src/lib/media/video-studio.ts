@@ -59,12 +59,12 @@ export async function sourceKeys(customer: string, s: VideoSpec) {
     [s.businessId, customer],
   );
   if (!business) throw new SpendingError("Workspace unavailable", 404);
-  const keys = await Promise.all(
+  const files = await Promise.all(
     s.references.map(async (id) => {
-      const [file] = await sql<{ storage_key: string }>(
-        `select storage_key from business_assets
+      const [file] = await sql<{ storage_key: string; kind: "creative" | "asset" }>(
+        `select storage_key, 'asset' as kind from business_assets
       where customer_id=$1 and business_id=$2 and id=$3 and kind='product_photo'
-      union all select a.storage_key from campaign_creatives a join campaigns c on c.id=a.campaign_id and c.customer_id=a.customer_id
+      union all select a.storage_key, 'creative' as kind from campaign_creatives a join campaigns c on c.id=a.campaign_id and c.customer_id=a.customer_id
       where a.customer_id=$1 and c.business_id=$2 and a.id=$3 and a.kind='image'`,
         [customer, s.businessId, id],
       );
@@ -73,10 +73,11 @@ export async function sourceKeys(customer: string, s: VideoSpec) {
           "Select a product photo or advertisement you own.",
           404,
         );
-      return file.storage_key;
+      return file;
     }),
   );
-  return { keys, name: business.name };
+  return { keys: files.map(file => file.storage_key), name: business.name,
+    precomposed: files[0]?.kind === "creative" };
 }
 
 export async function enqueueVideo(

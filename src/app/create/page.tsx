@@ -61,9 +61,11 @@ function CreateAd() {
   const loading = Boolean(id && !campaign && !loadError);
   const studio = "/create?studio=video" + (campaign ? "&id="+campaign.id : "");
   if (params.get("studio")==="video" && !loading && customer && (campaign || assistantId || businesses.length || error)) {
-    return <Shell><VideoStudio source={params.get("source")||campaign?.productPhotoAssetId||campaign?.referenceAssetIds?.[0]||campaign?.creatives.find(c=>c.kind==="image")?.id}
+    const source = params.get("source")||campaign?.productPhotoAssetId||campaign?.referenceAssetIds?.[0]||campaign?.creatives.find(c=>c.kind==="image")?.id;
+    const finishedAd = campaign?.creatives.some(c => c.kind === "image" && c.id === source);
+    return <Shell><VideoStudio source={source}
       workspace={campaign?.businessId || params.get("workspace") || assistantId || ""}
-      initialTitle={campaign?.productName??""} initialOffer={campaign?.offer??""} initialPrompt={campaign?.productName??campaign?.originalPrompt??""}/></Shell>
+      initialTitle={finishedAd ? "" : campaign?.productName??""} initialOffer={finishedAd ? "" : campaign?.offer??""} initialPrompt={campaign?.productName??campaign?.originalPrompt??""}/></Shell>
   }
 
   return (

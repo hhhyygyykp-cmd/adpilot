@@ -107,6 +107,40 @@ test(
       Buffer.from(await download.arrayBuffer()).toString("ascii", 4, 8),
       "ftyp",
     );
+    const media = server.origin + "/api/creatives/" + video.creativeId;
+    const read = (range, user = owner, method = "GET") => fetch(media, {
+      method, headers: { authorization: "Bearer " + user.token, ...(range && { range }) },
+    });
+    const full = await read();
+    const bytes = Buffer.from(await full.arrayBuffer());
+    assert.equal(full.status, 200);
+    assert.equal(full.headers.get("accept-ranges"), "bytes");
+    assert.match(full.headers.get("cache-control"), /private/);
+    const head = await read(null, owner, "HEAD");
+    assert.equal(head.status, 200);
+    assert.equal(head.headers.get("accept-ranges"), "bytes");
+    // Next's Node adapter strips Content-Length when streaming. Validate
+    // framing against the exact body and Content-Range on the wire.
+    assert.equal((await head.arrayBuffer()).byteLength, 0);
+    for (const [range, first, last] of [
+      ["bytes=0-1", 0, 1], ["bytes=2-", 2, bytes.length - 1],
+      ["bytes=-24", bytes.length - 24, bytes.length - 1],
+      ["bytes=6-999999999", 6, bytes.length - 1],
+    ]) {
+      const part = await read(range);
+      assert.equal(part.status, 206);
+      assert.equal(part.headers.get("content-range"), `bytes ${first}-${last}/${bytes.length}`);
+      if (part.headers.has("content-length"))
+        assert.equal(Number(part.headers.get("content-length")), last - first + 1);
+      assert.deepEqual(Buffer.from(await part.arrayBuffer()), bytes.subarray(first, last + 1));
+    }
+    for (const range of ["bytes=4-1", "bytes=-0", `bytes=${bytes.length}-`]) {
+      const bad = await read(range);
+      assert.equal(bad.status, 416);
+      assert.equal(bad.headers.get("content-range"), `bytes */${bytes.length}`);
+    }
+    assert.equal((await read("bytes=0-1", other)).status, 404);
+    assert.equal((await fetch(media, { headers: { range: "bytes=0-1" } })).status, 401);
     const ads = await call("/api/campaigns", owner);
     assert.ok(
       ads.campaigns

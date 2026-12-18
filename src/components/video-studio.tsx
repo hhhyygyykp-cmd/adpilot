@@ -207,6 +207,12 @@ export function VideoStudio({
               )
             : t("Up to ", "الحد الأقصى ") + opt.max}
         </p>
+        {tier !== "basic" && refs.length > 0 && (
+          <p className="text-sm text-[var(--muted)]">
+            {t("The first image stays intact. AI animates the background lighting. Basic adds camera motion for free.",
+              "تبقى الصورة الأولى كما هي، ويحرّك الذكاء الاصطناعي إضاءة الخلفية. يضيف Basic حركة الكاميرا مجانًا.")}
+          </p>
+        )}
         <div className="flex gap-3 overflow-auto p-1">
           {sources.map((x) => (
             <button

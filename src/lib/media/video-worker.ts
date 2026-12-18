@@ -238,13 +238,13 @@ async function work(j: Claim) {
     });
     return;
   }
-  const { keys, name } = await sourceKeys(
-    j.customer_id,
-    j.raw_key ? { ...s, references: [] } : s,
-  );
-  const footage = await readUpload(j.raw_key || keys[0]);
-  const { logo } = await loadBrandMedia(j.customer_id, s.businessId);
-  await save(j, s, await renderStudio(s, footage, name, logo));
+  // Resolve the original again under the same owner and workspace. Never
+  // substitute a generated frame if the trusted reference is unavailable.
+  const { keys, name, precomposed } = await sourceKeys(j.customer_id, s);
+  const reference = keys.length ? await readUpload(keys[0]) : null;
+  const footage = j.raw_key ? await readUpload(j.raw_key) : null;
+  const logo = precomposed ? null : (await loadBrandMedia(j.customer_id, s.businessId)).logo;
+  await save(j, s, await renderStudio(s, footage, name, logo, reference, precomposed));
 }
 let busy = false;
 let timer: ReturnType<typeof setTimeout> | undefined;

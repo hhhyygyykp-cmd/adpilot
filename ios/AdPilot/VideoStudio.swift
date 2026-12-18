@@ -87,11 +87,11 @@ private struct VideoStudio: View {
       source ?? campaign?.productPhotoAssetId ?? campaign?.referenceAssetIds.first
       ?? campaign?.creatives.first(where: { $0.kind == "image" })?.id
     _references = State(initialValue: selected.map { [$0] } ?? [])
-    _headline = State(
-      initialValue: String(
-        (campaign?.assistantBrief?.headline ?? campaign?.productName ?? "").prefix(70)))
-    _offer = State(initialValue: String((campaign?.offer ?? "").prefix(52)))
-    _cta = State(initialValue: String((campaign?.assistantBrief?.cta ?? "").prefix(44)))
+    let finishedAd = campaign?.creatives.contains { $0.kind == "image" && $0.id == selected } == true
+    let title = campaign?.assistantBrief?.headline ?? campaign?.productName ?? ""
+    _headline = State(initialValue: finishedAd ? "" : String(title.prefix(70)))
+    _offer = State(initialValue: finishedAd ? "" : String((campaign?.offer ?? "").prefix(52)))
+    _cta = State(initialValue: finishedAd ? "" : String((campaign?.assistantBrief?.cta ?? "").prefix(44)))
     _prompt = State(initialValue: String((campaign?.productName ?? prompt).prefix(900)))
   }
   private func copy(_ en: String, _ ar: String) -> String {
@@ -197,6 +197,12 @@ private struct VideoStudio: View {
         }.padding(3)
       }
       if tier != "basic" {
+        if !references.isEmpty {
+          Text(copy(
+            "The first image stays intact. AI animates the background lighting. Basic adds camera motion for free.",
+            "تبقى الصورة الأولى كما هي، ويحرّك الذكاء الاصطناعي إضاءة الخلفية. يضيف Basic حركة الكاميرا مجانًا."
+          )).appFont(.caption)
+        }
         TextField(
           copy("Scene and camera motion", "المشهد وحركة الكاميرا"), text: $prompt, axis: .vertical)
         if option.min == 0 {

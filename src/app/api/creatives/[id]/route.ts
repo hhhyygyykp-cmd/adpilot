@@ -1,3 +1,4 @@
+import { videoResponse } from "@/lib/media/video-response";
 import { requireCustomer } from "@/lib/auth";
 import { errorCode, isFilesystemError, publicDatabaseError } from "@/lib/db-recovery";
 import { errorJson, mediaDisposition } from "@/lib/http";
@@ -24,6 +25,9 @@ export async function GET(request: Request, ctx: { params: Promise<{ id: string 
     owned = true;
     const buffer = await readUpload(asset.storage_key);
     const download = new URL(request.url).searchParams.get("download");
+    if (asset.mime_type === "video/mp4") {
+      return videoResponse(request, buffer, mediaDisposition(asset.original_name, Boolean(download)));
+    }
     return new Response(new Uint8Array(buffer), {
       headers: {
         "content-type": asset.mime_type,

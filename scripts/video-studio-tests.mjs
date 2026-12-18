@@ -259,6 +259,8 @@ test("audio survives finishing and duration is not trimmed to five seconds", asy
     await readFile(src),
     "Brand",
     null,
+    await readFile(path.join(root, "benchmarks/creative/operator/perfume-bottle.png")),
+    false,
   );
   const out = path.join(dir, "final.mp4");
   await writeFile(out, mp4);
@@ -266,4 +268,54 @@ test("audio survives finishing and duration is not trimmed to five seconds", asy
   assert.match(info, /Audio: aac/);
   assert.match(info, /1280x720/);
   assert.match(info, /Duration: 00:00:08/);
+});
+
+test("finished ads use the original pixels, never the model's invented logos or a second brand strip", async () => {
+  const sharp = (await import("sharp")).default;
+  const product = await sharp({create: {width: 720, height: 900, channels: 3, background: "#1565ac"}})
+    .png().toBuffer();
+  const s = { ...eco, headline: "", offer: "", cta: "" };
+  await assert.rejects(renderStudio(s, clip, "AdPilot", null, null, true), /Original product/);
+  const file = await renderStudio(s, clip, "AdPilot", product, product, true);
+  const out = path.join(dir, "protected.mp4");
+  await writeFile(out, file);
+  // The provider fixture contains a completely different product and lettering.
+  // Check centre + edges across the shot, and a header area that must stay clean.
+  for (const time of ["0", "2.5", "4.9"]) {
+    const frame = spawnSync(ffmpeg, ["-v", "error", "-ss", time, "-i", out, "-frames:v",
+      "1", "-pix_fmt", "rgb24", "-f", "rawvideo", "-"], { maxBuffer: 4_000_000 });
+    assert.equal(frame.status, 0);
+    assert.equal(frame.stdout.length, 720 * 1280 * 3);
+    const rgb = (x,y) => frame.stdout.subarray((720*y+x)*3,(720*y+x)*3+3);
+    for (const y of [250, 640, 1020]) for (const x of [52, 360, 665]) {
+      assert.ok(rgb(x,y).every((c,i)=>Math.abs(c-[21,101,172][i])<10));
+    }
+    for (let y = 10; y < 80; y += 4) for (let x = 12; x < 400; x += 4) {
+      assert.ok(Math.abs(rgb(x,y)[0] - rgb(x+4,y)[0]) < 12, "Unexpected overlaid lettering");
+    }
+  }
+  const campaign = randomUUID(), id = randomUUID();
+  await sql("insert into campaigns(id,customer_id,business_id,status,original_prompt) values($1,$2,$3,'confirmed','test')", [campaign,cid,biz]);
+  await sql(`insert into campaign_creatives(id,customer_id,campaign_id,kind,provider,prompt,mime_type,byte_size,storage_key,original_name,note)
+    values($1,$2,$3,'image','customer-photo','test','image/png',123,'ref','ad.png','')`, [id,cid,campaign]);
+  assert.equal((await sourceKeys(cid,{...s,references:[id]})).precomposed,true);
+  assert.equal((await sourceKeys(cid,s)).precomposed,false);
+  await assert.rejects(sourceKeys(randomUUID(),{...s,references:[id]}), {status:404});
+});
+
+test("Safari's initial two-byte probe, HEAD and expired range validators", async () => {
+  const { videoResponse } = await import(path.join(root,"src/lib/media/video-response.ts"));
+  const bytes = Buffer.from("0123456789");
+  const response = (method, headers) => videoResponse(new Request("http://localhost/video", { method, headers }), bytes, "inline");
+  const probe = response("GET", {range:"bytes=0-1"});
+  assert.equal(probe.status,206);
+  assert.equal(probe.headers.get("content-length"),"2");
+  assert.equal(probe.headers.get("content-range"),"bytes 0-1/10");
+  assert.equal(await probe.text(),"01");
+  const head = response("HEAD", {});
+  assert.equal(head.headers.get("content-length"),"10");
+  assert.equal(await head.text(),"");
+  const fresh = response("GET", {range:"bytes=2-", "if-range":'"old"'});
+  assert.equal(fresh.status,200);
+  assert.equal(await fresh.text(),"0123456789");
 });

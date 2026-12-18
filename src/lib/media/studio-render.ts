@@ -9,10 +9,19 @@ import { dimensions, type VideoSpec } from "./video-options";
 
 export async function renderStudio(
   s: VideoSpec,
-  footage: Buffer,
+  footage: Buffer | null,
   name: string,
   logo: Buffer | null,
+  reference: Buffer | null,
+  precomposed: boolean,
 ) {
+  if (s.references.length && !reference) throw Error("Original product image unavailable");
+  if (s.tier !== "basic" && !footage) throw Error("Missing footage");
+  // Finished ads already carry the advertiser's identity. Do not stamp them again.
+  if (precomposed) {
+    name = "";
+    logo = null;
+  }
   const dir = await mkdtemp(path.join(tmpdir(), "adpilot-video-"));
   const { width, height } = dimensions(s);
   const unit = Math.min(width, height) / 720;
@@ -89,43 +98,42 @@ export async function renderStudio(
           left: Math.floor((width - line.width) / 2),
         });
     }
-    const input = basic ? "frame.png" : "source.mp4";
-    const top = name || logo ? u(90) : 0;
-    const room = (title || footer ? y : height) - top;
-    const photo = basic
-      ? await sharp(footage, { limitInputPixels: 40000000 })
-          .rotate()
-          .resize(Math.floor(width * 0.9), Math.floor(room * 0.88), {
-            fit: "contain",
-            background: "#111315",
-          })
-          .png()
-          .toBuffer({ resolveWithObject: true })
-      : null;
-    const image = photo
-      ? await sharp({
-          create: { width, height, channels: 3, background: "#111315" },
-        })
-          .composite([
-            {
-              input: photo.data,
-              left: Math.floor((width - photo.info.width) / 2),
-              top: top + Math.floor((room - photo.info.height) / 2),
-            },
-          ])
-          .png()
-          .toBuffer()
-      : footage;
-    await writeFile(path.join(dir, input), image);
+    if (footage) await writeFile(path.join(dir, "source.mp4"), footage);
+    if (reference) {
+      const top = name || logo ? u(90) : 0;
+      const room = (title || footer ? y : height) - top;
+      // Leave margin for the push-in. No crop, background removal or AI redraw.
+      await sharp(reference, { limitInputPixels: 40000000 })
+        .rotate()
+        .resize(Math.floor(width * 0.95), Math.floor(room * 0.95), { fit: "inside" })
+        .flatten({ background: "#111315" })
+        .png()
+        .toFile(path.join(dir, "original.png"));
+    }
     await sharp({
       create: { width, height, channels: 4, background: "transparent" },
     })
       .composite(overlay)
       .png()
       .toFile(path.join(dir, "copy.png"));
-    const motion = basic
-      ? `zoompan=z='1+0.05*on/${s.duration * 30}':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d=${s.duration * 30}:s=${width}x${height}:fps=30`
-      : `scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2,fps=30`;
+    const inputs = basic
+      ? ["-f", "lavfi", "-i", `color=c=0x111315:s=${width}x${height}:r=30:d=${s.duration}`]
+      : ["-i", "source.mp4"];
+    let picture = `[0:v]scale=${width}:${height}:force_original_aspect_ratio=decrease,pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2,fps=30`;
+    if (reference) {
+      inputs.push("-i", "original.png");
+      const top = name || logo ? u(90) : 0;
+      const bottom = title || footer ? y : height;
+      // The only information taken from generated images is a changing
+      // low-frequency light field. Even logos hallucinated outside the source
+      // rectangle cannot survive this reduction. Keep audio on input zero.
+      const light = basic ? "[0:v]null" :
+        `[0:v]fps=30,scale=4:4:flags=area,gblur=sigma=1,scale=${width}:${height}:flags=bilinear,eq=brightness=-0.12:saturation=0.7`;
+      const inset = `0.009*(1-cos(PI*on/${s.duration * 30 - 1}))`;
+      const camera = `perspective=eval=frame:interpolation=cubic:x0=W*${inset}:y0=H*${inset}:x1=W-W*${inset}:y1=H*${inset}:x2=W*${inset}:y2=H-H*${inset}:x3=W-W*${inset}:y3=H-H*${inset}`;
+      picture = `${light}[light];[light][1:v]overlay=(W-w)/2:(${top + bottom}-h)/2:repeatlast=1,${camera}`;
+    }
+    const copyIndex = reference ? 2 : 1;
     await new Promise<void>((resolve, reject) => {
       if (!ffmpeg) return reject(Error("Encoder unavailable"));
       const child = spawn(
@@ -136,14 +144,13 @@ export async function renderStudio(
           "error",
           "-protocol_whitelist",
           "file,pipe",
-          "-i",
-          input,
+          ...inputs,
           "-i",
           "copy.png",
           "-filter_complex_threads",
           "2",
           "-filter_complex",
-          `[0:v]${motion},setsar=1[v];[v][1:v]overlay=repeatlast=1,format=yuv420p[out]`,
+          `${picture},setsar=1[v];[v][${copyIndex}:v]overlay=repeatlast=1,format=yuv420p[out]`,
           "-map",
           "[out]",
           ...(s.audio
