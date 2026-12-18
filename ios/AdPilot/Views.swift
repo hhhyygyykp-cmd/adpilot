@@ -233,7 +233,7 @@ struct HomeView: View {
         VStack(alignment: .leading, spacing: AppSpacing.xxs) {
             StudioSectionHeading(copy("Creative studios", "الاستوديوهات الإبداعية"))
             WorkspaceRow(icon: "swatchpalette", title: copy("Brand Studio", "استوديو العلامة"), detail: copy("Coming soon", "قريباً"))
-            WorkspaceRow(icon: "film", title: copy("Video Studio", "استوديو الفيديو"), detail: copy("Coming soon", "قريباً"))
+            VideoAction(home: true)
         }
     }
 
@@ -328,6 +328,7 @@ struct CreativeVideo: View {
                             .padding(AppSpacing.sm)
                     }
                 if let file = shareFile {
+                    SaveVideoButton(file: file)
                     ShareLink(item: file) {
                         Text(Copy.text("Share video", "شارك الفيديو", language: model.language))
                             .appFont(.button)
@@ -1182,6 +1183,11 @@ struct BusinessChat: View {
                                     scroll.scrollTo("image-quote-" + campaign.id, anchor: .center)
                                 } else { scroll.scrollTo(campaign.id, anchor: .top) }
                             }
+                        }
+                        if let last = workspaceMessages.last(where: { $0.role == "customer" }),
+                           last.text.range(of: #"(?i)\b(video|reels?)\b|فيديو|ريلز?"#, options: .regularExpression) != nil,
+                           activeCampaignID == nil {
+                            VideoAction(workspace: businessId, prompt: last.text)
                         }
                         if let currentCampaign, currentCampaign.id == activeCampaignID,
                            workspaceMessages.last?.advertisements?.isEmpty ?? true {

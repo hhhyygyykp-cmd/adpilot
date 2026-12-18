@@ -46,7 +46,12 @@ struct AdsDashboardView: View {
                             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: AppSpacing.sm, alignment: .top),
                                                      count: typeSize.isAccessibilitySize ? 1 : 2), spacing: AppSpacing.lg) {
                                 ForEach(artwork) { campaign in
-                                    openCampaign(campaign) { CampaignTile(campaign: campaign) }
+                                    VStack(alignment: .leading, spacing: AppSpacing.sm) {
+                                        openCampaign(campaign) { CampaignTile(campaign: campaign) }
+                                        if let image = campaign.creatives.first(where: { $0.kind == "image" }) {
+                                            VideoAction(campaign: campaign, source: image.id)
+                                        }
+                                    }
                                 }
                             }
                         }

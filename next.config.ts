@@ -6,6 +6,7 @@ const nextConfig: NextConfig = {
   // The media renderer loads these by path at runtime.
   outputFileTracingIncludes: {
     "/*": ["./assets/fonts/**/*"],
+    "/api/video-studio": ["./node_modules/ffmpeg-static/ffmpeg"],
     "/api/campaigns/**/*": ["./node_modules/ffmpeg-static/ffmpeg"],
   },
   turbopack: {

@@ -223,6 +223,9 @@ struct AssistantWorkflow: View {
                     .disabled(campaign.status == "confirmed" || busy)
                 }
             }
+            if campaign.mediaQuote?.wantsVideo == true || displayedPreview?.kind == "image" {
+                VideoAction(campaign: campaign, source: displayedPreview?.kind == "image" ? displayedPreview?.id : nil)
+            }
             if savedPreviewID == nil, let brief = campaign.assistantBrief {
                 DisclosureGroup(copy("Advertisement brief", "موجز الإعلان"), isExpanded: $briefExpanded) {
                     VStack(alignment: .leading, spacing: 5) {
@@ -379,6 +382,8 @@ struct AssistantWorkflow: View {
                       isEnabled: canReserve && reference.available && paidApproved && campaign.generationStatus != "generating") {
                 review(GenerationApproval(campaignID: campaign.id, usd: reference.usd, modelLabel: reference.label, reference: reference, assetIDs: campaign.referenceAssetIds, imageMode: textMode ? "text" : "reference", campaignRevision: campaign.updatedAt))
             }
+        } else if quote.imageBlocker == "video_only" {
+            Text(copy("Choose a photo and motion in Video Studio.","اختر الصورة والحركة في استوديو الفيديو.")).appFont(.caption)
         } else if campaign.creatives.isEmpty, let blocker = quote.imageBlocker ?? (isFullLive ? "" : nil) {
             Text(imageBlockerText(blocker, wantsVideo: quote.wantsVideo))
                 .appFont(.caption).foregroundStyle(AppColor.mutedForeground)

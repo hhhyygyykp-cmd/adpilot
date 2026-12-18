@@ -11,6 +11,7 @@ import { creativeDirectorMode, creativeEngineEnabled, creativeTier, visualReview
 import { editReferenceImage, generateSunburstImage, referenceImagePrompt, referenceImageQuote, textImagePrompt, textImageQuote, REFERENCE_PREVIEW_PROVIDER, TEXT_PREVIEW_PROVIDER } from "../creative/reference-image";
 import { referenceDirection, referenceLooks } from "../creative/reference-direction";
 import { renderSceneTypography } from "../creative/scene-typography";
+import { rateLimit as videoLimit } from "../rate-limit";
 import { reserveFalJob } from "../media/fal-jobs";
 import { falKeyProblem, readFalKey } from "../media/fal-key";
 import { briefFromCampaign, canvasFormatForBrief } from "../creative/director";
@@ -625,6 +626,11 @@ async function generateReferenceAd(input: {
     notes.push(note);
   }
   if (input.wantsVideo) {
+    if (!(await videoLimit("video:basic:"+input.campaign.customerId,5,3600000)).ok) {
+      const note="Hourly video limit reached.";
+      await finish(input.campaign,"failed",note);
+      return {status:"failed",note};
+    }
     const video = await composeVideoAd({ footage: photo, ...layout });
     await storeCreative({
       campaign: input.campaign,

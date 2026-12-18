@@ -114,8 +114,8 @@ function blockedReply(state: CampaignState, ar: boolean): string {
       return ar ? "الموجز معتمد، لكن خدمة توليد الصور غير متاحة على هذا الخادم الآن، لذلك لا أستطيع إعطاء تكلفة أو إنشاء الصورة. لم يتم خصم أي مبلغ."
         : "The brief is approved, but the image service isn’t available on this server right now, so I can’t quote or create the image yet. Nothing has been charged.";
     case "video_only":
-      return ar ? "هذا الموجز يطلب فيديو فقط، وتوليد الفيديو غير متاح في المساعد حالياً. قل لي «حوّله لإعلان صورة» وسأحدّثه."
-        : "This brief asks for video only, and video generation isn’t available in the assistant yet. Say “make it an image ad” and I’ll update it.";
+      return ar ? "موجز الفيديو جاهز. افتح استوديو الفيديو لاختيار صورة المنتج والحركة ومراجعة التكلفة قبل التوليد."
+        : "Your video brief is ready. Open Video Studio to choose the product photo and motion, then review the price before generating.";
     case "limit_reached":
       return ar ? "استخدمت هذه الحملة كل محاولات توليد الصور المدفوعة. ابدأ إعلاناً جديداً أو اطلب تعديل الصورة الحالية."
         : "This campaign has used all of its paid image generations. Start a new ad or ask me to revise the existing image.";

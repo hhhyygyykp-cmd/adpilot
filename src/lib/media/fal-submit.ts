@@ -9,11 +9,11 @@ import { falKeyProblem, readFalKey } from "./fal-key";
 class Rejected extends Error {}
 export function definitelyRejected(error: unknown) { return error instanceof Rejected; }
 
-export async function submitFalOnce(modelId: string, input: Record<string, unknown>): Promise<string> {
+export async function submitFalOnce(modelId: string, input: Record<string, unknown>, credentials?:string): Promise<string> {
   if (!/^[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)+$/.test(modelId)) {
     throw new Error("Invalid media model");
   }
-  const key = readFalKey();
+  const key = credentials ?? readFalKey();
   const problem = falKeyProblem(key);
   if (problem) throw new Error(problem);
   const response = await fetch(`https://queue.fal.run/${modelId}`, {

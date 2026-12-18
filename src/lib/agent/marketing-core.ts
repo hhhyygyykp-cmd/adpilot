@@ -618,7 +618,9 @@ export async function runMarketingTurn(input: {
     .slice(-20).map((item) => item.text.slice(0, 400));
   const requested = [input.customerText, ...previousRequests].join("\n");
   const nativeTools = input.model.nativeTools ? nativeExecutionTools() : [];
-  const replyInstruction = input.model.nativeTools ? NATIVE_MARKETING_INSTRUCTIONS : MARKETING_INSTRUCTIONS;
+  const videoTurn = /\b(?:video|reels?)\b|فيديو|ريلز?/iu.test(input.customerText);
+  const replyInstruction = (input.model.nativeTools ? NATIVE_MARKETING_INSTRUCTIONS : MARKETING_INSTRUCTIONS)
+    + (videoTurn ? " For requested videos use the current product, photos and offer. Suggest camera motion and open the brief for Create Video. Basic animates a photo for free. Paid options need an available server quote and explicit approval." : "");
   let inputItems = boundedModelInput(input, replyInstruction, nativeTools);
   let finalText = "";
   let stopReason: "output_token_cap" | "empty_output" | "tool_loop_exhausted" | null = null;

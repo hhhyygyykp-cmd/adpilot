@@ -10,6 +10,11 @@ fi
 if [ -z "${META_PUBLIC_ORIGIN:-}" ] && [ -n "${RAILWAY_PUBLIC_DOMAIN:-}" ]; then
   export META_PUBLIC_ORIGIN="https://$RAILWAY_PUBLIC_DOMAIN"
 fi
+# Video credentials never enter the general fal image/assistant paths.
+unset ADPILOT_VIDEO_FAL_KEY
+if [ "${ADPILOT_VIDEO_ENABLED:-0}" = 1 ] && [ "${ADPILOT_TRIAL_PREVIEW:-}" != 1 ] && [ "${ADPILOT_RESTORE_VERIFY:-}" != 1 ]; then
+  export ADPILOT_VIDEO_FAL_KEY="${FAL_KEY:-}"
+fi
 if [ "${ADPILOT_OPENAI_ONLY:-}" = 1 ]; then
   unset FAL_KEY META_CUSTOMER_CONFIGURATION_ID
   export ADPILOT_WORKERS_ENABLED=0

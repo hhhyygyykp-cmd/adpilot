@@ -1,0 +1,143 @@
+import "server-only";
+import { createHash, randomUUID } from "node:crypto";
+import { sql, transaction } from "../db";
+import { allocate, SpendingError } from "./spending";
+import { falKeyProblem } from "./fal-key";
+import { tiers, type VideoSpec } from "./video-options";
+
+export function videoKey() {
+  const e = process.env;
+  const key = e.ADPILOT_VIDEO_FAL_KEY?.trim() || "";
+  if (
+    e.ADPILOT_VIDEO_ENABLED !== "1" ||
+    e.ADPILOT_TRIAL_PREVIEW === "1" ||
+    e.ADPILOT_RESTORE_VERIFY === "1" ||
+    e.ADPILOT_LOCAL_TEST_MODE ||
+    falKeyProblem(key)
+  )
+    return "";
+  return key;
+}
+
+export async function studioState(customer: string, personal: boolean) {
+  const businesses = await sql<{ id: string; name: string }>(
+    `select id,name from businesses where customer_id=$1 and (not $2::boolean or personal_workspace) order by personal_workspace,is_active desc,updated_at desc`,
+    [customer, personal],
+  );
+  const sources = await sql(
+    `select id, business_id as "businessId", label, kind from (
+    select a.id,a.business_id,a.original_name as label,'asset' as kind,a.created_at from business_assets a
+      where a.customer_id=$1 and a.kind='product_photo'
+    union all
+    select a.id,c.business_id,coalesce(nullif(c.product_name,''),a.original_name),'creative',a.created_at
+      from campaign_creatives a join campaigns c on c.id=a.campaign_id and c.customer_id=a.customer_id
+      where a.customer_id=$1 and a.kind='image'
+    ) items order by created_at desc limit 250`,
+    [customer],
+  );
+  const jobs = await sql(
+    `select j.id,j.status,j.spec->>'tier' tier,j.spec->>'headline' headline,
+    p.publish_status as "publication", j.creative_id as "creativeId",a.campaign_id as "campaignId",j.spec->>'aspect' aspect
+    from video_studio_jobs j left join campaign_creatives a on a.id=j.creative_id and a.customer_id=j.customer_id
+    left join instagram_publications p on p.creative_id=a.id and p.customer_id=j.customer_id
+    where j.customer_id=$1 order by j.created_at desc limit 40`,
+    [customer],
+  );
+  return {
+    businesses,
+    sources,
+    jobs,
+    paidEnabled: !!videoKey(),
+    options: Object.entries(tiers).map(([id, o]) => ({ id, ...o })),
+  };
+}
+
+export async function sourceKeys(customer: string, s: VideoSpec) {
+  const [business] = await sql<{ name: string }>(
+    `select b.name from businesses b join customers c on b.customer_id=c.id
+    where b.id=$1 and b.customer_id=$2 and (c.account_type<>'individual' or b.personal_workspace)`,
+    [s.businessId, customer],
+  );
+  if (!business) throw new SpendingError("Workspace unavailable", 404);
+  const keys = await Promise.all(
+    s.references.map(async (id) => {
+      const [file] = await sql<{ storage_key: string }>(
+        `select storage_key from business_assets
+      where customer_id=$1 and business_id=$2 and id=$3 and kind='product_photo'
+      union all select a.storage_key from campaign_creatives a join campaigns c on c.id=a.campaign_id and c.customer_id=a.customer_id
+      where a.customer_id=$1 and c.business_id=$2 and a.id=$3 and a.kind='image'`,
+        [customer, s.businessId, id],
+      );
+      if (!file)
+        throw new SpendingError(
+          "Select a product photo or advertisement you own.",
+          404,
+        );
+      return file.storage_key;
+    }),
+  );
+  return { keys, name: business.name };
+}
+
+export async function enqueueVideo(
+  customer: string,
+  s: VideoSpec,
+  requestKey: string,
+) {
+  if (s.usd && !videoKey())
+    throw new SpendingError("Paid video is disabled.", 503);
+  const id = randomUUID();
+  const fingerprint = createHash("sha256")
+    .update(JSON.stringify(s))
+    .digest("hex");
+  async function insert(q: typeof sql, quote?: string) {
+    if (quote) {
+      await q(
+        `insert into fal_generations (id,customer_id,kind,model_id,prompt,settings,cost_usd,quote_id,status)
+        values($1,$2,'video',$3,$4,$5::jsonb,$6,$7,'queued')`,
+        [
+          id,
+          customer,
+          s.model,
+          s.prompt,
+          JSON.stringify({
+            provider: "video-studio",
+            tier: s.tier,
+            duration: s.duration,
+            audio: s.audio,
+            resolution: s.resolution,
+            aspect: s.aspect,
+          }),
+          s.usd,
+          quote,
+        ],
+      );
+    }
+    await q(
+      `insert into video_studio_jobs(id,customer_id,business_id,request_key,fingerprint,spec,generation_id,status)
+      values($1,$2,$3,$4,$5,$6::jsonb,$7,'queued')`,
+      [
+        id,
+        customer,
+        s.businessId,
+        requestKey,
+        fingerprint,
+        JSON.stringify(s),
+        quote ? id : null,
+      ],
+    );
+    return id;
+  }
+  try {
+    return s.usd
+      ? await allocate(customer, s.usd, insert)
+      : await transaction((q) => insert(q));
+  } catch (e) {
+    if ((e as { code?: string }).code === "23505")
+      throw new SpendingError(
+        "Video already requested. Check your gallery.",
+        409,
+      );
+    throw e;
+  }
+}

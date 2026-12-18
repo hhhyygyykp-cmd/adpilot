@@ -10,7 +10,7 @@ import { publicationLabelKey } from "@/components/publication-panel";
 import type { Campaign } from "@/lib/types";
 
 export default function AdsPage() {
-  const { t } = useSession();
+  const { t,language } = useSession();
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [error, setError] = useState("");
 
@@ -66,6 +66,7 @@ export default function AdsPage() {
                   </span>
                 </div>
               </Link>
+              {image && <Link className="inline-block px-5 py-2 text-sm text-[var(--gold)]" href={`/create?studio=video&id=${campaign.id}&source=${image.id}`}>{language==="ar"?"إنشاء فيديو":"Create Video"}</Link>}
             </li>
             );
           })}

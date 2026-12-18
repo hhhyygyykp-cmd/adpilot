@@ -10,6 +10,7 @@ export async function GET() {
        and exists(select 1 from media_spending_policy where id = 1 and ceiling between 0 and 10)
        and current_schema() = $1
        and to_regclass('media_objects') is not null
+       and to_regclass('video_studio_jobs') is not null
        and to_regclass('fal_generations') is not null as ready`,
       [process.env.ADPILOT_TRIAL_PREVIEW === "1" ? "adpilot_trial" : "public"],
     ));

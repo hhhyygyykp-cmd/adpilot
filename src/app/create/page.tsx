@@ -7,6 +7,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { CampaignStartForm } from "@/components/campaign-start-form";
 import { BriefCard } from "@/components/brief-card";
+import { VideoStudio } from "@/components/video-studio";
 import { FalStudio } from "@/components/fal-studio";
 import { ChatThread } from "@/components/chat-thread";
 import { Shell } from "@/components/shell";
@@ -58,10 +59,17 @@ function CreateAd() {
   const assistantId = active?.id ?? workspace;
   const loadError = loadFailure?.id === id ? loadFailure.message : "";
   const loading = Boolean(id && !campaign && !loadError);
+  const studio = "/create?studio=video" + (campaign ? "&id="+campaign.id : "");
+  if (params.get("studio")==="video" && !loading && customer && (campaign || assistantId || businesses.length || error)) {
+    return <Shell><VideoStudio source={params.get("source")||campaign?.productPhotoAssetId||campaign?.referenceAssetIds?.[0]||campaign?.creatives.find(c=>c.kind==="image")?.id}
+      workspace={campaign?.businessId || params.get("workspace") || assistantId || ""}
+      initialTitle={campaign?.productName??""} initialOffer={campaign?.offer??""} initialPrompt={campaign?.productName??campaign?.originalPrompt??""}/></Shell>
+  }
 
   return (
     <Shell>
       <p className="text-xs uppercase tracking-[0.22em] text-[var(--gold)]">{t("create.title")}</p>
+      <Link className="mt-4 inline-block text-[var(--gold)]" href={studio}>{language==="ar"?"استوديو الفيديو":"Video Studio"}</Link>
       <p className="mt-2 text-sm text-[var(--muted)]">{t("create.refreshSafe")}</p>
       <p className="mt-2 text-xs text-[var(--muted)]">{t("create.openaiNotice")}</p>
       {error || loadError ? <p className="mt-4 text-sm text-[var(--danger)]">{error || loadError}</p> : null}
@@ -95,6 +103,7 @@ function CreateAd() {
       {campaign ? (
         <div className="mt-8 grid items-start gap-6 lg:grid-cols-2">
           <div className="lg:sticky lg:top-24">
+          {campaign.mediaQuote.wantsVideo && <Link href={studio} className="mb-4 block text-[var(--gold)]">{language==="ar"?"إنشاء فيديو من هذا الموجز":"Create video from this brief"}</Link>}
           <ChatThread
             messages={campaign.conversation}
             disabled={campaign.status === "confirmed"}
@@ -246,7 +255,7 @@ function CreateAd() {
           )}
         </div>
       ) : null}
-      <FalStudio />
+      <FalStudio kinds={["image","logo"]} />
     </Shell>
   );
 }

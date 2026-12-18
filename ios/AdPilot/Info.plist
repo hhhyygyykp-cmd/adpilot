@@ -4,6 +4,8 @@
 <dict>
 	<key>ADPilotProductionHost</key>
 	<string>$(ADPILOT_PRODUCTION_HOST)</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Save your finished advertisement videos to Photos.</string>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleDisplayName</key>
