@@ -5,6 +5,7 @@ import path from "node:path";
 import sharp, { type OverlayOptions } from "sharp";
 import ffmpeg from "ffmpeg-static";
 import { renderText, isArabic } from "./compose-still";
+import type { ShotPlan } from "./shot-plan";
 import { studioEdit } from "./studio-edit";
 import { dimensions, type VideoSpec } from "./video-options";
 
@@ -16,6 +17,7 @@ export async function renderStudio(
   reference: Buffer | null,
   precomposed: boolean,
   voice?: Buffer,
+  plan?: ShotPlan, extras: Buffer[] = [], takes: Buffer[] = [],
 ) {
   if (s.tier === "basic" && !reference)
     throw Error("Original product image unavailable");
@@ -162,7 +164,7 @@ export async function renderStudio(
           logo,
           reference,
           precomposed,
-          voice,
+          voice,plan,extras,takes,
         )
       : await legacyEdit();
     await new Promise<void>((resolve, reject) => {

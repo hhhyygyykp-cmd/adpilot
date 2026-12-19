@@ -13,7 +13,10 @@ private struct VideoMenu: Decodable {
     let audio: Bool
     let min, max: Int
   }
+  struct Take: Decodable, Identifiable { let id, businessId, label, createdAt: String }
+  let takes: [Take]?
   struct Job: Decodable, Identifiable {
+    let review: String?
     let id, headline, status, tier, aspect: String
     let campaignId, creativeId, publication: String?
     var pending: Bool { ["queued", "polling", "rendering", "submitting"].contains(status) }
@@ -76,6 +79,12 @@ private struct VideoStudio: View {
   @State private var aspect = "9:16"
   @State private var resolution = "1080p"
   @State private var audio = false
+  @State private var separateOpening = false
+  @State private var directed = true
+  @State private var soundtrack = true
+  @State private var clips: [String] = []
+  @State private var previewText = ""
+  private struct Plan: Decodable { let cuts: [Double]; let titles: [String]; let maximumCost: Double }
   @State private var style = "auto"
   @State private var lockProduct = false
   @State private var importVoice = false
@@ -85,6 +94,8 @@ private struct VideoStudio: View {
   private var scripted: Bool { recording != nil || (tier == "premium" && audio) }
   private func resetMedia() {
     references = []
+    clips = []
+    separateOpening = false
     usePhotos = false
     lockProduct = false
     recording = nil
@@ -102,6 +113,7 @@ private struct VideoStudio: View {
     let id = UUID()
     let body: [String: Any]
     let quote: ServerMediaQuote
+    let details: String?
   }
   init(campaign: Campaign?, source: String?, workspace: String?, prompt: String) {
     _workspace = State(initialValue: campaign?.businessId ?? workspace ?? "")
@@ -172,12 +184,13 @@ private struct VideoStudio: View {
         return Alert(
           title: Text(copy("Approve up to ", "الموافقة على حد أقصى ") + value),
           message: Text(
-            copy("One paid video. No automatic retry.", "فيديو مدفوع واحد دون إعادة تلقائية.")),
+            choice.details ?? copy("One paid video. No automatic retry.", "فيديو مدفوع واحد دون إعادة تلقائية.")),
           primaryButton: .default(Text(copy("Approve", "موافقة"))) {
             var body = choice.body
             body["quoteId"] = choice.quote.quoteId
             body["maximumCost"] = choice.quote.maximumCost
             body["authorizePaid"] = true
+            if choice.details != nil { body["approveBoth"] = true }
             Task { await submit(body) }
           }, secondaryButton: .cancel())
       }
@@ -213,11 +226,11 @@ private struct VideoStudio: View {
           Text(copy("Text only", "النص فقط")).tag(false)
           Text(copy("Reference images", "صور مرجعية")).tag(true)
         }.pickerStyle(.segmented)
-          .onChange(of: usePhotos) { _, _ in references = []; lockProduct = false }
+          .onChange(of: usePhotos) { _, _ in references = []; lockProduct = false; separateOpening = false; clips = [] }
         if usePhotos {
           Toggle(copy("Keep original product", "تثبيت المنتج الأصلي"), isOn: $lockProduct)
             .onChange(of: lockProduct) { _, enabled in
-              if enabled { references = Array(references.prefix(1)) }
+              if enabled { references = Array(references.prefix(1)); separateOpening = false }
             }
           if lockProduct {
             Text(copy("Generate only the background from text. Uses the first photo and text pricing.",
@@ -240,7 +253,8 @@ private struct VideoStudio: View {
         Text(copy("Describe the scene to create a video from scratch.", "صف المشهد لإنشاء فيديو من الصفر."))
           .appFont(.caption)
       }
-      if tier != "basic" {
+      editControls(state)
+      if tier != "basic" || directed {
         if imageMode && !references.isEmpty {
           Text(copy(
             "Use clear product views. We use relevant catalog details and past campaigns to plan a new scene. Check details and logos before publishing.",
@@ -263,6 +277,11 @@ private struct VideoStudio: View {
         ForEach(option.resolutions, id: \.self) { Text($0).tag($0) }
       }
       soundControls(option)
+      if directed && state.takes != nil {
+        Button(copy("Preview scene plan · free", "معاينة تسلسل المشاهد مجانًا")) { Task { await prepare(preview: true) } }
+          .disabled(!hasInput || busy || (tier != "basic" && !state.paidEnabled))
+          .alert(copy("Scene plan", "تسلسل المشاهد"), isPresented: Binding(get: { !previewText.isEmpty }, set: { if !$0 { previewText = "" } })) { Button(copy("Done", "تم")) { previewText = "" } } message: { Text(previewText) }
+      }
       AppButton(
         tier == "basic"
           ? copy("Create video · Free", "إنشاء فيديو · مجاناً")
@@ -306,7 +325,7 @@ private struct VideoStudio: View {
   }
 
   @ViewBuilder private func photoControls(_ state: VideoMenu, _ option: VideoMenu.Option) -> some View {
-    let maxPhotos = lockProduct ? 1 : option.max
+    let maxPhotos = lockProduct || (!directed && tier == "basic") ? 1 : option.max
     let sources = state.sources.filter { $0.businessId == workspace }
       .sorted { $0.id == suggestedSource && $1.id != suggestedSource }
     PhotosPicker(selection: $upload, matching: .images) {
@@ -375,7 +394,43 @@ private struct VideoStudio: View {
       await refresh()
     } catch { self.error = error.localizedDescription }
   }
-  private func prepare() async {
+  @ViewBuilder private func editControls(_ state: VideoMenu) -> some View {
+    if let takes = state.takes {
+      Toggle(copy("Automatic four-scene edit", "مونتاج تلقائي بأربعة مشاهد"), isOn: $directed)
+        .onChange(of: directed) { _, enabled in
+          clips = []
+          separateOpening = false
+          if !enabled && tier == "basic" { references = Array(references.prefix(1)) }
+        }
+      if directed {
+        Toggle(copy("Music and timed effects · free", "موسيقى ومؤثرات متزامنة · مجانًا"), isOn: $soundtrack)
+        if (tier == "professional" || tier == "premium") && !lockProduct {
+          Toggle(copy("Separate opening · two paid requests", "افتتاحية مستقلة · طلبان مدفوعان"), isOn: $separateOpening)
+            .onChange(of: separateOpening) { _, enabled in if enabled { clips = Array(clips.prefix(1)) } }
+        }
+        let maxTakes = separateOpening ? 1 : 2
+        if separateOpening {
+          Text(copy("Both prices require approval. The opening is silent.", "السعران يتطلبان موافقتك. اللقطة الافتتاحية صامتة.")).appFont(.caption)
+        } else {
+        Text(tier == "basic" ? copy("Use up to three photos and saved clips. No AI purchases.", "استخدم حتى ٣ صور ولقطات محفوظة دون شراء توليد.") : copy("One generation after approval. Reuse your clips at no extra cost.", "طلب توليد واحد بعد الموافقة. إضافة لقطاتك المحفوظة مجانًا.")).appFont(.caption)
+        }
+        let available = takes.filter { $0.businessId == workspace }
+        if !available.isEmpty {
+          DisclosureGroup(copy("Previous raw footage", "لقطات سابقة قبل المونتاج") + " · \(clips.count)/\(maxTakes)") {
+            ForEach(available) { item in
+              Toggle(item.label + " · " + String(item.createdAt.prefix(10)), isOn: Binding(
+                get: { clips.contains(item.id) }, set: { selected in
+                  if selected && clips.count < maxTakes { clips.append(item.id) }
+                  else { clips.removeAll { $0 == item.id } }
+                }))
+                .disabled(clips.count == maxTakes && !clips.contains(item.id))
+            }
+          }
+        }
+      }
+    }
+  }
+  private func prepare(preview: Bool = false) async {
     guard !busy, hasInput else { return }
     var body: [String: Any] = [
       "style": style, "lockProduct": imageMode && tier != "basic" && lockProduct,
@@ -385,7 +440,33 @@ private struct VideoStudio: View {
       "headline": headline, "offer": offer, "cta": cta, "aspect": aspect, "duration": duration,
       "resolution": resolution, "audio": audio, "requestKey": UUID().uuidString.lowercased(),
     ]
+    if directed && menu?.takes != nil {
+      body["directed"] = true
+      body["separateOpening"] = separateOpening
+      body["soundtrack"] = soundtrack
+      body["language"] = model.language == "ar" ? "ar" : "en"
+      body["clips"] = clips
+    }
     if let recording { body["recording"] = recording.base64EncodedString() }
+    if preview {
+      guard directed && menu?.takes != nil else { return }
+      busy = true
+      error = ""
+      defer { busy = false }
+      body["previewOnly"] = true
+      do {
+        let plan: Plan = try await model.api.send("POST", path, body: body)
+        let names = model.language == "ar" ? ["البداية","التفاصيل","المنتج","الختام"] : ["Hook","Detail","Reveal","Final"]
+        var lines: [String] = []
+        for i in names.indices where i < plan.cuts.count && i < plan.titles.count {
+          let text = plan.titles[i]
+          lines.append(String(format:"%.1fs · ",plan.cuts[i]) + names[i] + (text.isEmpty ? "" : " — " + text))
+        }
+        lines.append(copy("Maximum", "الحد الأقصى") + String(format:" $%.2f", plan.maximumCost))
+        previewText = lines.joined(separator:"\n")
+      } catch { self.error = error.localizedDescription }
+      return
+    }
     if tier == "basic" {
       await submit(body)
       return
@@ -402,7 +483,14 @@ private struct VideoStudio: View {
           copy("Insufficient balance", "الرصيد غير كافٍ") + " · "
             + String(format: "$%.2f", quote.maximumCost))
       }
-      confirmation = Approval(body: body, quote: quote)
+      var details: String?
+      if request["separateOpening"] as? Bool == true {
+        guard let first = quote.openingCost, let second = quote.mainCost, quote.quoteId.contains(".") else {
+          throw APIError.message(copy("Two quotes required.", "يلزم عرضا سعر."))
+        }
+        details = copy("Two independent generations. No retries.", "طلبا توليد مستقلان دون إعادة تلقائية.") + "\n" + copy("Opening", "الافتتاحية") + String(format:" $%.2f", first) + " + " + copy("Main", "الرئيسي") + String(format:" $%.2f", second)
+      }
+      confirmation = Approval(body: body, quote: quote, details: details)
     } catch { self.error = error.localizedDescription }
   }
   private func submit(_ body: [String: Any]) async {
@@ -466,6 +554,9 @@ private struct StudioResult: View {
           copy(
             "Creating video… You can leave this screen.", "جارٍ إنشاء الفيديو… يمكنك مغادرة الشاشة.")
         )
+      }
+      if let review = job.review, !review.isEmpty {
+        Text(review == "motion" ? copy("Check still shots before publishing.", "راجع اللقطات الساكنة قبل النشر.") : review == "color" ? copy("Check product colors.", "قارن ألوان المنتج بالأصل.") : copy("Check dark footage.", "راجع اللقطات الداكنة.")).appFont(.caption)
       }
       if job.status == "failed" { Text(copy("Video processing failed.", "تعذّر تجهيز الفيديو.")) }
       if job.status == "uncertain" {

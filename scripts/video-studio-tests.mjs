@@ -568,3 +568,102 @@ test("Safari's initial two-byte probe, HEAD and expired range validators", async
   assert.equal(fresh.status,200);
   assert.equal(await fresh.text(),"0123456789");
 });
+
+test("director validates ordered inputs, reuses owned clips only, and never changes a quoted rate", async()=>{
+  const {planShots,directShots}=await import("../src/lib/media/shot-plan.ts");
+  const opts={...base,directed:true,style:"lifestyle",soundtrack:true,language:"ar"};
+  const inputs={labels:["item.png"],category:"",precomposed:false};
+  for(const invalid of [{clips:["file:///tmp/private"]},{clips:[ref,ref]},{clips:[ref,randomUUID(),randomUUID()]},{soundtrack:"true"},{references:[ref,ref.toUpperCase()]}])assert.throws(()=>videoSpec({...opts,...invalid}));
+  const spec=videoSpec({...opts,clips:[randomUUID()]});
+  await assert.rejects(sourceKeys(cid,spec),{status:404});
+  const {takes}=await studioState(cid,false);
+  assert.ok(takes.length);
+  const owned=videoSpec({...opts,clips:[takes[0].id]});
+  assert.equal((await sourceKeys(cid,owned)).takeKeys.length,1);
+  await assert.rejects(sourceKeys(randomUUID(),owned),{status:404});
+  for(const [prompt,effect] of [["سماش برغر","sizzle"],["عطر","mist"],["coffee","pour"],["حذاء","step"],["ساعة","tick"],["قميص","cloth"],["新商品","pulse"]]){
+    const item=videoSpec({...opts,tier:"economy",headline:"",prompt});
+    const plan=await planShots(item,{previous:0,subject:""},inputs);
+    assert.equal(plan.effect,effect);
+    assert.equal(plan.titles.length,4);
+    assert.equal(plan.cuts.at(-1),5);
+    assert.ok(directShots(item,plan,{previous:0,subject:""}).includes(plan.actions[1]));
+    assert.equal(item.usd,.21);
+  }
+});
+test("directed renders finish on all tiers with timed local sound, original media and no provider purchase",async()=>{
+  const {planShots}=await import("../src/lib/media/shot-plan.ts");
+  const {inspectEdit}=await import("../src/lib/media/studio-quality.ts");
+  const image=await readFile(path.join(root,"benchmarks/creative/operator/perfume-bottle.png"));
+  const image2=await readFile(path.join(root,"benchmarks/creative/operator/second-product.png"));
+  const start=calls;
+  for(const original of [base,eco,pro,premium]){
+    const isBasic=original.tier==="basic";
+    const s=videoSpec({...original,directed:true,style:"luxury",language:"ar",soundtrack:true,references:isBasic?[ref,randomUUID()]:original.references,aspect:isBasic?"1:1":original.tier==="professional"?"16:9":"9:16"});
+    const plan=await planShots(s,{previous:0,subject:""}, {labels:[],category:"",precomposed:false},image);
+    assert.equal(plan.effect,"mist");
+    const footage=s.duration===8?spawnSync(ffmpeg,["-v","error","-f","lavfi","-i","testsrc2=s=320x480:r=30:d=8","-c:v","libx264","-preset","ultrafast","-y","eight.mp4"]).status===0?await readFile("eight.mp4"):null:clip;
+    const mp4=await renderStudio(s,isBasic?null:footage,"ورد",null,image,false,undefined,plan,isBasic?[image2]:[],original.tier==="economy"?[clip,clip]:[]);
+    assert.ok(mp4.length>10000);
+    await inspectEdit(mp4,s,plan);
+    assert.equal(calls,start);
+  }
+});
+
+test("separate take needs two signed quotes, reserves both, recovers and never resubmits an uncertain opening",async()=>{
+  const {planShots,directShots,openingShot}=await import("../src/lib/media/shot-plan.ts");
+  const {paidShotPair}=await import("../src/lib/media/spending.ts");
+  const s=videoSpec({...pro,style:"lifestyle",directed:true,soundtrack:true,separateOpening:true});
+  for(const bad of [{lockProduct:true},{directed:false},{tier:"economy",resolution:"720p"},{clips:[ref,randomUUID()]}])assert.throws(()=>videoSpec({...s,...bad}));
+  const context={previous:0,subject:"coffee"};
+  const plan=await planShots(s,context,{labels:["coffee"],category:"",precomposed:false});
+  const opening=openingShot(s,plan),direction=directShots(s,plan,context);
+  const originalFetch=globalThis.fetch;
+  const submitted=[];
+  let lost=false;
+  globalThis.fetch=async(url,init)=>{
+    if(url==="https://fal.media/test.mp4")return new Response(clip);
+    assert.equal(url,"https://queue.fal.run/"+s.model);
+    submitted.push(JSON.parse(init.body).prompt);
+    if(lost)throw Error("network unavailable");
+    return Response.json({request_id:"mock_distinct_"+submitted.length});
+  };
+  async function pair(){
+    const key=randomUUID(), terms={s,plan,key,direction,opening};
+    const send=async()=>Response.json({id:await enqueueVideo(cid,s,key,direction,undefined,plan,opening)});
+    const call=(body)=>paidShotPair(cid,terms,opening.spec.usd,s.usd,body,send);
+    const quote=await (await call({quoteOnly:true})).json();
+    assert.equal(quote.maximumCost,.7);
+    assert.equal(quote.mainCost,.35);
+    assert.equal(quote.openingCost,.35);
+    const approval={authorizePaid:true,maximumCost:.7,quoteId:quote.quoteId,approveBoth:true};
+    await assert.rejects(call({...approval,approveBoth:false}),{status:409});
+    await assert.rejects(call({...approval,maximumCost:.35}),{status:409});
+    return {run:async()=>(await call(approval)).json(),quote};
+  }
+  try{
+    const before=await budget(cid);
+    await sql("update media_spending_policy set ceiling=$1",[before.global.spentUsd+before.global.heldUsd+.4]);
+    await assert.rejects((await pair()).run,{status:402});
+    assert.equal((await budget(cid)).heldUsd,before.heldUsd);
+    assert.equal(submitted.length,0);
+    await sql("update media_spending_policy set ceiling=10");
+    const first=await pair(), {id}=await first.run();
+    await assert.rejects(first.run,{status:409});
+    await assert.rejects((await pair()).run,{status:409});
+    assert.equal((await budget(cid)).heldUsd,Number((before.heldUsd+.7).toFixed(6)));
+    for(let i=0;i<4;i++)await runVideoWorker();
+    assert.deepEqual(submitted,[opening.direction,direction]);
+    assert.equal((await studioState(cid,false)).jobs.find(j=>j.id===id).status,"ready");
+    assert.equal((await budget(cid)).spentUsd,Number((before.spentUsd+.7).toFixed(6)));
+    const rows=await sql("select id,request_id,status from fal_generations where quote_id=any($1::uuid[])",[first.quote.quoteId.split(".")]);
+    assert.equal(rows.length,2);
+    assert.ok(rows.every(x=>x.status==="completed"));
+    lost=true;
+    const next=await (await pair()).run();
+    for(let i=0;i<3;i++)await runVideoWorker();
+    assert.equal(submitted.length,3);
+    assert.equal((await studioState(cid,false)).jobs.find(j=>j.id===next.id).status,"uncertain");
+    assert.equal((await budget(cid)).heldUsd,Number((before.heldUsd+.35).toFixed(6)));
+  }finally{globalThis.fetch=originalFetch;}
+});

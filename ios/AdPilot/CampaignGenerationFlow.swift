@@ -74,6 +74,7 @@ struct CampaignGenerationFlow {
 struct ServerMediaQuote: Decodable {
     struct Balance: Decodable { let availableUsd: Double }
     let quoteId: String
+    let openingCost, mainCost: Double?
     let maximumCost: Double
     let budget: Balance
 }

@@ -117,3 +117,35 @@ export async function allocate<T>(customerId:string, cost:number, insert:(q: Que
     return insert(q,approval.id);
   });
 }
+
+// Two independent clips require two ordinary, single-use quotes. Both are
+// explicitly approved together and both holds must exist before dispatch.
+const openingScope = new AsyncLocalStorage<{id:string;customerId:string;cost:number}>();
+export async function paidShotPair(customer:string, terms:unknown, opening:number, main:number,
+  approval:Approval & {approveBoth?:boolean}, run:()=>Promise<Response>){
+  const total=Number((opening+main).toFixed(6));
+  const parts=[{terms,shot:"opening"},{terms,shot:"main"}];
+  if(approval.quoteOnly===true){
+    const quote=async (index:number,price:number)=>(await paidRequest(customer,parts[index],price,{quoteOnly:true},run)).json();
+    const a=await quote(0,opening), b=await quote(1,main);
+    return Response.json({quoteId:a.quoteId+"."+b.quoteId,maximumCost:total,openingCost:opening,mainCost:main,budget:b.budget},{headers:{"cache-control":"private, no-store"}});
+  }
+  if(approval.approveBoth!==true || approval.authorizePaid!==true || approval.maximumCost!==total || typeof approval.quoteId!=="string")throw invalid();
+  const ids=approval.quoteId.split(".");
+  if(ids.length!==2||ids[0]===ids[1])throw invalid();
+  return paidRequest(customer,parts[0],opening,{quoteId:ids[0],maximumCost:opening,authorizePaid:true},async()=>{
+    const auth=scope.getStore();
+    if(!auth)throw invalid();
+    return openingScope.run({...auth,cost:opening},()=>paidRequest(customer,parts[1],main,{quoteId:ids[1],maximumCost:main,authorizePaid:true},run));
+  });
+}
+
+// Called only inside allocate's policy-locked transaction. If either row or
+// the duplicate guard fails, neither provider job is inserted.
+export async function allocateOpening(q:Query,customer:string,price:number){
+  const pair=openingScope.getStore();
+  if(!pair||pair.customerId!==customer||pair.cost!==price||!scope.getStore()||pair.id===scope.getStore()?.id)throw invalid();
+  const rows=await q("update generation_quotes set held=0 where id=$1 and customer_id=$2 and held=$3 and price=$3 and approved_at is not null and closed_at is null returning id",[pair.id,customer,price]);
+  if(!rows.length)throw invalid();
+  return pair.id;
+}

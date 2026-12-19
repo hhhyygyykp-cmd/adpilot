@@ -90,7 +90,14 @@ test(
     await call(path,owner,{...request,style:"unknown"},400);
     await call(path,owner,{...request,style:"business",recording:"bogus"},400);
     await call(path,owner,{...request,style:"auto",voiceover:"مرحبا"},400);
-    const job = await call(path, owner, {...request,style:"luxury"}, 202);
+    const edit={...request,style:"luxury",directed:true,soundtrack:true,language:"ar"};
+    await call(path,owner,{...request,previewOnly:true},400);
+    const preview=await call(path,owner,{...edit,previewOnly:true});
+    assert.equal(preview.maximumCost,0);
+    assert.equal(preview.titles.length,4);
+    assert.equal((await call(path,owner)).jobs.length,0);
+    await call(path,other,{...edit,previewOnly:true},404);
+    const job = await call(path, owner, edit, 202);
     let video;
     for (let i = 0; i < 40; i++) {
       await new Promise((resolve) => setTimeout(resolve, 500));

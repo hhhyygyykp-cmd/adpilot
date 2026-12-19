@@ -28,7 +28,10 @@ type Prior = {
 };
 
 export async function prepareVideoDirection(customer: string, s: VideoSpec) {
-  if (s.tier === "basic") return undefined;
+  if(s.tier==="basic") return undefined;
+  return commercialDirection(s,await directionContext(customer,s));
+}
+export async function directionContext(customer:string,s:VideoSpec) {
   const params = [customer, s.businessId];
   const [profile] = await sql<{
     category: string; brand_personality: string; target_customers: string;
@@ -39,7 +42,7 @@ export async function prepareVideoDirection(customer: string, s: VideoSpec) {
     from businesses b join customers c on b.customer_id=c.id
     where b.customer_id=$1 and b.id=$2 and (c.account_type<>'individual' or b.personal_workspace)`, params);
   if (!profile) throw new SpendingError("Workspace unavailable", 404);
-  if (profile.personal_workspace) return commercialDirection(s, { previous: profile.previous });
+  if (profile.personal_workspace) return {previous:profile.previous,subject:""};
 
   const catalog = await readCatalog(customer, s.businessId);
   const history = await sql<Prior>(`
@@ -88,13 +91,14 @@ export async function prepareVideoDirection(customer: string, s: VideoSpec) {
   const pastMood = history.map(h => detail(h.mood, 32)).find(Boolean);
   const colors = ["primary", "secondary", "accent"].map(k => profile.brand_colors?.[k])
     .filter(c => typeof c === "string" && /^#[a-f0-9]{6}$/i.test(c));
-  return commercialDirection(s, {
+  return {
     previous: profile.previous,
+    verifiedTitle: matches.length===1?detail(matches[0].name,45):"",
     subject: items.join(" / ") || detail(linked[0]?.product),
     style: [detail(profile.category, 32), detail(profile.brand_personality, 45) || pastMood, ...colors].filter(Boolean).join(", "),
     audience: detail(profile.target_customers, 46),
     goal: relevant.map(h => detail(h.objective, 45)).find(Boolean),
     avoid: relevant.map(h => detail(h.concept, 55)).find(Boolean),
     distinct: matches.length > 1,
-  });
+  };
 }

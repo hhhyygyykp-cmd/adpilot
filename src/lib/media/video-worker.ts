@@ -8,6 +8,8 @@ import { submitFalOnce, definitelyRejected } from "./fal-submit";
 import { mediaUrls } from "./fal-service";
 import { sniff } from "./sniff";
 import { loadBrandMedia } from "./brand-assets";
+import type { ShotPlan } from "./shot-plan";
+import { inspectEdit } from "./studio-quality";
 import { renderStudio } from "./studio-render";
 import {
   dimensions,
@@ -21,7 +23,12 @@ import { sourceKeys, videoKey } from "./video-studio";
 type Claim = {
   id: string;
   customer_id: string;
-  spec: VideoSpec & { direction?: string };
+  spec: VideoSpec & {
+    direction?: string;
+    plan?: ShotPlan;
+    openingId?: string;
+    role?: string;
+  };
   lease: string;
   previous: string;
   request_id: string | null;
@@ -33,7 +40,10 @@ async function claim() {
   const [job] = await sql<Claim>(
     `with candidate as (
     select id,status from video_studio_jobs where status in ('queued','polling','rendering','submitting')
-    and next_run<=now() order by next_run limit 1 for update skip locked
+    and next_run<=now() and not exists (
+      select 1 from video_studio_jobs intro where intro.id=(video_studio_jobs.spec->>'openingId')::uuid
+      and intro.customer_id=video_studio_jobs.customer_id and intro.status in ('queued','submitting','rendering','polling')
+    ) order by next_run limit 1 for update skip locked
   ) update video_studio_jobs j set lease=$1,next_run=now()+interval '6 minutes',
     status=case when c.status='queued' and j.generation_id is not null then 'submitting'
                 when c.status='queued' then 'rendering' else c.status end
@@ -43,11 +53,11 @@ async function claim() {
   );
   return job;
 }
-async function fail(j: Claim, uncertain = false) {
+async function fail(j: Claim, uncertain = false, blockedByOpening = false) {
   await transaction(async (q) => {
     const rows = await q(
       "update video_studio_jobs set status=$3,lease=null where id=$1 and lease=$2 returning id",
-      [j.id, j.lease, uncertain ? "uncertain" : "failed"],
+      [j.id, j.lease, uncertain || blockedByOpening ? "uncertain" : "failed"],
     );
     if (rows.length)
       await q(
@@ -65,7 +75,7 @@ async function defer(j: Claim, status: string, errors = 0) {
     [j.id, j.lease, status, errors],
   );
 }
-async function save(j: Claim, s: VideoSpec, mp4: Buffer) {
+async function save(j: Claim, s: VideoSpec, mp4: Buffer, review = "") {
   const creative = randomUUID(),
     campaign = randomUUID();
   const file = await saveGenerated({
@@ -94,7 +104,7 @@ async function save(j: Claim, s: VideoSpec, mp4: Buffer) {
         s.prompt || title,
         title,
         s.offer,
-        s.usd ? 1 : 0,
+        s.separateOpening ? 2 : s.usd ? 1 : 0,
       ],
     );
     await q(
@@ -112,9 +122,14 @@ async function save(j: Claim, s: VideoSpec, mp4: Buffer) {
       ],
     );
     await q(
-      "update video_studio_jobs set status='ready',creative_id=$3,lease=null where id=$1 and lease=$2",
-      [j.id, j.lease, creative],
+      "update video_studio_jobs set status='ready',creative_id=$3,lease=null,spec=spec || jsonb_build_object('review',$4::text) where id=$1 and lease=$2",
+      [j.id, j.lease, creative, review],
     );
+    if (j.spec.openingId)
+      await q(
+        "update fal_generations set campaign_id=$2 where id=$1 and customer_id=$3",
+        [j.spec.openingId, campaign, j.customer_id],
+      );
     await q("update fal_generations set campaign_id=$2 where id=$1", [
       j.id,
       campaign,
@@ -127,6 +142,18 @@ async function work(j: Claim) {
   const s = videoSpec(j.spec);
   if (s.model !== j.spec.model || s.usd !== j.spec.usd)
     return fail(j, !!j.request_id);
+  let openingKey: string | undefined;
+  if (s.separateOpening) {
+    const [opening] = await sql<{ raw_key: string; status: string }>(
+      `select raw_key,status from video_studio_jobs where id=$1 and customer_id=$2 and business_id=$3 and spec->>'role'='opening'`,
+      [j.spec.openingId, j.customer_id, s.businessId],
+    );
+    if (!opening || opening.status !== "ready" || !opening.raw_key) {
+      await fail(j, false, opening?.status === "uncertain");
+      return;
+    }
+    openingKey = opening.raw_key;
+  }
   const key = videoKey();
   if (s.usd && !j.raw_key && !key)
     return j.request_id ? defer(j, "polling") : fail(j);
@@ -224,7 +251,7 @@ async function work(j: Claim) {
       if (
         !(
           await q(
-            `update video_studio_jobs set raw_key=$3,status='rendering',attempts=0,next_run=now(),lease=null
+            `update video_studio_jobs set raw_key=$3,status=case when spec->>'role'='opening' then 'ready' else 'rendering' end,attempts=0,next_run=now(),lease=null
         where id=$1 and lease=$2 returning id`,
             [j.id, j.lease, file.storageKey],
           )
@@ -239,12 +266,44 @@ async function work(j: Claim) {
     return;
   }
   // Recheck ownership before compositing any original artwork.
-  const { keys, name, precomposed } = await sourceKeys(j.customer_id, s);
-  const reference = (s.tier === "basic" || s.lockProduct) ? await readUpload(keys[0]) : null;
+  const { keys, name, precomposed, takeKeys } = await sourceKeys(
+    j.customer_id,
+    s,
+  );
+  const reference =
+    s.tier === "basic" || s.lockProduct || (s.directed && keys.length)
+      ? await readUpload(keys[0])
+      : null;
   const footage = j.raw_key ? await readUpload(j.raw_key) : null;
-  const logo = precomposed ? null : (await loadBrandMedia(j.customer_id, s.businessId)).logo;
-  const voice = s.recorded ? await readUpload(j.customer_id + "/" + j.id + ".pcm") : undefined;
-  await save(j, s, await renderStudio(s, footage, name, logo, reference, precomposed, voice));
+  const logo = precomposed
+    ? null
+    : (await loadBrandMedia(j.customer_id, s.businessId)).logo;
+  const voice = s.recorded
+    ? await readUpload(j.customer_id + "/" + j.id + ".pcm")
+    : undefined;
+  const plan = j.spec.plan;
+  if (s.directed && !plan) throw Error("Missing approved shot plan");
+  const extras =
+    s.tier === "basic"
+      ? await Promise.all(keys.slice(1).map((key) => readUpload(key)))
+      : [];
+  const takes: Buffer[] = [];
+  if (openingKey) takes.push(await readUpload(openingKey));
+  for (const key of takeKeys) takes.push(await readUpload(key));
+  const mp4 = await renderStudio(
+    s,
+    footage,
+    name,
+    logo,
+    reference,
+    precomposed,
+    voice,
+    plan,
+    extras,
+    takes,
+  );
+  const review = plan ? await inspectEdit(mp4, s, plan) : "";
+  await save(j, s, mp4, review);
 }
 let busy = false;
 let timer: ReturnType<typeof setTimeout> | undefined;

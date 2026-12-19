@@ -1,7 +1,7 @@
 import { requireCustomer } from "@/lib/auth";
 import { errorJson, json, readJson } from "@/lib/http";
 import { rateLimit } from "@/lib/rate-limit";
-import { paidRequest, SpendingError } from "@/lib/media/spending";
+import { paidShotPair, paidRequest, SpendingError } from "@/lib/media/spending";
 import {
   enqueueVideo,
   sourceKeys,
@@ -15,7 +15,12 @@ import {
   requestedVideoSpec,
   chooseStyle,
 } from "@/lib/media/video-options";
-import { prepareVideoDirection } from "@/lib/media/video-direction";
+import { readUpload } from "@/lib/storage";
+import { openingShot, directShots, planShots } from "@/lib/media/shot-plan";
+import {
+  directionContext,
+  prepareVideoDirection,
+} from "@/lib/media/video-direction";
 import { runVideoWorker } from "@/lib/media/video-worker";
 import { after } from "next/server";
 
@@ -94,7 +99,34 @@ export async function POST(request: Request) {
       }
     }
     const voiceHash = voice && createHash("sha256").update(voice).digest("hex");
-    const direction = await prepareVideoDirection(customer, s);
+    const context = s.directed
+      ? await directionContext(customer, s)
+      : undefined;
+    const plan = context
+      ? await planShots(
+          s,
+          context,
+          sources,
+          sources.keys[0] ? await readUpload(sources.keys[0]) : undefined,
+        )
+      : undefined;
+    const direction =
+      plan && context
+        ? directShots(s, plan, context)
+        : await prepareVideoDirection(customer, s);
+    const opening = plan ? openingShot(s, plan) : undefined;
+    if (
+      b.previewOnly !== undefined &&
+      (b.previewOnly !== true || !plan || b.authorizePaid || b.quoteOnly)
+    )
+      return errorJson("Invalid preview", 400);
+    if (b.previewOnly === true && plan)
+      return json({
+        titles: plan.titles,
+        cuts: plan.cuts,
+        maximumCost: Number((s.usd + (opening?.spec.usd ?? 0)).toFixed(6)),
+        shots: Number(!!opening) + s.clips.length + (s.usd ? 1 : 0),
+      });
     const enqueue = async () => {
       if (
         !(
@@ -106,9 +138,22 @@ export async function POST(request: Request) {
         ).ok
       )
         return errorJson("Hourly video limit reached.", 429);
+      if (
+        opening &&
+        !(await rateLimit("video:paid:" + customer, 2, 3600000)).ok
+      )
+        return errorJson("Two slots required for two shots.", 429);
       if (!s.usd && !(await rateLimit("video:basic:global", 30, 3600000)).ok)
         return errorJson("Studio busy. Please try later.", 429);
-      const id = await enqueueVideo(customer, s, requestKey, direction, voice);
+      const id = await enqueueVideo(
+        customer,
+        s,
+        requestKey,
+        direction,
+        voice,
+        plan,
+        opening,
+      );
       after(async () => {
         await runVideoWorker();
       });
@@ -119,9 +164,18 @@ export async function POST(request: Request) {
         return errorJson("Basic is free. No payment required.");
       return await enqueue();
     }
+    if (opening)
+      return await paidShotPair(
+        customer,
+        { studio: s, sources, requestKey, direction, voiceHash, plan, opening },
+        opening.spec.usd,
+        s.usd,
+        b,
+        enqueue,
+      );
     return await paidRequest(
       customer,
-      { studio: s, sources, requestKey, direction, voiceHash },
+      { studio: s, sources, requestKey, direction, voiceHash, plan },
       s.usd,
       b,
       enqueue,

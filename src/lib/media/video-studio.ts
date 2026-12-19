@@ -1,8 +1,9 @@
 import "server-only";
 import { createHash, randomUUID } from "node:crypto";
 import { sql, transaction } from "../db";
-import { allocate, SpendingError } from "./spending";
+import { allocateOpening, allocate, SpendingError } from "./spending";
 import { falKeyProblem } from "./fal-key";
+import type { ShotPlan } from "./shot-plan";
 import { tiers, type VideoSpec } from "./video-options";
 
 export function videoKey() {
@@ -35,17 +36,23 @@ export async function studioState(customer: string, personal: boolean) {
     ) items order by created_at desc limit 250`,
     [customer],
   );
+  const takes = await sql(
+    `select id,business_id as "businessId",coalesce(nullif(spec->>'headline',''),nullif(left(spec->>'prompt',64),''),spec->>'tier') as label,created_at as "createdAt"
+      from video_studio_jobs where customer_id=$1 and raw_key is not null and status='ready' and coalesce(spec->>'lockProduct','false')<>'true' order by created_at desc limit 100`,
+    [customer],
+  );
   const jobs = await sql(
-    `select j.id,j.status,j.spec->>'tier' tier,j.spec->>'headline' headline,
+    `select j.id,j.status,j.spec->>'review' as review,j.spec->>'tier' tier,j.spec->>'headline' headline,
     p.publish_status as "publication", j.creative_id as "creativeId",a.campaign_id as "campaignId",j.spec->>'aspect' aspect
     from video_studio_jobs j left join campaign_creatives a on a.id=j.creative_id and a.customer_id=j.customer_id
     left join instagram_publications p on p.creative_id=a.id and p.customer_id=j.customer_id
-    where j.customer_id=$1 order by j.created_at desc limit 40`,
+    where j.customer_id=$1 and j.spec->>'role' is distinct from 'opening' order by j.created_at desc limit 40`,
     [customer],
   );
   return {
     businesses,
     sources,
+    takes,
     jobs,
     paidEnabled: !!videoKey(),
     options: Object.entries(tiers).map(([id, o]) => ({ id, ...o })),
@@ -61,10 +68,14 @@ export async function sourceKeys(customer: string, s: VideoSpec) {
   if (!business) throw new SpendingError("Workspace unavailable", 404);
   const files = await Promise.all(
     s.references.map(async (id) => {
-      const [file] = await sql<{ storage_key: string; kind: "creative" | "asset" }>(
-        `select storage_key, 'asset' as kind from business_assets
+      const [file] = await sql<{
+        storage_key: string;
+        label: string;
+        kind: "creative" | "asset";
+      }>(
+        `select storage_key, original_name as label, 'asset' as kind from business_assets
       where customer_id=$1 and business_id=$2 and id=$3 and kind='product_photo'
-      union all select a.storage_key, 'creative' as kind from campaign_creatives a join campaigns c on c.id=a.campaign_id and c.customer_id=a.customer_id
+      union all select a.storage_key, c.product_name as label, 'creative' as kind from campaign_creatives a join campaigns c on c.id=a.campaign_id and c.customer_id=a.customer_id
       where a.customer_id=$1 and c.business_id=$2 and a.id=$3 and a.kind='image'`,
         [customer, s.businessId, id],
       );
@@ -76,8 +87,24 @@ export async function sourceKeys(customer: string, s: VideoSpec) {
       return file;
     }),
   );
-  return { keys: files.map(file => file.storage_key), name: business.name, category: business.category,
-    precomposed: files.some(file => file.kind === "creative") };
+  const takeKeys = await Promise.all(
+    s.clips.map(async (id) => {
+      const [take] = await sql<{ raw_key: string }>(
+        `select raw_key from video_studio_jobs where customer_id=$1 and business_id=$2 and id=$3 and status='ready' and raw_key is not null and coalesce(spec->>'lockProduct','false')<>'true'`,
+        [customer, s.businessId, id],
+      );
+      if (!take) throw new SpendingError("Clip unavailable.", 404);
+      return take.raw_key;
+    }),
+  );
+  return {
+    takeKeys,
+    labels: files.map((f) => f.label || ""),
+    keys: files.map((file) => file.storage_key),
+    name: business.name,
+    category: business.category,
+    precomposed: files.some((file) => file.kind === "creative"),
+  };
 }
 
 export async function enqueueVideo(
@@ -86,19 +113,67 @@ export async function enqueueVideo(
   requestKey: string,
   direction?: string,
   voice?: Buffer,
+  plan?: ShotPlan,
+  opening?: { spec: VideoSpec; direction: string },
 ) {
   if (s.usd && !videoKey())
     throw new SpendingError("Paid video is disabled.", 503);
   const id = randomUUID();
+  if (s.separateOpening !== !!opening || (s.directed && !plan))
+    throw new SpendingError("Missing shot plan.", 400);
+  const openingId = opening ? randomUUID() : undefined;
   const fingerprint = createHash("sha256")
     .update(JSON.stringify(s))
     .digest("hex");
   async function insert(q: typeof sql, quote?: string) {
-    if (s.recorded !== !!voice) throw new SpendingError("Missing recording.", 400);
-    if (voice) await q(
-      "insert into media_objects (storage_key,mime_type,byte_size,bytes) values ($1,'audio/pcm',$2,$3)",
-      [customer + "/" + id + ".pcm", voice.length, voice],
-    );
+    if (s.recorded !== !!voice)
+      throw new SpendingError("Missing recording.", 400);
+    if (voice)
+      await q(
+        "insert into media_objects (storage_key,mime_type,byte_size,bytes) values ($1,'audio/pcm',$2,$3)",
+        [customer + "/" + id + ".pcm", voice.length, voice],
+      );
+    if (opening && openingId && quote) {
+      const shot = opening.spec;
+      const shotQuote = await allocateOpening(q, customer, shot.usd);
+      await q(
+        `insert into fal_generations(id,customer_id,kind,model_id,prompt,settings,cost_usd,quote_id,status)
+        values($1,$2,'video',$3,$4,$5::jsonb,$6,$7,'queued')`,
+        [
+          openingId,
+          customer,
+          shot.model,
+          shot.prompt,
+          JSON.stringify({
+            provider: "video-studio",
+            tier: shot.tier,
+            duration: shot.duration,
+            audio: false,
+            resolution: shot.resolution,
+            aspect: shot.aspect,
+            role: "opening",
+            parent: id,
+          }),
+          shot.usd,
+          shotQuote,
+        ],
+      );
+      await q(
+        `insert into video_studio_jobs(id,customer_id,business_id,request_key,fingerprint,spec,generation_id,status)
+        values($1,$2,$3,$1,$4,$5::jsonb,$1,'queued')`,
+        [
+          openingId,
+          customer,
+          s.businessId,
+          "opening:" + fingerprint,
+          JSON.stringify({
+            ...shot,
+            direction: opening.direction,
+            role: "opening",
+          }),
+        ],
+      );
+    }
     if (quote) {
       await q(
         `insert into fal_generations (id,customer_id,kind,model_id,prompt,settings,cost_usd,quote_id,status)
@@ -110,7 +185,10 @@ export async function enqueueVideo(
           s.prompt,
           JSON.stringify({
             provider: "video-studio",
-            tier: s.tier, style: s.style, lockProduct: s.lockProduct, recorded: s.recorded,
+            tier: s.tier,
+            style: s.style,
+            lockProduct: s.lockProduct,
+            recorded: s.recorded,
             duration: s.duration,
             audio: s.audio,
             resolution: s.resolution,
@@ -132,7 +210,7 @@ export async function enqueueVideo(
         fingerprint,
         // Freeze the exact server-built direction approved in the quote.
         // Keep it outside the duplicate check on the original customer input.
-        JSON.stringify(direction ? { ...s, direction } : s),
+        JSON.stringify({ ...s, direction, plan, openingId }),
         quote ? id : null,
       ],
     );

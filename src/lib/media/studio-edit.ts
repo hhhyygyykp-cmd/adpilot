@@ -3,6 +3,9 @@ import { writeFile } from "node:fs/promises";
 import path from "node:path";
 import { renderText } from "./compose-still";
 import { chooseStyle, dimensions, type VideoSpec } from "./video-options";
+import type { ShotPlan } from "./shot-plan";
+import { busyBands } from "./studio-quality";
+import { score } from "./studio-score";
 import { captionCues, pcm } from "./studio-voice";
 
 const palettes = {
@@ -126,12 +129,22 @@ export async function studioEdit(
   reference: Buffer | null,
   artwork: boolean,
   voice?: Buffer,
+  plan?: ShotPlan,
+  extras: Buffer[] = [],
+  takes: Buffer[] = [],
 ) {
   const style =
     s.style && s.style !== "auto"
       ? s.style
       : chooseStyle(s.headline + " " + s.prompt);
-  const palette = palettes[style],
+  const palette = plan
+      ? {
+          ...palettes[style],
+          accent: plan.accent,
+          light: plan.color,
+          base: plan.effect === "sizzle" ? "#36050a" : palettes[style].base,
+        }
+      : palettes[style],
     { width: w, height: h } = dimensions(s);
   const u = (n: number) => Math.round((n * Math.min(w, h)) / 720);
   const d = s.duration,
@@ -143,7 +156,13 @@ export async function studioEdit(
   async function file(bytes: Buffer, ext: string) {
     const filename = "layer-" + index + "." + ext;
     await writeFile(path.join(dir, filename), bytes);
-    inputs.push("-i", filename);
+    inputs.push(
+      ...(ext === "mp4"
+        ? ["-protocol_whitelist", "file,pipe", "-f", "mov", "-threads", "1"]
+        : []),
+      "-i",
+      filename,
+    );
     return index++;
   }
   if (basic) {
@@ -186,7 +205,144 @@ export async function studioEdit(
         ? [0.23, 0.68]
         : [0.33, 0.71];
   const [first, last] = cuts.map((f) => f * d);
-  if (basic || s.lockProduct) {
+  if (plan) {
+    const times = plan.cuts;
+    // Independently approved footage stays within this workspace. Its old titles,
+    // brand strip and soundtrack are never copied into the new edit.
+    for (const [i, take] of takes.entries()) {
+      const n = await file(take, "mp4");
+      const exit =
+        s.separateOpening && i === 0 && takes.length === 1
+          ? times[2]
+          : times[i + 1];
+      const dur = exit - times[i];
+      graph.push(
+        `[${n}:v]fps=30,trim=duration=${dur},setpts=PTS-STARTPTS,scale=${w}:${h}:force_original_aspect_ratio=decrease,pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2:color=0x${plan.color.slice(1)},setsar=1,tpad=stop_mode=clone:stop_duration=${dur},trim=duration=${dur},setpts=PTS+${times[i]}/TB[take${i}]`,
+      );
+      graph.push(
+        `[v${layer}][take${i}]overlay=enable='gte(t,${times[i]})*lt(t,${exit})':eof_action=pass:repeatlast=0[v${++layer}]`,
+      );
+    }
+    if (basic || s.lockProduct || reference) {
+      if (!reference) throw Error("Original product image unavailable");
+      const photos = [reference, ...extras];
+      for (let i = basic || s.lockProduct ? takes.length : 3; i < 4; i++) {
+        const a = times[i],
+          b = times[i + 1],
+          source = photos[i === 3 ? 0 : (i - takes.length) % photos.length];
+        const progress = `min(1,max(0,(t-${a})/${b - a}))`;
+        const intro = travel(a, 0.32);
+        // The final hero is always made with the customer's own pixels.
+        if (!basic && !s.lockProduct) {
+          const fill = await sharp(
+            vector(
+              32,
+              32,
+              `<rect width="32" height="32" fill="${palette.base}"/>`,
+            ),
+          )
+            .resize(w, h, { fit: "fill" })
+            .png()
+            .toBuffer();
+          await overlay(fill, "0", "0", a, b);
+        }
+        if (!artwork && !s.lockProduct) {
+          const backdrop = await sharp(source, { limitInputPixels: 40000000 })
+            .rotate()
+            .resize(Math.round(w * 0.35), Math.round(h * 0.35), {
+              fit: "cover",
+            })
+            .blur(17)
+            .modulate({ brightness: 0.54 })
+            .flatten({ background: plan.color })
+            .png()
+            .toBuffer();
+          const plate = await sharp(backdrop)
+            .resize(w + u(110), h + u(8), { fit: "fill" })
+            .composite([
+              {
+                input: vector(
+                  w + u(110),
+                  h + u(8),
+                  `<rect width="100%" height="100%" fill="${plan.color}" opacity=".43"/>`,
+                ),
+              },
+            ])
+            .png()
+            .toBuffer();
+          await overlay(plate, `-(w-W)*${progress}`, "0", a, b);
+        }
+        const macro = !artwork && i === 0;
+        const width = artwork
+          ? 0.9
+          : macro
+            ? 1.55
+            : i === 1
+              ? 1.16
+              : i === 2
+                ? 1.1
+                : 1;
+        const height = macro
+          ? 1.12
+          : artwork
+            ? 0.73
+            : i === 1
+              ? 0.76
+              : i === 2
+                ? 0.65
+                : 0.61;
+        let product = await productLayer(
+          source,
+          artwork,
+          Math.round(w * width),
+          Math.round(h * height),
+        );
+        if (!artwork && !s.lockProduct) {
+          // Extend the actual edge pixels into a feathered margin outside the
+          // photo. No clipping or regeneration of the interior artwork.
+          const info = await sharp(product).metadata();
+          const side = (info.width ?? w) < w ? u(65) : 0;
+          const vert = u(86);
+          const { data, info: shape } = await sharp(product)
+            .ensureAlpha()
+            .extend({
+              left: side,
+              right: side,
+              top: vert,
+              bottom: vert,
+              extendWith: "copy",
+            })
+            .raw()
+            .toBuffer({ resolveWithObject: true });
+          for (let y = 0; y < shape.height; y++)
+            for (let x = 0; x < shape.width; x++) {
+              const k = (y * shape.width + x) * 4;
+              const fade = Math.min(
+                1,
+                Math.min(y, shape.height - 1 - y) / vert,
+                side ? Math.min(x, shape.width - 1 - x) / side : 1,
+              );
+              if (fade < 1)
+                data[k + 3] = Math.round(
+                  data[k + 3] * fade * fade * (3 - 2 * fade),
+                );
+            }
+          product = await sharp(data, { raw: shape }).png().toBuffer();
+        }
+        const px =
+          i === 0
+            ? `(W-w)*${plan.focus}+${u(64)}*(.5-${progress})`
+            : i === 1
+              ? `(W-w)/2+${u(58)}*(${progress}-.5)`
+              : `(W-w)/2+${u(i === 2 ? -30 : 0)}*${intro}`;
+        const py =
+          i === 2
+            ? `(H-h)/2+${u(32)}*sin(PI*${progress})`
+            : `(H-h)/2+${u(i === 3 ? 48 : 14)}*${intro}-${u(10)}*${progress}`;
+        await overlay(product, px, py, a, b);
+      }
+    }
+  } else if (basic || s.lockProduct) {
     if (!reference) throw Error("Original product image unavailable");
     const product = await productLayer(
       reference,
@@ -236,7 +392,7 @@ export async function studioEdit(
     .png()
     .toBuffer();
   const span = style === "luxury" ? 0.58 : style === "business" ? 0.38 : 0.3;
-  for (const t of [first, last]) {
+  for (const t of plan ? plan.cuts.slice(1, -1) : [first, last]) {
     const start = t - span / 2;
     await overlay(
       sweep,
@@ -262,13 +418,16 @@ export async function studioEdit(
     const line = await renderText(
       text,
       w - u(140) - inset,
-      u(76),
+      u(plan && !caption ? 94 : 76),
       u(
         Math.min(
           size,
           Math.max(
             16,
-            Math.floor(288 / Math.sqrt(Math.max(1, text.length * 2))),
+            Math.floor(
+              (plan && !caption ? 380 : 288) /
+                Math.sqrt(Math.max(1, text.length * 2)),
+            ),
           ),
         ),
       ),
@@ -278,6 +437,54 @@ export async function studioEdit(
       "center",
     );
     if (!line && !badge) return;
+    if (plan && line && (kind === "title" || kind === "offer")) {
+      const tall = line.height + u(52),
+        wide = line.width + u(56);
+      const shade = await sharp(line.buffer)
+        .ensureAlpha()
+        .extractChannel(3)
+        .png()
+        .toBuffer();
+      const shadow = await sharp({
+        create: {
+          width: line.width,
+          height: line.height,
+          channels: 3,
+          background: "#170906",
+        },
+      })
+        .joinChannel(shade)
+        .png()
+        .toBuffer();
+      const card = await sharp({
+        create: {
+          width: wide,
+          height: tall,
+          channels: 4,
+          background: "#00000000",
+        },
+      })
+        .composite([{ input: shadow, left: u(28), top: u(31) }])
+        .png()
+        .toBuffer();
+      const final = await sharp(card)
+        .blur(u(6))
+        .composite([
+          { input: shadow, left: u(28), top: u(29) },
+          { input: line.buffer, left: u(28), top: u(26) },
+        ])
+        .png()
+        .toBuffer();
+      const move = travel(from, 0.22);
+      await overlay(
+        final,
+        `(W-w)/2+${style === "business" ? u(65) : 0}*${move}`,
+        `${Math.round(y)}-h/2+${u(22)}*${move}`,
+        from,
+        to,
+      );
+      return;
+    }
     const bw = (line?.width ?? 0) + u(50) + inset,
       bh = Math.max((line?.height ?? 0) + u(28), badge ? u(68) : u(58));
     const radius =
@@ -321,21 +528,80 @@ export async function studioEdit(
     );
   }
   const top = safe + u(54);
-  await copy(s.headline, top, 0, first, 40, "title");
-  await copy(
-    s.offer || s.headline,
-    top,
-    first,
-    last,
-    36,
-    s.offer ? "offer" : "title",
-  );
-  await copy(s.cta || s.offer || s.headline, top, last, d, 34, "action");
+  if (plan) {
+    // Avoid existing title strips on reused footage. Do not stack a second
+    // title on a busy frame when both safe areas are occupied.
+    const bands = footage ? await busyBands(footage, plan.cuts) : [];
+    for (const [i, text] of plan.titles.entries()) {
+      if (!text) continue;
+      const a = plan.cuts[i],
+        b = plan.cuts[i + 1];
+      const band =
+        s.separateOpening && i === 1 && takes.length === 1
+          ? (await busyBands(takes[0], [a, b]))[0]
+          : i < takes.length
+            ? (await busyBands(takes[i], [0, b - a]))[0]
+            : i === 3 && reference
+              ? undefined
+              : bands[i];
+      if (
+        band &&
+        band.top > 20 &&
+        band.bottom > 40 &&
+        i < 2 &&
+        text !== s.headline &&
+        text !== s.offer
+      )
+        continue;
+      const low =
+        !s.voiceover &&
+        (i !== 3 || (!name && !logo)) &&
+        !!band &&
+        (band.top > 14 || band.top > band.bottom + 3);
+      const y = low
+        ? h - safe - u(78)
+        : band && band.top > 14
+          ? Math.round(h * 0.27)
+          : top;
+      const gradH = Math.round(Math.min(h * 0.38, y + u(95)));
+      const shade = vector(
+        w,
+        gradH,
+        `<defs><linearGradient id="g" x2="0" y2="100%"><stop stop-color="#100908" stop-opacity="${low ? 0 : 0.58}"/><stop offset="1" stop-color="#100908" stop-opacity="${low ? 0.58 : 0}"/></linearGradient></defs><rect width="100%" height="100%" fill="url(#g)"/>`,
+      );
+      await overlay(
+        await sharp(shade).png().toBuffer(),
+        "0",
+        low ? "H-h" : "0",
+        a,
+        b,
+      );
+      await copy(
+        text,
+        y,
+        a,
+        b,
+        i === 3 ? 47 : 67,
+        i === 3 ? "action" : i === 2 && s.offer ? "offer" : "title",
+      );
+    }
+  } else {
+    await copy(s.headline, top, 0, first, 40, "title");
+    await copy(
+      s.offer || s.headline,
+      top,
+      first,
+      last,
+      36,
+      s.offer ? "offer" : "title",
+    );
+    await copy(s.cta || s.offer || s.headline, top, last, d, 34, "action");
+  }
   if (!artwork && (name || logo))
     await copy(
       name.slice(0, 64),
       h - safe - u(46),
-      s.voiceover ? last : 0,
+      plan ? plan.cuts[3] : s.voiceover ? last : 0,
       d,
       26,
       "brand",
@@ -358,12 +624,23 @@ export async function studioEdit(
   if (voice) {
     await writeFile(path.join(dir, "voice.pcm"), voice);
     inputs.push("-f", "s16le", "-ar", "24000", "-ac", "1", "-i", "voice.pcm");
-    graph.push(`[${index}:a]apad,atrim=duration=${d}[voice]`);
+    graph.push(`[${index++}:a]apad,atrim=duration=${d}[voice]`);
+  }
+  let audio = voice ? "[voice]" : s.audio ? "0:a:0" : "";
+  if (plan && s.soundtrack) {
+    await writeFile(path.join(dir, "score.pcm"), score(plan));
+    inputs.push("-f", "s16le", "-ar", "24000", "-ac", "1", "-i", "score.pcm");
+    graph.push(`[${index}:a]volume=${audio ? 0.27 : 0.93}[score]`);
+    if (audio)
+      graph.push(
+        `[score]${voice ? "[voice]" : "[0:a:0]"}amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.93[mix]`,
+      );
+    audio = audio ? "[mix]" : "[score]";
   }
   graph.push(`[v${layer}]format=yuv420p[out]`);
   return {
     inputs,
     filter: graph.join(";"),
-    audio: voice ? "[voice]" : s.audio ? "0:a:0" : "",
+    audio,
   };
 }

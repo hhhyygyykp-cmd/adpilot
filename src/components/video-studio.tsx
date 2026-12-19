@@ -9,6 +9,7 @@ import { tiers, type Tier } from "@/lib/media/video-options";
 import { useSession } from "./providers";
 
 type Job = {
+  review?: string;
   publication: string | null;
   id: string;
   headline: string;
@@ -21,6 +22,12 @@ type Job = {
 type State = {
   paidEnabled: boolean;
   businesses: { id: string; name: string }[];
+  takes?: {
+    id: string;
+    businessId: string;
+    label: string;
+    createdAt: string;
+  }[];
   sources: { id: string; kind: string; label: string; businessId: string }[];
   jobs: Job[];
 };
@@ -42,6 +49,10 @@ export function VideoStudio({
   const [business, setBusiness] = useState(workspace);
   const [refs, setRefs] = useState<string[]>([]);
   const [usePhotos, setUsePhotos] = useState(false);
+  const [separateOpening, setOpening] = useState(false);
+  const [directed, setDirected] = useState(true),
+    [soundtrack, setSoundtrack] = useState(true),
+    [clips, setClips] = useState<string[]>([]);
   const [style, setStyle] = useState("auto");
   const [lockProduct, setLockProduct] = useState(false);
   const [voiceover, setVoiceover] = useState("");
@@ -61,10 +72,13 @@ export function VideoStudio({
   const [requested, setRequested] = useState<string[]>([]);
   const opt = tiers[tier];
   const imageMode = tier === "basic" || usePhotos;
-  const maxPhotos = lockProduct ? 1 : opt.max;
+  const maxPhotos =
+    lockProduct || (tier === "basic" && !directed) ? 1 : opt.max;
   const scripted = !!recording || (audio && tier === "premium");
   function changeMode(images: boolean) {
     setLockProduct(false);
+    setOpening(false);
+    setClips([]);
     setUsePhotos(images);
     setRefs([]);
   }
@@ -91,8 +105,9 @@ export function VideoStudio({
       return () => clearInterval(timer);
     }
   }, [refresh, pending, customer]);
-  const sources = (data?.sources.filter((s) => s.businessId === business) ?? [])
-    .sort((a, b) => Number(b.id === source) - Number(a.id === source));
+  const sources = (
+    data?.sources.filter((s) => s.businessId === business) ?? []
+  ).sort((a, b) => Number(b.id === source) - Number(a.id === source));
   async function perform(fn: () => Promise<void>) {
     if (busy) return;
     setBusy(true);
@@ -127,8 +142,17 @@ export function VideoStudio({
     setRefs((prev) => [...prev.slice(0, maxPhotos - 1), assetId]);
     await refresh();
   }
-  async function generate() {
+  async function generate(preview = false) {
     const body = {
+      separateOpening:
+        directed &&
+        separateOpening &&
+        !lockProduct &&
+        (tier === "professional" || tier === "premium"),
+      directed,
+      soundtrack: directed && soundtrack,
+      language: ar ? "ar" : "en",
+      clips: directed ? clips : [],
       businessId: business,
       requestKey: crypto.randomUUID(),
       inputMode: imageMode ? "images" : "text",
@@ -137,7 +161,8 @@ export function VideoStudio({
       duration,
       resolution,
       aspect,
-      style, lockProduct: imageMode && tier !== "basic" && lockProduct,
+      style,
+      lockProduct: imageMode && tier !== "basic" && lockProduct,
       audio: !recording && audio,
       voiceover: scripted ? voiceover.trim() : "",
       recording: recording?.bytes,
@@ -146,8 +171,85 @@ export function VideoStudio({
       offer,
       cta,
     };
-    const signed =
-      tier === "basic" ? body : await confirmGeneration(path, body);
+    if (preview) {
+      const plan = await api<{
+        titles: string[];
+        cuts: number[];
+        maximumCost: number;
+      }>(path, {
+        method: "POST",
+        body: JSON.stringify({ ...body, previewOnly: true }),
+      });
+      const labels = ar
+        ? ["البداية", "التفاصيل", "المنتج", "الختام"]
+        : ["Hook", "Detail", "Reveal", "Final"];
+      window.alert(
+        plan.titles
+          .map(
+            (line, i) =>
+              plan.cuts[i].toFixed(1) +
+              "s · " +
+              labels[i] +
+              (line ? " — " + line : ""),
+          )
+          .join("\n") +
+          "\n" +
+          t("Maximum", "الحد الأقصى") +
+          " $" +
+          plan.maximumCost.toFixed(2),
+      );
+      return;
+    }
+    let signed: Record<string, unknown> | null = body;
+    if (body.separateOpening) {
+      const pair = await api<{
+        quoteId: string;
+        maximumCost: number;
+        openingCost: number;
+        mainCost: number;
+        budget: { availableUsd: number };
+      }>(path, {
+        method: "POST",
+        body: JSON.stringify({ ...body, quoteOnly: true }),
+      });
+      const { openingCost, mainCost, maximumCost, quoteId } = pair;
+      if (!openingCost || !mainCost || !quoteId.includes("."))
+        throw Error(t("Two quotes required.", "يلزم عرضا سعر."));
+      if (pair.budget.availableUsd < maximumCost)
+        throw Error(
+          t("Insufficient balance", "الرصيد غير كافٍ") +
+            " · $" +
+            maximumCost.toFixed(2),
+        );
+      if (
+        !window.confirm(
+          t(
+            "Approve TWO independent generations? No automatic retries.",
+            "توافق على طلبي توليد مستقلين دون إعادة تلقائية؟",
+          ) +
+            "\n" +
+            t("Opening", "الافتتاحية") +
+            " $" +
+            openingCost.toFixed(2) +
+            " + " +
+            t("Main", "الرئيسي") +
+            " $" +
+            mainCost.toFixed(2) +
+            "\n" +
+            t("Total maximum", "الحد الأقصى الإجمالي") +
+            " $" +
+            maximumCost.toFixed(2),
+        )
+      )
+        return;
+      signed = {
+        ...body,
+        quoteId,
+        maximumCost,
+        approveBoth: true,
+        authorizePaid: true,
+      };
+    } else if (tier !== "basic") signed = await confirmGeneration(path, body);
     if (!signed) return;
     await api(path, { method: "POST", body: JSON.stringify(signed) });
     await refresh();
@@ -220,28 +322,149 @@ export function VideoStudio({
         {tier !== "basic" && (
           <label className="grid gap-2">
             {t("Create from", "إنشاء من")}
-            <select className={field} value={imageMode ? "images" : "text"}
-              onChange={(e) => changeMode(e.target.value === "images")}>
+            <select
+              className={field}
+              value={imageMode ? "images" : "text"}
+              onChange={(e) => changeMode(e.target.value === "images")}
+            >
               <option value="text">{t("Text only", "النص فقط")}</option>
-              <option value="images">{t("Reference images", "صور مرجعية")}</option>
+              <option value="images">
+                {t("Reference images", "صور مرجعية")}
+              </option>
             </select>
           </label>
         )}
         <label className="grid gap-2">
           {t("Creative style", "أسلوب الإخراج")}
-          <select className={field} value={style} onChange={e => setStyle(e.target.value)}>
-            <option value="auto">{t("Auto · match my brief", "تلقائي حسب الإعلان")}</option>
-            <option value="luxury">{t("Luxury · golden light", "فخامة · إضاءة ذهبية")}</option>
-            <option value="lifestyle">{t("Lifestyle · natural movement", "أسلوب حياة · حركة طبيعية")}</option>
-            <option value="business">{t("Business · clean transitions", "أعمال · انتقالات واضحة")}</option>
+          <select
+            className={field}
+            value={style}
+            onChange={(e) => setStyle(e.target.value)}
+          >
+            <option value="auto">
+              {t("Auto · match my brief", "تلقائي حسب الإعلان")}
+            </option>
+            <option value="luxury">
+              {t("Luxury · golden light", "فخامة · إضاءة ذهبية")}
+            </option>
+            <option value="lifestyle">
+              {t("Lifestyle · natural movement", "أسلوب حياة · حركة طبيعية")}
+            </option>
+            <option value="business">
+              {t("Business · clean transitions", "أعمال · انتقالات واضحة")}
+            </option>
           </select>
         </label>
+        <label className="text-sm">
+          <input
+            type="checkbox"
+            checked={directed}
+            onChange={(e) => {
+              setDirected(e.target.checked);
+              setClips([]);
+              setOpening(false);
+              if (!e.target.checked && tier === "basic")
+                setRefs((prev) => prev.slice(0, 1));
+            }}
+          />{" "}
+          {t("Automatic four-scene edit", "مونتاج تلقائي بأربعة مشاهد")}
+        </label>
+        {directed && (
+          <>
+            <label className="text-sm">
+              <input
+                type="checkbox"
+                checked={soundtrack}
+                onChange={(e) => setSoundtrack(e.target.checked)}
+              />{" "}
+              {t(
+                "Local music and timed effects · free",
+                "موسيقى ومؤثرات متزامنة محليًا · مجانًا",
+              )}
+            </label>
+            {(tier === "professional" || tier === "premium") &&
+              !lockProduct && (
+                <label className="text-sm">
+                  <input
+                    type="checkbox"
+                    checked={separateOpening}
+                    onChange={(e) => {
+                      setOpening(e.target.checked);
+                      setClips((old) => old.slice(0, 1));
+                    }}
+                  />{" "}
+                  {t(
+                    "Generate a separate opening · two paid requests",
+                    "توليد افتتاحية مستقلة · طلبان مدفوعان",
+                  )}
+                </label>
+              )}
+            <p className="text-sm">
+              {separateOpening
+                ? t(
+                    "Both prices require your approval. The opening is silent.",
+                    "السعران يتطلبان موافقتك. اللقطة الافتتاحية صامتة.",
+                  )
+                : tier === "basic"
+                  ? t(
+                      "Use up to three photos and saved clips. No AI purchases.",
+                      "استخدم حتى ٣ صور ولقطات محفوظة دون شراء توليد.",
+                    )
+                  : t(
+                      "One approved generation plus optional saved footage. No extra purchases.",
+                      "طلب توليد واحد بعد موافقتك مع إمكانية إضافة لقطات محفوظة من دون شراء إضافي.",
+                    )}
+            </p>
+            {data?.takes?.some((x) => x.businessId === business) && (
+              <details>
+                <summary>
+                  {t(
+                    "Include earlier raw footage",
+                    "أضف لقطات سابقة قبل المونتاج",
+                  )}{" "}
+                  · {clips.length}/{separateOpening ? 1 : 2}
+                </summary>
+                {data.takes
+                  .filter((x) => x.businessId === business)
+                  .map((x) => (
+                    <label key={x.id} className="block py-1 text-sm">
+                      <input
+                        type="checkbox"
+                        checked={clips.includes(x.id)}
+                        disabled={
+                          clips.length >= (separateOpening ? 1 : 2) &&
+                          !clips.includes(x.id)
+                        }
+                        onChange={(e) =>
+                          setClips(
+                            e.target.checked
+                              ? [...clips, x.id]
+                              : clips.filter((id) => id !== x.id),
+                          )
+                        }
+                      />{" "}
+                      {x.label} · {new Date(x.createdAt).toLocaleDateString()}
+                    </label>
+                  ))}
+              </details>
+            )}
+          </>
+        )}
         {imageMode && tier !== "basic" && (
           <label className="text-sm">
-            <input type="checkbox" checked={lockProduct} onChange={e => {
-              setLockProduct(e.target.checked);
-              if(e.target.checked) setRefs(prev => prev.slice(0, 1));
-            }} /> {t("Keep my original product. Generate only the background from text. Uses the first photo and text pricing.", "ثبّت المنتج الأصلي وولّد الخلفية فقط. تُستخدم الصورة الأولى وسعر التوليد النصي.")}
+            <input
+              type="checkbox"
+              checked={lockProduct}
+              onChange={(e) => {
+                setLockProduct(e.target.checked);
+                setOpening(false);
+                if (e.target.checked) setRefs((prev) => prev.slice(0, 1));
+              }}
+            />{" "}
+            {t(
+              "Keep my original product. Generate only the background from text. Uses the first photo and text pricing.",
+              "ثبّت المنتج الأصلي وولّد الخلفية فقط. تُستخدم الصورة الأولى وسعر التوليد النصي.",
+            )}
           </label>
         )}
         {tier === "economy" && (
@@ -249,18 +472,29 @@ export function VideoStudio({
             Kling 2.5 Turbo {imageMode && !lockProduct ? "Standard" : "Pro"}
           </p>
         )}
-        {!imageMode && <p className="text-sm">
-          {t("Describe the scene to create a video from scratch.", "صف المشهد لإنشاء فيديو من الصفر.")}
-        </p>}
+        {!imageMode && (
+          <p className="text-sm">
+            {t(
+              "Describe the scene to create a video from scratch.",
+              "صف المشهد لإنشاء فيديو من الصفر.",
+            )}
+          </p>
+        )}
         {imageMode && (
           <>
             <p className="text-sm">
-              {t("Select a photo or an existing ad", "اختر صورة أو إعلانًا محفوظًا")} · {refs.length}/{maxPhotos}
+              {t(
+                "Select a photo or an existing ad",
+                "اختر صورة أو إعلانًا محفوظًا",
+              )}{" "}
+              · {refs.length}/{maxPhotos}
             </p>
             {tier !== "basic" && refs.length > 0 && (
               <p className="text-sm text-[var(--muted)]">
-                {t("Use clear product views. We use relevant catalog details and past campaigns to plan a new scene. Check details and logos before publishing.",
-                  "اختر صورًا واضحة للمنتج. نستفيد من الكتالوج وحملاتك السابقة عند توفرها لابتكار مشهد جديد. راجع التفاصيل والشعار قبل النشر.")}
+                {t(
+                  "Use clear product views. We use relevant catalog details and past campaigns to plan a new scene. Check details and logos before publishing.",
+                  "اختر صورًا واضحة للمنتج. نستفيد من الكتالوج وحملاتك السابقة عند توفرها لابتكار مشهد جديد. راجع التفاصيل والشعار قبل النشر.",
+                )}
               </p>
             )}
             <div className="flex gap-3 overflow-auto p-1">
@@ -301,12 +535,15 @@ export function VideoStudio({
             />
           </>
         )}
-        {tier !== "basic" && (
+        {(tier !== "basic" || directed) && (
           <textarea
             className={field}
             value={prompt}
             maxLength={900}
-            placeholder={t("Example: A runner pulls up the hood and runs into the rain", "مثال: يرفع العدّاء غطاء سترته وينطلق تحت المطر")}
+            placeholder={t(
+              "Example: A runner pulls up the hood and runs into the rain",
+              "مثال: يرفع العدّاء غطاء سترته وينطلق تحت المطر",
+            )}
             onChange={(e) => setPrompt(e.target.value)}
           />
         )}
@@ -376,44 +613,99 @@ export function VideoStudio({
           </label>
         )}
         <label className="grid gap-2 text-sm">
-          {t("Your voiceover · MP3, WAV or M4A · up to 2 MB", "تسجيلك الصوتي · MP3 أو WAV أو M4A حتى ٢ ميغابايت")} · {duration}s
-          <input type="file" accept=".mp3,.m4a,.wav" onChange={e => {
-            const file = e.target.files?.[0];
-            e.target.value = "";
-            if (!file) return;
-            void perform(async () => {
-              if(file.size > 2097152 || !file.size) throw Error(t("Choose a recording up to 2 MB.", "اختر تسجيلاً حتى ٢ ميغابايت."));
-              const bytes = await new Promise<string>((resolve,reject) => {
-                const reader = new FileReader();
-                reader.onerror = () => reject(Error(t("Cannot read audio", "تعذّر قراءة الصوت")));
-                reader.onload = () => resolve(String(reader.result).split(",")[1]);
-                reader.readAsDataURL(file);
+          {t(
+            "Your voiceover · MP3, WAV or M4A · up to 2 MB",
+            "تسجيلك الصوتي · MP3 أو WAV أو M4A حتى ٢ ميغابايت",
+          )}{" "}
+          · {duration}s
+          <input
+            type="file"
+            accept=".mp3,.m4a,.wav"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = "";
+              if (!file) return;
+              void perform(async () => {
+                if (file.size > 2097152 || !file.size)
+                  throw Error(
+                    t(
+                      "Choose a recording up to 2 MB.",
+                      "اختر تسجيلاً حتى ٢ ميغابايت.",
+                    ),
+                  );
+                const bytes = await new Promise<string>((resolve, reject) => {
+                  const reader = new FileReader();
+                  reader.onerror = () =>
+                    reject(Error(t("Cannot read audio", "تعذّر قراءة الصوت")));
+                  reader.onload = () =>
+                    resolve(String(reader.result).split(",")[1]);
+                  reader.readAsDataURL(file);
+                });
+                setRecording({ name: file.name, bytes });
+                setAudio(false);
+                setVoiceover("");
               });
-              setRecording({name:file.name,bytes});
-              setAudio(false);
-              setVoiceover("");
-            });
-          }}/>
+            }}
+          />
         </label>
-        {recording && <button type="button" className={gold}
-          onClick={() => { setRecording(undefined); setVoiceover(""); }}>
-          {t("Remove voiceover", "إزالة التسجيل")} · {recording.name}
-        </button>}
-        {tier === "professional" && audio && <p className="text-sm">
-          {t("For Arabic narration use your recording or Premium.", "للتعليق العربي ارفع تسجيلك أو اختر Premium.")}
-        </p>}
-        {scripted && <label className="grid gap-1 text-sm">
-          {recording ? t("Optional subtitles for your recording", "نص تسجيلك للترجمة على الشاشة (اختياري)") :
-            t("Optional AI voiceover and subtitles · write the exact lines", "تعليق صوتي مولّد مع نص على الشاشة · اكتب الجمل المطلوبة (اختياري)")}
-          <textarea className={field} value={voiceover} maxLength={duration * 18}
-            onChange={e=>setVoiceover(e.target.value)} dir="auto"/>
-          <span>{voiceover.length}/{duration*18}</span>
-        </label>}
+        {recording && (
+          <button
+            type="button"
+            className={gold}
+            onClick={() => {
+              setRecording(undefined);
+              setVoiceover("");
+            }}
+          >
+            {t("Remove voiceover", "إزالة التسجيل")} · {recording.name}
+          </button>
+        )}
+        {tier === "professional" && audio && (
+          <p className="text-sm">
+            {t(
+              "For Arabic narration use your recording or Premium.",
+              "للتعليق العربي ارفع تسجيلك أو اختر Premium.",
+            )}
+          </p>
+        )}
+        {scripted && (
+          <label className="grid gap-1 text-sm">
+            {recording
+              ? t(
+                  "Optional subtitles for your recording",
+                  "نص تسجيلك للترجمة على الشاشة (اختياري)",
+                )
+              : t(
+                  "Optional AI voiceover and subtitles · write the exact lines",
+                  "تعليق صوتي مولّد مع نص على الشاشة · اكتب الجمل المطلوبة (اختياري)",
+                )}
+            <textarea
+              className={field}
+              value={voiceover}
+              maxLength={duration * 18}
+              onChange={(e) => setVoiceover(e.target.value)}
+              dir="auto"
+            />
+            <span>
+              {voiceover.length}/{duration * 18}
+            </span>
+          </label>
+        )}
+        {directed && (
+          <button
+            type="button"
+            className={gold}
+            disabled={!valid || busy}
+            onClick={() => perform(() => generate(true))}
+          >
+            {t("Preview scene plan · free", "معاينة تسلسل المشاهد مجانًا")}
+          </button>
+        )}
         <button
           type="button"
           className="rounded-full bg-[var(--gold)] p-3 text-[var(--ink)] disabled:opacity-40"
           disabled={!valid || busy}
-          onClick={() => perform(generate)}
+          onClick={() => perform(() => generate())}
         >
           {busy
             ? "…"
@@ -445,6 +737,24 @@ export function VideoStudio({
                   ? "Charge under review. Do not resubmit."
                   : j.status}
             </p>
+            {j.review && (
+              <p role="status" className={gold}>
+                {j.review === "motion"
+                  ? t(
+                      "Check for still shots before publishing.",
+                      "راجع اللقطات الساكنة قبل النشر.",
+                    )
+                  : j.review === "color"
+                    ? t(
+                        "Check product colors against the original.",
+                        "قارن ألوان المنتج بالأصل قبل النشر.",
+                      )
+                    : t(
+                        "Review dark footage before publishing.",
+                        "راجع اللقطات الداكنة قبل النشر.",
+                      )}
+              </p>
+            )}
             {j.creativeId && j.campaignId && (
               <>
                 <video

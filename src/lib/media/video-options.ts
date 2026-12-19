@@ -6,7 +6,7 @@ export const tiers = {
     aspects: ["9:16", "16:9", "1:1"],
     audio: false,
     min: 1,
-    max: 1,
+    max: 3,
   },
   economy: {
     label: "Economy · Kling 2.5 Turbo",
@@ -68,6 +68,8 @@ export function videoSpec(b: Record<string, unknown>) {
     throw Error("Invalid tier");
   const tier = b.tier as Tier,
     opt = tiers[tier];
+  const directed = b.directed ?? (tier==="basic"&&Array.isArray(b.references)&&b.references.length>1&&!!b.style), soundtrack = b.soundtrack ?? false, clips = b.clips ?? [], language = b.language ?? "en";
+  if ((directed && !b.style) || typeof directed !== "boolean" || typeof soundtrack !== "boolean" || !["ar","en"].includes(String(language)) || typeof language !== "string" || !Array.isArray(clips) || !clips.every(uuid) || clips.length>2 || new Set(clips.map(id=>id.toLowerCase())).size!==clips.length || (!directed && (soundtrack || clips.length || (tier==="basic" && Array.isArray(b.references) && b.references.length>1)))) throw Error("Invalid edit settings");
   const { duration, aspect, resolution, audio, references, businessId } = b;
   if (
     !uuid(businessId) ||
@@ -114,6 +116,8 @@ export function videoSpec(b: Record<string, unknown>) {
       (recorded && audio) || (!style && (recorded || lockProduct || voiceover)) ||
       (voiceover && !recorded && (!audio || tier !== "premium")))
     throw Error("Invalid voice or product mode");
+  const separateOpening=b.separateOpening??false;
+  if(typeof separateOpening!=="boolean"||(separateOpening&&(!directed||lockProduct||clips.length>1||!["professional","premium"].includes(tier))))throw Error("Invalid opening");
   const sendImages = !lockProduct && references.length > 0;
   const model =
     tier === "basic"
@@ -143,7 +147,7 @@ export function videoSpec(b: Record<string, unknown>) {
             : 100;
   return {
     tier,
-    style, lockProduct, recorded, voiceover,
+    style, lockProduct, recorded, voiceover, separateOpening, directed, soundtrack, language, clips: clips.map(id=>id.toLowerCase()),
     businessId: businessId.toLowerCase(),
     references: references.map((id) => id.toLowerCase()),
     duration,
