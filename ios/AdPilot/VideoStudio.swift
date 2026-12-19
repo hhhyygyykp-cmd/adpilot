@@ -59,7 +59,13 @@ private struct VideoStudio: View {
   @Environment(\.dismiss) private var dismiss
   @State private var menu: VideoMenu?
   @State private var workspace: String
-  @State private var references: [String]
+  private let suggestedSource: String?
+  @State private var references: [String] = []
+  @State private var usePhotos = false
+  private var imageMode: Bool { tier == "basic" || usePhotos }
+  private var hasInput: Bool {
+    imageMode ? !references.isEmpty : !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+  }
   @State private var prompt: String
   @State private var headline: String
   @State private var offer: String
@@ -86,7 +92,7 @@ private struct VideoStudio: View {
     let selected =
       source ?? campaign?.productPhotoAssetId ?? campaign?.referenceAssetIds.first
       ?? campaign?.creatives.first(where: { $0.kind == "image" })?.id
-    _references = State(initialValue: selected.map { [$0] } ?? [])
+    suggestedSource = selected
     let finishedAd = campaign?.creatives.contains { $0.kind == "image" && $0.id == selected } == true
     let title = campaign?.assistantBrief?.headline ?? campaign?.productName ?? ""
     _headline = State(initialValue: finishedAd ? "" : String(title.prefix(70)))
@@ -149,7 +155,10 @@ private struct VideoStudio: View {
       if state.businesses.count > 1 {
         Picker(copy("Workspace", "مساحة العمل"), selection: $workspace) {
           ForEach(state.businesses) { Text($0.name).tag($0.id) }
-        }.onChange(of: workspace) { _, _ in references = [] }
+        }.onChange(of: workspace) { _, _ in
+          usePhotos = false
+          references = []
+        }
       }
       Picker(copy("Model", "النموذج"), selection: $tier) {
         ForEach(state.options) { Text($0.label).tag($0.id) }
@@ -158,7 +167,8 @@ private struct VideoStudio: View {
           duration = o.durations[0]
           resolution = o.resolutions.last ?? "720p"
           if !o.aspects.contains(aspect) { aspect = "9:16" }
-          references = Array(references.prefix(o.max))
+          usePhotos = false
+          references = []
           audio = false
         }
       }
@@ -168,36 +178,24 @@ private struct VideoStudio: View {
             "Paid video is off. Basic is available.", "الفيديو المدفوع متوقف. يمكنك استخدام Basic.")
         ).appFont(.caption)
       }
-      PhotosPicker(selection: $upload, matching: .images) {
-        Label(copy("Upload a product photo", "رفع صورة المنتج"), systemImage: "photo.badge.plus")
-      }.disabled(workspace.isEmpty || busy)
-        .onChange(of: upload) { _, item in
-          if let item { Task { await add(item, limit: option.max) } }
+      if tier != "basic" {
+        Picker(copy("Create from", "إنشاء من"), selection: $usePhotos) {
+          Text(copy("Text only", "النص فقط")).tag(false)
+          Text(copy("Reference images", "صور مرجعية")).tag(true)
+        }.pickerStyle(.segmented)
+          .onChange(of: usePhotos) { _, _ in references = [] }
+        if tier == "economy" {
+          Text(imageMode ? "Kling 2.5 Turbo Standard" : "Kling 2.5 Turbo Pro").appFont(.caption)
         }
-      Text(
-        copy("Select a photo or an existing ad", "اختر صورة أو إعلاناً محفوظاً")
-          + " · \(references.count)/\(option.max)"
-      ).appFont(.caption)
-      ScrollView(.horizontal) {
-        LazyHStack {
-          ForEach(state.sources.filter { $0.businessId == workspace }) { item in
-            Button {
-              if references.contains(item.id) {
-                references.removeAll { $0 == item.id }
-              } else {
-                references = Array(references.prefix(option.max - 1)) + [item.id]
-              }
-            } label: {
-              StudioThumb(item: item).frame(width: 86, height: 94)
-                .overlay(
-                  RoundedRectangle(cornerRadius: 10).stroke(
-                    references.contains(item.id) ? AppColor.primary : .clear, lineWidth: 3))
-            }.buttonStyle(.plain).accessibilityLabel(item.label)
-          }
-        }.padding(3)
+      }
+      if imageMode {
+        photoControls(state, option)
+      } else {
+        Text(copy("Describe the scene to create a video from scratch.", "صف المشهد لإنشاء فيديو من الصفر."))
+          .appFont(.caption)
       }
       if tier != "basic" {
-        if !references.isEmpty {
+        if imageMode && !references.isEmpty {
           Text(copy(
             "Use clear product views. We use relevant catalog details and past campaigns to plan a new scene. Check details and logos before publishing.",
             "اختر صورًا واضحة للمنتج. نستفيد من الكتالوج وحملاتك السابقة عند توفرها لابتكار مشهد جديد. راجع التفاصيل والشعار قبل النشر."
@@ -205,10 +203,6 @@ private struct VideoStudio: View {
         }
         TextField(
           copy("Example: A runner pulls up the hood and runs into the rain", "مثال: يرفع العدّاء غطاء سترته وينطلق تحت المطر"), text: $prompt, axis: .vertical)
-        if option.min == 0 {
-          Text(copy("No image selected generates from text.", "بدون صورة يُنشأ الفيديو من النص."))
-            .appFont(.caption)
-        }
       }
       TextField(copy("Headline", "عنوان الإعلان"), text: $headline)
       TextField(copy("Price or offer", "السعر أو العرض"), text: $offer)
@@ -228,12 +222,44 @@ private struct VideoStudio: View {
           ? copy("Create video · Free", "إنشاء فيديو · مجاناً")
           : copy("Review maximum price", "راجع التكلفة القصوى"), isLoading: busy,
         isEnabled: !workspace.isEmpty && !busy && (tier == "basic" || state.paidEnabled)
-          && references.count >= option.min && (!references.isEmpty || !prompt.isEmpty)
+          && hasInput
       ) {
         Task { await prepare() }
       }
       if !error.isEmpty { Text(error).foregroundStyle(.red).appFont(.caption) }
     }.disabled(busy)
+  }
+  @ViewBuilder private func photoControls(_ state: VideoMenu, _ option: VideoMenu.Option) -> some View {
+    let sources = state.sources.filter { $0.businessId == workspace }
+      .sorted { $0.id == suggestedSource && $1.id != suggestedSource }
+    PhotosPicker(selection: $upload, matching: .images) {
+      Label(copy("Upload a product photo", "رفع صورة المنتج"), systemImage: "photo.badge.plus")
+    }.disabled(workspace.isEmpty || busy)
+      .onChange(of: upload) { _, item in
+        if let item { Task { await add(item, limit: option.max) } }
+      }
+    Text(
+      copy("Select a photo or an existing ad", "اختر صورة أو إعلاناً محفوظاً")
+        + " · \(references.count)/\(option.max)"
+    ).appFont(.caption)
+    ScrollView(.horizontal) {
+      LazyHStack {
+        ForEach(sources) { item in
+          Button {
+            if references.contains(item.id) {
+              references.removeAll { $0 == item.id }
+            } else {
+              references = Array(references.prefix(option.max - 1)) + [item.id]
+            }
+          } label: {
+            StudioThumb(item: item).frame(width: 86, height: 94)
+              .overlay(
+                RoundedRectangle(cornerRadius: 10).stroke(
+                  references.contains(item.id) ? AppColor.primary : .clear, lineWidth: 3))
+          }.buttonStyle(.plain).accessibilityLabel(item.label)
+        }
+      }.padding(3)
+    }
   }
   private func refresh() async {
     do {
@@ -273,9 +299,10 @@ private struct VideoStudio: View {
     } catch { self.error = error.localizedDescription }
   }
   private func prepare() async {
-    guard !busy else { return }
+    guard !busy, hasInput else { return }
     let body: [String: Any] = [
-      "tier": tier, "businessId": workspace, "references": references, "prompt": prompt,
+      "tier": tier, "businessId": workspace, "prompt": prompt,
+      "inputMode": imageMode ? "images" : "text", "references": imageMode ? references : [],
       "headline": headline, "offer": offer, "cta": cta, "aspect": aspect, "duration": duration,
       "resolution": resolution, "audio": audio, "requestKey": UUID().uuidString.lowercased(),
     ]

@@ -63,7 +63,7 @@ function CreateAd() {
   if (params.get("studio")==="video" && !loading && customer && (campaign || assistantId || businesses.length || error)) {
     const source = params.get("source")||campaign?.productPhotoAssetId||campaign?.referenceAssetIds?.[0]||campaign?.creatives.find(c=>c.kind==="image")?.id;
     const finishedAd = campaign?.creatives.some(c => c.kind === "image" && c.id === source);
-    return <Shell><VideoStudio source={source}
+    return <Shell><VideoStudio key={JSON.stringify([customer.id, id, source, params.get("workspace")])} source={source}
       workspace={campaign?.businessId || params.get("workspace") || assistantId || ""}
       initialTitle={finishedAd ? "" : campaign?.productName??""} initialOffer={finishedAd ? "" : campaign?.offer??""} initialPrompt={campaign?.productName??campaign?.originalPrompt??""}/></Shell>
   }

@@ -40,7 +40,8 @@ export function VideoStudio({
     t = (en: string, arabic: string) => (ar ? arabic : en);
   const [data, setData] = useState<State>();
   const [business, setBusiness] = useState(workspace);
-  const [refs, setRefs] = useState<string[]>(source ? [source] : []);
+  const [refs, setRefs] = useState<string[]>([]);
+  const [usePhotos, setUsePhotos] = useState(false);
   const [tier, setTier] = useState<Tier>("basic");
   const [duration, setDuration] = useState(5),
     [resolution, setResolution] = useState("1080p"),
@@ -55,6 +56,11 @@ export function VideoStudio({
   const [caption, setCaption] = useState<Record<string, string>>({});
   const [requested, setRequested] = useState<string[]>([]);
   const opt = tiers[tier];
+  const imageMode = tier === "basic" || usePhotos;
+  function changeMode(images: boolean) {
+    setUsePhotos(images);
+    setRefs([]);
+  }
   const refresh = useCallback(async () => {
     const state = await api<State>(path);
     setData(state);
@@ -78,7 +84,8 @@ export function VideoStudio({
       return () => clearInterval(timer);
     }
   }, [refresh, pending, customer]);
-  const sources = data?.sources.filter((s) => s.businessId === business) ?? [];
+  const sources = (data?.sources.filter((s) => s.businessId === business) ?? [])
+    .sort((a, b) => Number(b.id === source) - Number(a.id === source));
   async function perform(fn: () => Promise<void>) {
     if (busy) return;
     setBusy(true);
@@ -98,7 +105,7 @@ export function VideoStudio({
     setResolution(o.resolutions.at(-1)!);
     setAspect(o.aspects.includes(aspect) ? aspect : "9:16");
     setAudio(false);
-    setRefs(refs.slice(0, o.max));
+    changeMode(false);
   }
   async function upload(file: File) {
     const form = new FormData();
@@ -115,7 +122,8 @@ export function VideoStudio({
     const body = {
       businessId: business,
       requestKey: crypto.randomUUID(),
-      references: refs,
+      inputMode: imageMode ? "images" : "text",
+      references: imageMode ? refs : [],
       tier,
       duration,
       resolution,
@@ -137,8 +145,7 @@ export function VideoStudio({
   }
   const valid =
     business &&
-    refs.length >= opt.min &&
-    (refs.length > 0 || prompt.trim()) &&
+    (imageMode ? refs.length > 0 : !!prompt.trim()) &&
     (tier === "basic" || data?.paidEnabled);
   const status: Record<string, string> = {
     queued: "في الانتظار",
@@ -165,7 +172,7 @@ export function VideoStudio({
             value={business}
             onChange={(e) => {
               setBusiness(e.target.value);
-              setRefs([]);
+              changeMode(false);
             }}
           >
             {data.businesses.map((b) => (
@@ -195,56 +202,73 @@ export function VideoStudio({
             )}
           </p>
         )}
-        <p className="text-sm">
-          {opt.min === 0
-            ? t(
-                "Describe a scene to create a video from scratch. Optional reference images: ",
-                "صف المشهد لإنشاء فيديو من الصفر. الحد الأقصى للصور الاختيارية ",
-              ) + opt.max
-            : t("Choose your ad or upload a product photo.", "اختر إعلانك أو ارفع صورة المنتج.")}
-        </p>
-        {tier !== "basic" && refs.length > 0 && (
+        {tier !== "basic" && (
+          <label className="grid gap-2">
+            {t("Create from", "إنشاء من")}
+            <select className={field} value={imageMode ? "images" : "text"}
+              onChange={(e) => changeMode(e.target.value === "images")}>
+              <option value="text">{t("Text only", "النص فقط")}</option>
+              <option value="images">{t("Reference images", "صور مرجعية")}</option>
+            </select>
+          </label>
+        )}
+        {tier === "economy" && (
           <p className="text-sm text-[var(--muted)]">
-            {t("Use clear product views. We use relevant catalog details and past campaigns to plan a new scene. Check details and logos before publishing.",
-              "اختر صورًا واضحة للمنتج. نستفيد من الكتالوج وحملاتك السابقة عند توفرها لابتكار مشهد جديد. راجع التفاصيل والشعار قبل النشر.")}
+            Kling 2.5 Turbo {imageMode ? "Standard" : "Pro"}
           </p>
         )}
-        <div className="flex gap-3 overflow-auto p-1">
-          {sources.map((x) => (
-            <button
-              key={x.id}
-              type="button"
-              aria-pressed={refs.includes(x.id)}
-              onClick={() =>
-                setRefs(
-                  refs.includes(x.id)
-                    ? refs.filter((r) => r !== x.id)
-                    : [...refs.slice(0, opt.max - 1), x.id],
-                )
-              }
-              className="shrink-0 rounded-lg border-2 border-transparent aria-pressed:border-[var(--gold)]"
-            >
-              <Image
-                unoptimized
-                src={`/api/${x.kind === "asset" ? "assets" : "creatives"}/${x.id}`}
-                width={94}
-                height={94}
-                alt={x.label}
-                className="size-24 rounded-lg object-contain"
-              />
-            </button>
-          ))}
-        </div>
-        <input
-          type="file"
-          disabled={!business}
-          accept="image/png,image/jpeg,image/webp"
-          onChange={(e) => {
-            const f = e.target.files?.[0];
-            e.target.value = "";
-            if (f) void perform(() => upload(f));
-          }}
-        />
+        {!imageMode && <p className="text-sm">
+          {t("Describe the scene to create a video from scratch.", "صف المشهد لإنشاء فيديو من الصفر.")}
+        </p>}
+        {imageMode && (
+          <>
+            <p className="text-sm">
+              {t("Select a photo or an existing ad", "اختر صورة أو إعلانًا محفوظًا")} · {refs.length}/{opt.max}
+            </p>
+            {tier !== "basic" && refs.length > 0 && (
+              <p className="text-sm text-[var(--muted)]">
+                {t("Use clear product views. We use relevant catalog details and past campaigns to plan a new scene. Check details and logos before publishing.",
+                  "اختر صورًا واضحة للمنتج. نستفيد من الكتالوج وحملاتك السابقة عند توفرها لابتكار مشهد جديد. راجع التفاصيل والشعار قبل النشر.")}
+              </p>
+            )}
+            <div className="flex gap-3 overflow-auto p-1">
+              {sources.map((x) => (
+                <button
+                  key={x.id}
+                  type="button"
+                  aria-pressed={refs.includes(x.id)}
+                  onClick={() =>
+                    setRefs(
+                      refs.includes(x.id)
+                        ? refs.filter((r) => r !== x.id)
+                        : [...refs.slice(0, opt.max - 1), x.id],
+                    )
+                  }
+                  className="shrink-0 rounded-lg border-2 border-transparent aria-pressed:border-[var(--gold)]"
+                >
+                  <Image
+                    unoptimized
+                    src={`/api/${x.kind === "asset" ? "assets" : "creatives"}/${x.id}`}
+                    width={94}
+                    height={94}
+                    alt={x.label}
+                    className="size-24 rounded-lg object-contain"
+                  />
+                </button>
+              ))}
+            </div>
+            <input
+              type="file"
+              disabled={!business}
+              accept="image/png,image/jpeg,image/webp"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                e.target.value = "";
+                if (f) void perform(() => upload(f));
+              }}
+            />
+          </>
+        )}
         {tier !== "basic" && (
           <textarea
             className={field}

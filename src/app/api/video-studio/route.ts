@@ -8,7 +8,7 @@ import {
   studioState,
   videoKey,
 } from "@/lib/media/video-studio";
-import { uuid, videoSpec } from "@/lib/media/video-options";
+import { uuid, requestedVideoSpec } from "@/lib/media/video-options";
 import { prepareVideoDirection } from "@/lib/media/video-direction";
 import { runVideoWorker } from "@/lib/media/video-worker";
 import { after } from "next/server";
@@ -47,10 +47,10 @@ export async function POST(request: Request) {
   const requestKey = b.requestKey;
   let s;
   try {
-    s = videoSpec(b);
+    s = requestedVideoSpec(b);
   } catch {
     return errorJson(
-      "Check video options, reference images and text lengths.",
+      "Check your scene and video settings. To use photos, select Images in the latest Video Studio.",
       400,
     );
   }

@@ -7,7 +7,7 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import test from "node:test";
 import ffmpeg from "ffmpeg-static";
-import { videoSpec, videoInput } from "../src/lib/media/video-options.ts";
+import { videoSpec, videoInput, requestedVideoSpec, tiers } from "../src/lib/media/video-options.ts";
 
 const root = process.cwd(),
   dir = await mkdtemp(path.join(tmpdir(), "adpilot-video-test-"));
@@ -174,7 +174,43 @@ test("Premium text-only quotes include sound and send no image fields or automat
   assert.throws(() => videoSpec({...spec, prompt:"   "}), /Describe the scene/);
   assert.equal(premium.model, "fal-ai/veo3.1/fast/reference-to-video");
   assert.deepEqual(videoInput(premium, ["a","b"]).image_urls, ["a","b"]);
-  assert.throws(() => videoSpec({...eco, references:[]}));
+});
+
+test("paid video requests default to text, never inherit a creative, and require explicit image mode", () => {
+  for (const original of [eco, pro, premium]) {
+    const request = { ...original, references: undefined, source: ref, image_url: ref };
+    const spec = requestedVideoSpec(request);
+    assert.equal(tiers[spec.tier].min, 0);
+    assert.deepEqual(spec.references, []);
+    const input = videoInput(spec, []);
+    assert.ok(input.prompt.includes(original.prompt));
+    assert.equal(input.aspect_ratio, spec.aspect);
+    assert.deepEqual(Object.keys(input).filter(k => k.includes("image")), []);
+    assert.throws(() => videoInput(spec, ["stale"]));
+    assert.throws(() => requestedVideoSpec({ ...request, prompt: "  " }));
+    assert.throws(() => requestedVideoSpec(original));
+    assert.throws(() => requestedVideoSpec({ ...original, inputMode: "text" }));
+    assert.throws(() => requestedVideoSpec({ ...request, inputMode: "images" }));
+    assert.deepEqual(requestedVideoSpec({ ...original, inputMode: "images" }), original);
+  }
+  assert.throws(() => requestedVideoSpec({ ...base, references: [] }));
+});
+
+test("Economy uses the official Kling 2.5 Pro text price and Standard image price", () => {
+  for (const aspect of tiers.economy.aspects) {
+    for (const duration of tiers.economy.durations) {
+      const text = requestedVideoSpec({ ...eco, inputMode: "text", references: [], duration, aspect, usd: 0 });
+      assert.equal(text.model, "fal-ai/kling-video/v2.5-turbo/pro/text-to-video");
+      assert.equal(text.usd, duration === 5 ? 0.35 : 0.7);
+      const input = videoInput(text, []);
+      assert.equal(input.aspect_ratio, aspect);
+      assert.equal(input.duration, String(duration));
+      assert.ok(!("generate_audio" in input));
+      const image = requestedVideoSpec({ ...eco, inputMode: "images", duration, aspect });
+      assert.equal(image.model, "fal-ai/kling-video/v2.5-turbo/standard/image-to-video");
+      assert.equal(image.usd, duration === 5 ? 0.21 : 0.42);
+    }
+  }
 });
 
 test("Basic animates a real product with Arabic copy, saved privately without a charge", async () => {

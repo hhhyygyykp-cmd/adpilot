@@ -81,12 +81,12 @@ test(
     };
     assert.equal((await call(path, owner)).paidEnabled, false);
     await call(path, other, request, 404);
-    await call(
-      path,
-      owner,
-      { ...request, tier: "economy", quoteOnly: true },
-      503,
-    );
+    const paid = { ...request, tier: "economy", quoteOnly: true, prompt: "عطر" };
+    await call(path, owner, paid, 400);
+    await call(path, owner, { ...paid, inputMode: "text" }, 400);
+    await call(path, owner, { ...paid, inputMode: "images", references: [] }, 400);
+    await call(path, owner, { ...paid, inputMode: "images" }, 503);
+    await call(path, owner, { ...paid, references: [] }, 503);
     const job = await call(path, owner, request, 202);
     let video;
     for (let i = 0; i < 40; i++) {

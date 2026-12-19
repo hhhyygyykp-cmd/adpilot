@@ -9,12 +9,12 @@ export const tiers = {
     max: 1,
   },
   economy: {
-    label: "Economy · Kling 2.5 Turbo Standard",
+    label: "Economy · Kling 2.5 Turbo",
     durations: [5, 10],
     resolutions: ["720p"],
     aspects: ["9:16", "16:9", "1:1"],
     audio: false,
-    min: 1,
+    min: 0,
     max: 1,
   },
   professional: {
@@ -40,6 +40,16 @@ export type Tier = keyof typeof tiers;
 export const uuid = (s: unknown): s is string =>
   typeof s === "string" &&
   /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(s);
+// Check explicit intent at the HTTP boundary only. Previously approved jobs
+// retain their original spec when the worker resumes them.
+export function requestedVideoSpec(b: Record<string, unknown>) {
+  const spec = videoSpec({ ...b, references: b.references === undefined ? [] : b.references });
+  const mode = b.inputMode ?? (spec.tier === "basic" ? "images" : "text");
+  if (mode !== (spec.references.length ? "images" : "text"))
+    throw Error("Choose video input again");
+  return spec;
+}
+
 export function videoSpec(b: Record<string, unknown>) {
   if (typeof b.tier !== "string" || !Object.hasOwn(tiers, b.tier))
     throw Error("Invalid tier");
@@ -83,7 +93,9 @@ export function videoSpec(b: Record<string, unknown>) {
     tier === "basic"
       ? "ffmpeg"
       : tier === "economy"
-        ? "fal-ai/kling-video/v2.5-turbo/standard/image-to-video"
+        ? references.length
+          ? "fal-ai/kling-video/v2.5-turbo/standard/image-to-video"
+          : "fal-ai/kling-video/v2.5-turbo/pro/text-to-video"
         : tier === "premium"
           ? references.length
             ? "fal-ai/veo3.1/fast/reference-to-video"
@@ -95,7 +107,7 @@ export function videoSpec(b: Record<string, unknown>) {
     tier === "basic"
       ? 0
       : tier === "economy"
-        ? 42
+        ? references.length ? 42 : 70
         : tier === "professional"
           ? audio
             ? 140
@@ -223,7 +235,10 @@ export function videoInput(s: VideoSpec, images: string[], direction?: string) {
     negative_prompt:
       "static slideshow, zoom only, distortion, product morphing, changed fabric, changed packaging, invented logos, emblems, watermarks, new lettering, extra labels, blur",
   };
-  if (s.tier === "economy") return { ...base, image_url: images[0] };
+  if (s.tier === "economy")
+    return images.length
+      ? { ...base, image_url: images[0] }
+      : { prompt, duration: base.duration, aspect_ratio: s.aspect, negative_prompt: base.negative_prompt };
   return {
     ...base,
     generate_audio: s.audio,
