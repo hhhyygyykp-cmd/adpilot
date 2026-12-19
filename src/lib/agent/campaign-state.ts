@@ -127,6 +127,7 @@ function blockedReply(state: CampaignState, ar: boolean): string {
 
 /** A reply may describe the saved image. It may not invent a finished revision or a ready image the state does not have. */
 export function replyContradictsCampaign(reply: string, state: { stage: string; pendingVisualRevision?: boolean; quoteUsd?: number | null; imageQuoteUsd?: number | null }): boolean {
+  if (state.stage !== "drafting" && /(?:المسود[ةه]|الموجز)\s+(?:ما (?:انحفظ|تحفظ)|مش محفوظ|لم (?:يتم |يُ?|تُ?)?حفظ)|(?:draft|brief) (?:was not|wasn['’]t|hasn['’]t been|isn['’]t|is not) saved/iu.test(reply)) return true;
   const claimsSavedImage = /your finished ad|إعلانك النهائي|\b(?:ad image|new image|image|artwork) (?:is|has been) (?:already )?(?:generated|finished|ready)|\b(?:the|your) ad (?:is|has been) (?:already )?(?:generated|finished)|(?:اكتمل|تم توليد) (?:الصورة|الإعلان)|الصورة جاهزة/iu.test(reply);
   const namesApproval = /quote|approve|original|موافقة|التكلفة|الأصلي/i.test(reply);
   if (state.pendingVisualRevision && (claimsSavedImage || /revision is (?:done|complete|ready)|التعديل جاهز/i.test(reply)) && !namesApproval) return true;

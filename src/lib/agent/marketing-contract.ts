@@ -360,7 +360,7 @@ export function asksForDraftLocation(value: string): boolean {
 /** A question about the conversation's current ad: where it is, whether it is ready, or what happens next. */
 export function asksForCampaignProgress(value: string): boolean {
   const said = norm(value).replace(/^(?:ok(?:ay)? |so |and |well |طيب |اوك |و )/u, "");
-  return asksForDraftLocation(said) || requestsAdGeneration(said)
+  return asksForDraftLocation(said) || requestsAdGeneration(said) || /^(?:وينه|وينها|فينه|فينها|اينه|اينها)$/u.test(said)
     || /^(?:where(?: s| is)?(?: (?:the|my|our))? (?:ad|advert|advertisement|image|picture|design|creative|draft|quote|preview)(?: now)?|(?:show|open|send|give)(?: me)? (?:it|(?:the|my) (?:ad|advert|advertisement|image|design|draft|quote|preview))|(?:is|was) (?:it|the ad|my ad) (?:ready|done|finished)|(?:did|have) you (?:make|made|create|created|generate|generated|finish|finished) (?:it|the ad|my ad)|when (?:will|is) (?:it|the ad|my ad) (?:be )?ready|what(?: s| is)? next|what now|(?:what s|what is) the (?:status|next step)|status|(?:the )?ad)$/u.test(said)
     || /^(?:(?:وين|اين|فين) (?:صار |راح )?(?:ال)?(?:اعلان|صور[ةه]|تصميم|مسود[ةه]|تكلف[ةه]|معاين[ةه])(?: تبعي| حقي| الحين| هلا)?|(?:وريني|ورجيني|فرجيني|اعرض(?: لي)?|افتح|ابعت(?: لي)?) (?:ال)?(?:اعلان|صور[ةه]|تصميم|مسود[ةه]|تكلف[ةه])|(?:شو|ايش|وش|ماذا) (?:صار|الخطو[ةه] (?:الجاي[ةه]|التالي[ةه])|بعدين|بعد هيك)|(?:خلص|جهز|صار جاهز) (?:ال)?(?:اعلان|تصميم)|متى (?:يجهز|يخلص|بيجهز)(?: (?:ال)?اعلان)?|(?:ال)?اعلان)$/u.test(said);
 }
@@ -370,6 +370,50 @@ export function draftReviewReply(language: "en" | "ar", status: "brief_ready" | 
   return status === "confirmed"
     ? language === "ar" ? "افتح بطاقة الإعلان هنا واضغط «راجع تكلفة الصورة» لمراجعة السعر قبل الموافقة." : "Open the ad card here and tap Review image quote to see the cost before you approve."
     : language === "ar" ? "مسودة الإعلان موجودة هنا في المحادثة. افتح بطاقة الإعلان وراجع الموجز ثم اضغط «اعتماد الموجز»." : "Your ad draft is in this conversation. Open the ad card, review the brief, and tap Approve brief.";
+}
+
+// Recover a product only from customer turns in this ad. Creative copy can
+// corroborate a noun, but it can never supply a brand, variant or model number.
+export function describedItem(turns: string[], creative: string) {
+  const words = (s: string) => norm(s).split(" ").map(w=>w.replace(/^ال(?=.{3})/u,"").replace(/ة$/u,"ه"));
+  const evidence = new Set(words(creative));
+  const clean = (s:string) => s.normalize("NFKC").replace(/[\u064b-\u065fـ]/gu,"").trim().replace(/[.!؟،,]+$/u,"");
+  const safe = (s:string) => /^[\p{L}\p{N}][\p{L}\p{N} ’'-]{1,60}$/u.test(s) && s.split(/\s+/).length<=6 &&
+    !/[\p{N}]{5}|ignore|instructions?|password|https?|تعليمات|تجاهل|سعر|درهم|للتواصل|خصم|عرض|كلمة مرور/iu.test(s);
+  let item = "", extra = "", brand = "";
+  for (const turn of turns.slice(-12)) {
+    const line = clean(turn);
+    const lead = line.match(/^(?:(?:بدي|اريد|أريد|اعمل(?:لي|ي)?|صمم|جهز|لو سمحت|لي)\s+)*(?:ال)?(?:إعلان|اعلان|صورة|صوره)\s+(?:عن\s+|ل\s*)(.+)$/u)
+      ?? line.match(/^(?:(?:i want|please|make|create|an?|the|new|me)\s+)*(?:ad|advertisement|image)\s+(?:for|of|about)\s+(?:(?:my|our|the|a|an)\s+)?(.+)$/iu);
+    if (lead || requestsNewAd(line)) {
+      item = extra = brand = "";
+      if (!lead || !safe(lead[1])) continue;
+      if (/^(?:بيع|تسويق|ترويج|selling|sale|myself|yourself|booking|خدم[ةه])(?:\s|$)/iu.test(lead[1])) continue;
+      const candidate = lead[1].replace(/^ال(?=.{3})/u,"");
+      const root = candidate.replace(/ي$/u,"");
+      const subject = candidate.endsWith("ي") && root.length>=3 && evidence.has(norm(root)) ? root : candidate;
+      if (!words(subject).some(w=>w.length>=3 && evidence.has(w)) ||
+          /^(?:هذا|هالمنتج|شي|شيء|منتج|it|this|something|product|my product)$/iu.test(subject)) continue;
+      item = subject;
+      continue;
+    }
+    if (!item) continue;
+    const named = line.match(/^(?:اسمها|اسمه|اسمهم|الماركة|الماركه|اسم المنتج|(?:it['’]s|its name is|it is|they are|they['’]re) called|(?:the )?(?:brand|name) is)\s*[:：]?\s+(.+)$/iu);
+    if (named && safe(named[1])) {
+      if (!/^(?:مش|مو|لا|not|unknown|what|شو|ايش|غير)(?:\s|$)/iu.test(named[1])) brand = named[1];
+      continue;
+    }
+    if (!extra && !brand && safe(line) && line.split(/\s+/).length<=2 &&
+        !/^(?:وين|اين|كيف|ليش|نعم|لا|تمام|موافق|اعمل|جهز|بدي|خلص|ok|yes|no|where|make|generate)/iu.test(line)) {
+      if (/^(شمسي|طبي)[ةه]$/u.test(line) && item === "نظارات") extra = line.slice(0,-1) + "ة";
+      else if (/^glasses$/iu.test(item) && /^sunglasses$/iu.test(line)) item=line;
+      else if (words(line).every(w=>w.length>=3 && evidence.has(w)) && !mentions(item,line)) extra=line;
+    }
+  }
+  if (!item) return;
+  const base = [item, extra].filter(Boolean).join(" ");
+  const name = brand && !mentions(base,brand) ? base + " " + brand : base;
+  return usableSubjectName(name) ? { name, kind: "product" as const } : undefined;
 }
 
 function verifiedSubject(data: Record<string, unknown>, snapshot: MarketingSnapshot, requests: string[]): CreativeBrief["subject"] {
@@ -404,7 +448,18 @@ export function validateCampaignProposal(raw: unknown, snapshot: MarketingSnapsh
   const previous = snapshot.previousBrief;
   const confirmed = snapshot.campaignPreferences;
   const requests = [request, ...previousRequests];
-  const subject = verifiedSubject(data, snapshot, [...requests, ...subjectContext]);
+  const verified = verifiedSubject(data, snapshot, [...requests, ...subjectContext]);
+  const canRecover = !previous?.subject && !previous?.productIds.length && !snapshot.customerSelection &&
+    !snapshot.selectedPhotoAssetId && !(Array.isArray(data.products) && data.products.length) &&
+    !snapshot.products.some(p => requests.some(turn => mentions(turn, p.name))) &&
+    (data.format === "image" || !data.format);
+  const inferred = canRecover ? describedItem([...previousRequests].reverse().concat(request),
+    [data.concept, data.artDirection, data.headline, data.caption].map(text).join(" ")) : undefined;
+  const proposedSubject = record(data.subject);
+  // Never replace a rejected, unrelated proposal with a guessed product.
+  const matchesCustomer = inferred && proposedSubject?.kind === "product" &&
+    sourceText(text(proposedSubject.name)).replace(/ة/gu,"ه") === sourceText(inferred.name).replace(/ة/gu,"ه");
+  const subject = matchesCustomer ? inferred : verified ?? (!proposedSubject ? inferred : undefined);
   const requestedProducts = Array.isArray(data.products) ? data.products.map(text).filter(Boolean) : [];
   const keepProducts = native && previous && !changedFields.has("subject") && !changedFields.has("productIds");
   const typedProducts = keepProducts ? previous.productIds
@@ -477,7 +532,7 @@ export function validateCampaignProposal(raw: unknown, snapshot: MarketingSnapsh
     if (!independentDirection) return inherited.find(Boolean) || proposed || workspaceDefaults.find(Boolean);
     // Keep a direction the customer named for this ad, but don't silently reuse another subject's audience or goal.
     const inheritedExact = [...inherited, ...workspaceDefaults].some((value) => value && norm(value) === norm(proposed));
-    if (inheritedExact && !requests.some((turn) => mentions(turn, proposed))) return "";
+    if (inheritedExact && !(field === "audience" && /^(everyone|الجميع)$/iu.test(proposed)) && !requests.some((turn) => mentions(turn, proposed))) return "";
     return proposed;
   };
   const fields: Record<string, unknown> = {

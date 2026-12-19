@@ -40,6 +40,29 @@ export async function loadMarketingDraft(query: Query, customerId: string, busin
   };
 }
 
+// Older confirmed image briefs can have copy but no subject. Repair only the
+// linked, untouched draft. Reopen review, preserving its concepts and history.
+export async function recoverImageSubject(query: Query, customerId: string, businessId: string,
+  conversationId: string, campaignId: string, brief: CreativeBrief, subject: NonNullable<CreativeBrief["subject"]>) {
+  if (brief.verification !== "catalog_context" || brief.format !== "image" || brief.subject ||
+      brief.productIds.length || brief.productAssetIds.length || !brief.headline || !brief.artDirection || !brief.cta) return false;
+  const [row] = await query<{id:string}>(
+    `update campaigns c set product_name=$5::text, status='brief_ready', updated_at=now(),
+       marketing_plan=jsonb_set(marketing_plan,'{creativeBrief,subject}',$6::jsonb)
+         || jsonb_build_object('campaignPreferences',coalesce(nullif(marketing_plan->'campaignPreferences','null'::jsonb),'{}'::jsonb)
+            || jsonb_build_object('productName',$5::text))
+     where c.id=$1 and c.customer_id=$2 and c.business_id=$3 and c.assistant_conversation_id=$4
+       and c.status in ('brief_ready','confirmed') and c.generation_status='not_started'
+       and c.product_name is null and c.product_photo_asset_id is null
+       and c.marketing_plan->'creativeBrief'=$7::jsonb
+       and c.marketing_plan->'campaignPreferences'->>'productName' is null
+       and not exists(select 1 from campaign_creatives a where a.campaign_id=c.id)
+       and exists(select 1 from assistant_conversations t where t.id=$4 and t.customer_id=$2
+         and t.business_id=$3 and t.campaign_id=c.id and t.archived_at is null)
+     returning c.id`, [campaignId,customerId,businessId,conversationId,subject.name,JSON.stringify(subject),JSON.stringify(brief)]);
+  return Boolean(row);
+}
+
 export function campaignDraftStore(query: Query, customerId: string, businessId: string, fresh = false, conversationId?: string): MarketingWrites {
   return {
     async createDraft(prompt, startNew) {

@@ -14,7 +14,8 @@ import type {
   AssistantPreferences,
   Language,
 } from "../types";
-import { asksForCampaignProgress, asksForDraftLocation, requestsAdGeneration } from "../agent/marketing-contract";
+import { recoverImageSubject } from "../agent/draft-store";
+import { describedItem, asksForCampaignProgress, asksForDraftLocation, requestsAdGeneration } from "../agent/marketing-contract";
 import { nativeAssistantToolsForTurn, runBusinessMarketingTurn } from "../agent/marketing-server";
 import { modelResponseSource, statedPreferredName, type TurnSourceReporter } from "../agent/conversation-turn";
 import type { ConversationSource, ReferencePreviewRequest } from "../types";
@@ -324,7 +325,46 @@ export async function replyAsBusinessAgent(input: {
     : null;
   const choosingNewInput = Boolean(input.selectedPhotoAssetId || input.selectedCatalogProductId);
   const replyLanguage: Language = /\p{Script=Arabic}/u.test(query) ? "ar" : /[a-z]/i.test(query) ? "en" : input.language;
-  if (!native && campaign && campaign.stage !== "drafting" && !choosingNewInput && asksForCampaignProgress(query)) {
+  const shouldResume = /^(?:كم[ّ]?ل|تابع|اكمل|أكمل|continue|resume)[.؟! ]*$/iu.test(query);
+  const naming = /^(?:اسمها|اسمه|اسمهم|المارك[ةه]|اسم المنتج|(?:the )?(?:brand|name) is)\s+/iu.test(query);
+  const progress = asksForCampaignProgress(query);
+  if (input.conversationId && activeCampaign && campaign && !choosingNewInput &&
+      activeCampaign.mediaQuote.imageBlocker === "needs_subject" &&
+      (shouldResume || naming || progress) && !activeCampaign.creatives.length) {
+    const brief = activeCampaign.marketingPlan?.creativeBrief;
+    if (brief && !brief.subject && brief.format === "image" && !activeCampaign.productName) {
+      const turns = messages.filter(m=>m.role==="customer" && !m.skipped).map(m=>m.text);
+      const subject = describedItem(turns,[brief.concept,brief.artDirection,brief.headline,brief.caption].join(" "));
+      if (subject && (shouldResume || naming || requestsAdGeneration(query))) {
+        const saved = await recoverImageSubject(sql, input.business.customerId, input.business.id,
+          input.conversationId, activeCampaign.id, brief, subject);
+        const updated = await getCampaign(input.business.customerId, activeCampaign.id);
+        if (updated && updated.businessId === input.business.id) {
+          const state = campaignState(updated, await hasPaidGenerationApproval(input.business.customerId));
+          const label = saved && state.subject === subject.name
+            ? replyLanguage === "ar" ? `حفظت «${subject.name}» في نفس الموجز. ` : `I saved “${subject.name}” in this brief. `
+            : "";
+          input.reportTurn?.("local_action", saved ? "subject_recovered" : "campaign_status");
+          return persist({ ...input.business, onboardingState: {
+            ...input.business.onboardingState, pendingQuestion: null,
+            messages: [...messages, { ...message("agent", label + campaignStateReply(state, replyLanguage)),
+              reviewCampaignId: state.id, responseSource: "local_action" }],
+          } }, input.business.onboardingComplete);
+        }
+      }
+      if (subject && progress) {
+        input.reportTurn?.("local_action", "subject_review");
+        const reply = replyLanguage === "ar"
+          ? `الموجز محفوظ. اكتب «كمّل» لأربطه بـ«${subject.name}» وأعرضه للمراجعة قبل التوليد.`
+          : `Your brief is saved. Say “continue” to add “${subject.name}” and review it before generation.`;
+        return persist({ ...input.business, onboardingState: { ...input.business.onboardingState,
+          messages: [...messages, { ...message("agent",reply), reviewCampaignId: campaign.id, responseSource: "local_action" }],
+        } }, input.business.onboardingComplete);
+      }
+    }
+  }
+  if (campaign && campaign.stage !== "drafting" && !choosingNewInput &&
+      ((!native && progress) || /^(?:وينه|وينها|فينه|فينها)[؟!? ]*$/u.test(query) || (shouldResume && campaign.stage === "review_brief"))) {
     input.reportTurn?.("local_action", "campaign_status");
     return persist({ ...input.business, onboardingState: {
       ...input.business.onboardingState, pendingQuestion: null,
@@ -462,7 +502,7 @@ export async function replyAsBusinessAgent(input: {
     }
     const claimsAvailableCard = /(?:card below|on the card|in the card|في البطاقة|على البطاقة)/i.test(result.reply);
     const resultingId = result.campaignId ?? activeCampaign?.id;
-    const saved = resultingId && (result.showCampaign || result.brief) ? await getCampaign(input.business.customerId, resultingId) : null;
+    const saved = resultingId && (result.showCampaign || result.brief || (campaign && replyContradictsCampaign(result.reply, campaign))) ? await getCampaign(input.business.customerId, resultingId) : null;
     const presented = saved?.businessId === input.business.id && (saved.status !== "drafting" || saved.marketingPlan?.contentCalendar)
       ? campaignState(saved, await hasPaidGenerationApproval(input.business.customerId))
       : !native && claimsAvailableCard && campaign && campaign.stage !== "drafting" ? campaign : null;

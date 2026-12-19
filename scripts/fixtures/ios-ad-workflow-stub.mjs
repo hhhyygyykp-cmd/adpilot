@@ -34,6 +34,11 @@ const bike = brief({
 });
 
 const turns = {
+  "بدي اعلان لنظاراتي": { status:"question", tool:"none", intent:"conversation", reply:"نظاراتك شمسية ولا طبية؟", question:{about:"product",text:"نظاراتك شمسية ولا طبية؟"} },
+  "شمسيه": { tool:"save_brief",status:"working",intent:"create_ad", reply:"الفكرة تبرز النظارات كلمسة تعبر عن أسلوبك.", action:"save_draft",
+    brief:brief({subject:null,objective:"زيادة الوعي والتفاعل",audience:"everyone",concept:"اختيار النظارات كلمسة تعبّر عن أسلوبك",
+      artDirection:"صورة تبرز النظارات في ضوء طبيعي",composition:"لقطة قريبة للنظارات",lighting:"ضوء طبيعي",
+      headline:"إطلالتك على ذوقك",caption:"أي ستايل يمثلك اليوم؟",cta:"راسلنا"})},
   "I’d like to create an advertisement.": { intent: "conversation", reply: "Happy to help. What would you like to advertise?" },
   "my car": { intent: "conversation", reply: "Nice. Are you selling it, and what make and year is it?" },
   "selling it, it's an audi ٢٠٢٦": { intent: "conversation", reply: "Got it, a 2026 Audi for sale. Anything else to include?" },
@@ -59,8 +64,9 @@ globalThis.fetch = async (input, options) => {
   assert.equal(url.href, lunaEndpoint);
   const payload = JSON.parse(options.body);
   assert.equal(payload.model, lunaModel);
-  const { context, request } = JSON.parse(payload.input.at(-1).content);
+  const { context, request, toolResult } = JSON.parse(payload.input.at(-1).content);
   let data = turns[request] ?? { intent: "conversation", reply: "We can work through that together." };
+  if(toolResult) data={tool:"none",status:"complete",intent:"create_ad",reply:"راجع المسودة من البطاقة."};
   if (request === "do ad" && context.products.some(({ name }) => name === "Amber Oud")) {
     assert.equal(context.business.audience, "Fragrance enthusiasts in the UAE");
     assert.equal(context.customerPreferences.audience, null, "Workspace defaults are not confirmed directions for this conversation");
