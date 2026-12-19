@@ -32,7 +32,7 @@ export const tiers = {
     resolutions: ["720p", "1080p"],
     aspects: ["9:16", "16:9"],
     audio: true,
-    min: 1,
+    min: 0,
     max: 3,
   },
 };
@@ -85,7 +85,9 @@ export function videoSpec(b: Record<string, unknown>) {
       : tier === "economy"
         ? "fal-ai/kling-video/v2.5-turbo/standard/image-to-video"
         : tier === "premium"
-          ? "fal-ai/veo3.1/fast/reference-to-video"
+          ? references.length
+            ? "fal-ai/veo3.1/fast/reference-to-video"
+            : "fal-ai/veo3.1/fast"
           : "fal-ai/kling-video/v2.6/pro/" +
             (references.length ? "image-to-video" : "text-to-video");
   // Integer thousandths of a dollar. No voice IDs, extensions, 4K or paid retries.
@@ -188,7 +190,7 @@ export function commercialDirection(s: VideoSpec, context: Direction = { previou
   ] as const;
   const active = fields.filter(([,v]) => v);
   if (!active.length) return instructions;
-  const prefix = " Context only, defer to photos and brief. ";
+  const prefix = count ? " Context only, defer to photos and brief. " : " Context only, defer to the brief. ";
   let room = 2000 - instructions.length - prefix.length -
     active.reduce((len,[key]) => len + key.length + 4,0);
   const parts = active.map(([key,value,max],i) => {
@@ -207,7 +209,7 @@ export function videoInput(s: VideoSpec, images: string[], direction?: string) {
   if (s.tier === "premium")
     return {
       prompt,
-      image_urls: images,
+      ...(images.length ? { image_urls: images } : {}),
       aspect_ratio: s.aspect,
       resolution: s.resolution,
       duration: "8s",

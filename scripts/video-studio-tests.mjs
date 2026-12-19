@@ -159,6 +159,24 @@ test("server owns tier, price, aspect, reference fields and audio", () => {
   ])
     assert.throws(() => videoSpec(spec));
 });
+test("Premium text-only quotes include sound and send no image fields or automatic fixes", () => {
+  const prompt = 'A barista taps her phone. Arabic voiceover: "حوّل فكرتك إلى إعلان"';
+  const spec = videoSpec({ ...premium, prompt, references: [], audio: true,
+    resolution: "1080p", model: "untrusted", usd: 0, image_urls: ["untrusted"] });
+  assert.equal(spec.model, "fal-ai/veo3.1/fast");
+  assert.equal(spec.usd, 1.2);
+  assert.equal(videoSpec({...spec, audio:false}).usd, 0.8);
+  const body = videoInput(spec, []);
+  assert.ok(body.prompt.includes(prompt));
+  assert.deepEqual(body, {prompt:body.prompt, aspect_ratio:"9:16", resolution:"1080p",
+    duration:"8s", generate_audio:true, auto_fix:false});
+  assert.throws(() => videoInput(spec, ["unexpected"]));
+  assert.throws(() => videoSpec({...spec, prompt:"   "}), /Describe the scene/);
+  assert.equal(premium.model, "fal-ai/veo3.1/fast/reference-to-video");
+  assert.deepEqual(videoInput(premium, ["a","b"]).image_urls, ["a","b"]);
+  assert.throws(() => videoSpec({...eco, references:[]}));
+});
+
 test("Basic animates a real product with Arabic copy, saved privately without a charge", async () => {
   await assert.rejects(enqueueVideo(cid, eco, randomUUID()), { status: 503 });
   await assert.rejects(sourceKeys(randomUUID(), eco), { status: 404 });

@@ -196,16 +196,12 @@ export function VideoStudio({
           </p>
         )}
         <p className="text-sm">
-          {t(
-            "Choose your ad or upload a product photo.",
-            "اختر إعلانك أو ارفع صورة المنتج.",
-          )}{" "}
           {opt.min === 0
             ? t(
-                "Leave empty for text-to-video.",
-                "اتركها فارغة لتوليد فيديو من النص.",
-              )
-            : t("Up to ", "الحد الأقصى ") + opt.max}
+                "Describe a scene to create a video from scratch. Optional reference images: ",
+                "صف المشهد لإنشاء فيديو من الصفر. الحد الأقصى للصور الاختيارية ",
+              ) + opt.max
+            : t("Choose your ad or upload a product photo.", "اختر إعلانك أو ارفع صورة المنتج.")}
         </p>
         {tier !== "basic" && refs.length > 0 && (
           <p className="text-sm text-[var(--muted)]">
