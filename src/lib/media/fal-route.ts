@@ -21,12 +21,14 @@ export async function handleFalRoute(request: Request, kind: FalKind) {
       const job = await syncFalGeneration(auth.customer.id, kind, requestId);
       return json({ job, budget: await falBudget(auth.customer.id) });
     }
-    const body = await readJson<{quoteOnly?:boolean;quoteId?:string;authorizePaid?:boolean;maximumCost?:number}>(request);
+    const body = await readJson<{approvePrompt?:boolean;approvedPrompt?:string;quoteOnly?:boolean;quoteId?:string;authorizePaid?:boolean;maximumCost?:number}>(request);
     if (!body) return errorJson("Invalid request",400);
     let prepared;
     try { prepared = prepareFalInput(kind,body); }
     catch { return errorJson("Invalid generation settings",400); }
     if (falKeyProblem(readFalKey())) return errorJson("Media service unavailable",503);
+    if (kind === "video" && (body.approvePrompt !== true || body.approvedPrompt !== prepared.prompt))
+      return errorJson("Review and approve the video prompt before pricing.", 409);
     const rule = FAL_RATE_LIMITS[kind];
     const limited = await rateLimit(clientKey(request, `fal:${body.quoteOnly ? "quote:" : ""}${kind}:${auth.customer.id}`), body.quoteOnly ? 60 : rule.limit, rule.windowMs);
     if (!limited.ok) return errorJson("Too many generations. Try again shortly.", 429);

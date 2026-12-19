@@ -19,7 +19,13 @@ type Job = {
   campaignId: string | null;
   aspect: string;
 };
+type ContextItem = { id: string; businessId: string; label: string };
+type Submission = Record<string, unknown> & { tier: Tier; separateOpening: boolean };
+type Draft = { reviewKey: string; prompt: string; opening?: string; source: string };
 type State = {
+  promptReview?: boolean;
+  products?: ContextItem[];
+  conversations?: ContextItem[];
   paidEnabled: boolean;
   businesses: { id: string; name: string }[];
   takes?: {
@@ -40,7 +46,7 @@ export function VideoStudio({
   workspace = "",
   initialTitle = "",
   initialOffer = "",
-  initialPrompt = "",
+  campaignId = "",
 }) {
   const { language, customer } = useSession();
   const ar = language === "ar",
@@ -62,7 +68,9 @@ export function VideoStudio({
     [resolution, setResolution] = useState("1080p"),
     [aspect, setAspect] = useState("9:16");
   const [audio, setAudio] = useState(false),
-    [prompt, setPrompt] = useState(initialPrompt.slice(0, 900));
+    [prompt, setPrompt] = useState("");
+  const [context, setContext] = useState(campaignId ? "campaign:" + campaignId : "");
+  const [review, setReview] = useState<(Draft & {body: Submission})>();
   const [headline, setHeadline] = useState(initialTitle.slice(0, 70)),
     [offer, setOffer] = useState(initialOffer.slice(0, 52)),
     [cta, setCta] = useState("");
@@ -143,7 +151,11 @@ export function VideoStudio({
     await refresh();
   }
   async function generate(preview = false) {
+    const [kind, id] = context.split(":");
     const body = {
+      productId: kind === "product" ? id : undefined,
+      conversationId: kind === "conversation" ? id : undefined,
+      campaignId: kind === "campaign" ? id : undefined,
       separateOpening:
         directed &&
         separateOpening &&
@@ -200,6 +212,18 @@ export function VideoStudio({
       );
       return;
     }
+    if (tier !== "basic") {
+      if (!data?.promptReview) throw Error(t("Refresh Studio first.", "حدّث الاستوديو أولاً."));
+      const draft = await api<Draft>(path, {method:"POST", body:JSON.stringify({...body,draftOnly:true})});
+      if (!draft.reviewKey || !draft.prompt || (!!draft.opening !== body.separateOpening))
+        throw Error(t("Incomplete prompt", "نص الفيديو غير مكتمل"));
+      setReview({...draft,body});
+      document.getElementById("studio-start")?.scrollIntoView();
+      return;
+    }
+    await send(body);
+  }
+  async function send(body: Submission) {
     let signed: Record<string, unknown> | null = body;
     if (body.separateOpening) {
       const pair = await api<{
@@ -249,9 +273,10 @@ export function VideoStudio({
         approveBoth: true,
         authorizePaid: true,
       };
-    } else if (tier !== "basic") signed = await confirmGeneration(path, body);
+    } else if (body.tier !== "basic") signed = await confirmGeneration(path, body);
     if (!signed) return;
     await api(path, { method: "POST", body: JSON.stringify(signed) });
+    setReview(undefined);
     await refresh();
     document
       .getElementById("video-gallery")
@@ -259,7 +284,7 @@ export function VideoStudio({
   }
   const valid =
     business &&
-    (imageMode ? refs.length > 0 : !!prompt.trim()) &&
+    (!imageMode || refs.length > 0) &&
     (!scripted || voiceover.length <= duration * 18) &&
     (tier === "basic" || data?.paidEnabled);
   const status: Record<string, string> = {
@@ -273,8 +298,25 @@ export function VideoStudio({
   };
   return (
     <section className="mx-auto max-w-3xl space-y-6">
-      <h1 className="serif text-4xl">{t("Video Studio", "استوديو الفيديو")}</h1>
-      <fieldset disabled={busy} className="panel grid gap-4 rounded-3xl p-5">
+      <h1 id="studio-start" className="serif text-4xl">{t("Video Studio", "استوديو الفيديو")}</h1>
+      {review ? (
+        <fieldset disabled={busy} className="panel grid gap-4 rounded-3xl p-5">
+          <h2 className="text-xl">{t("Review video prompt", "مراجعة برومبت الفيديو")}</h2>
+          <p className="text-sm">{t("Edit the exact instructions below. Only a separate price approval starts generation.", "عدّل النص الذي سيصل إلى مولّد الفيديو. لن يبدأ التوليد إلا بعد موافقة منفصلة على السعر.")}</p>
+          {review.opening !== undefined && <label>{t("Independent opening","الافتتاحية المستقلة")}
+            <textarea dir="auto" className={field} rows={5} maxLength={2000} value={review.opening} onChange={e=>setReview({...review,opening:e.target.value})} />
+          </label>}
+          <label>{t("Main video","الفيديو الرئيسي")}
+            <textarea dir="auto" className={field} rows={12} maxLength={2000} value={review.prompt} onChange={e=>setReview({...review,prompt:e.target.value})} />
+          </label>
+          <button type="button" className="rounded-full bg-[var(--gold)] p-3 text-black"
+            disabled={busy || !review.prompt.trim() || (review.opening !== undefined && !review.opening.trim())}
+            onClick={()=>perform(()=>send({...review.body, reviewKey:review.reviewKey,approvePrompt:true,approvedPrompt:review.prompt,approvedOpening:review.opening}))}>
+            {t("Approve prompt and review price","أوافق على النص وأراجع السعر")}
+          </button>
+          <button type="button" className={gold} onClick={()=>{setReview(undefined);setError("");}}>{t("Back to settings","العودة للإعدادات")}</button>
+        </fieldset>
+      ) : <fieldset disabled={busy} className="panel grid gap-4 rounded-3xl p-5">
         {data && !data.businesses.length && (
           <Link className={gold} href="/business">
             {t("Open your workspace", "افتح مساحة العمل")}
@@ -287,6 +329,7 @@ export function VideoStudio({
             value={business}
             onChange={(e) => {
               setBusiness(e.target.value);
+              setContext(""); setPrompt(""); setHeadline(""); setOffer(""); setCta("");
               setRecording(undefined);
               setVoiceover("");
               changeMode(false);
@@ -475,8 +518,8 @@ export function VideoStudio({
         {!imageMode && (
           <p className="text-sm">
             {t(
-              "Describe the scene to create a video from scratch.",
-              "صف المشهد لإنشاء فيديو من الصفر.",
+              "AdPilot drafts the scene from your workspace or chosen conversation. You can edit it before approval.",
+              "يكتب AdPilot المشهد من معلومات متجرك أو المحادثة التي تختارها. تقدر تعدّله قبل الموافقة.",
             )}
           </p>
         )}
@@ -535,14 +578,26 @@ export function VideoStudio({
             />
           </>
         )}
+        {tier !== "basic" && <label className={gold}>
+          {t("Use details from", "مصدر تفاصيل الإعلان")}
+          <select className={field} value={context} onChange={e=>{
+            setContext(e.target.value);
+            setHeadline(""); setOffer(""); setCta("");
+          }}>
+            <option value="">{t("Workspace or selected photos","معلومات المتجر أو الصور المختارة")}</option>
+            {campaignId && business === workspace && <option value={"campaign:"+campaignId}>{t("Current ad","الإعلان الحالي")}</option>}
+            {data?.products?.filter(x=>x.businessId===business).map(x=><option key={x.id} value={"product:"+x.id}>{t("Product · ","منتج · ")}{x.label}</option>)}
+            {data?.conversations?.filter(x=>x.businessId===business).map(x=><option key={x.id} value={"conversation:"+x.id}>{t("Chat · ","محادثة · ")}{x.label}</option>)}
+          </select>
+        </label>}
         {(tier !== "basic" || directed) && (
           <textarea
             className={field}
             value={prompt}
             maxLength={900}
             placeholder={t(
-              "Example: A runner pulls up the hood and runs into the rain",
-              "مثال: يرفع العدّاء غطاء سترته وينطلق تحت المطر",
+              "Optional idea. Leave blank for AdPilot to suggest a scene.",
+              "فكرتك اختيارية. اتركها فارغة ليقترح AdPilot المشهد.",
             )}
             onChange={(e) => setPrompt(e.target.value)}
           />
@@ -711,9 +766,9 @@ export function VideoStudio({
             ? "…"
             : tier === "basic"
               ? t("Create video · Free", "إنشاء فيديو · مجانًا")
-              : t("Review maximum price", "مراجعة التكلفة القصوى")}
+              : t("Prepare and review prompt", "إعداد البرومبت ومراجعته")}
         </button>
-      </fieldset>
+      </fieldset>}
       {error && (
         <p role="alert" className="text-[var(--danger)]">
           {error}

@@ -667,3 +667,47 @@ test("separate take needs two signed quotes, reserves both, recovers and never r
     assert.equal((await budget(cid)).heldUsd,Number((before.heldUsd+.35).toFixed(6)));
   }finally{globalThis.fetch=originalFetch;}
 });
+
+test("Studio drafts from owned facts and customer turns, never forwards the chat or a previous price", async () => {
+  const {resolveBrief, productFromChat} = await import("../src/lib/media/prompt-review.ts");
+  const conversationId=randomUUID(), businessId=randomUUID(), productId=randomUUID();
+  const turns=[{role:"customer",text:"بدي اعلان ل سماش برغر بسعر 35 درهم"},
+    {role:"assistant",text:"اختر عطر الورد"}, {role:"customer",text:"private@local.test"},
+    {role:"customer",text:"بدي فيديو"}];
+  assert.equal(productFromChat(turns,[]),"سماش برغر");
+  assert.equal(productFromChat([{role:"agent",text:"أي منتج تقصد؟"},{role:"customer",text:"سماش برغر"},{role:"customer",text:"بدي فيديو"}],[]),"سماش برغر");
+  assert.match(productFromChat([{role:"customer",text:"I want to sell my red bicycle for 300 AED"}],[]),/red bicycle/);
+  assert.equal(productFromChat([{role:"customer",text:"اعمل فيديو عن Blue Hoodie"}],[]),"Blue Hoodie");
+  await sql("insert into businesses(id,customer_id,name,products_services) values($1,$2,'Studio','Specialty burgers')",[businessId,cid]);
+  await sql("insert into assistant_conversations(id,customer_id,business_id,title,messages) values($1,$2,$3,'Lunch',$4::jsonb)",[conversationId,cid,businessId,JSON.stringify(turns)]);
+  const spec=requestedVideoSpec({...eco,businessId,inputMode:"text",references:[],headline:"",prompt:""},true);
+  assert.equal((await resolveBrief(cid,spec,{})).brief,"Specialty burgers");
+  const {brief}=await resolveBrief(cid,spec,{conversationId});
+  assert.equal(brief,"سماش برغر");
+  const direction=await prepareVideoDirection(cid,{...spec,prompt:brief});
+  assert.match(direction,/سماش برغر/);
+  assert.doesNotMatch(direction,/35|private|عطر الورد|بدي فيديو/);
+  await sql("insert into business_products(id,business_id,name) values($1,$2,'Spicy Double')",[productId,businessId]);
+  assert.equal((await resolveBrief(cid,spec,{productId})).brief,"Spicy Double");
+  const menu=await studioState(cid,false);
+  assert.ok(menu.promptReview && menu.conversations.some(c=>c.id===conversationId) && menu.products.some(p=>p.id===productId));
+  await assert.rejects(resolveBrief(cid,eco,{conversationId}),/unavailable/);
+  await assert.rejects(resolveBrief(cid,eco,{productId}),/unavailable/);
+  await assert.rejects(resolveBrief(randomUUID(),spec,{conversationId}),/unavailable/);
+  await sql("update assistant_conversations set archived_at=now() where id=$1",[conversationId]);
+  await assert.rejects(resolveBrief(cid,spec,{conversationId}),/unavailable/);
+});
+test("Every paid model uses the reviewed edit verbatim and both independent shots require review",async()=>{
+  const {draftProof,reviewedDirections}=await import("../src/lib/media/prompt-review.ts");
+  for(const s of [eco,pro,premium]){
+    const proof=draftProof({cid,s});
+    const input={approvePrompt:true,reviewKey:proof,approvedPrompt:"A clean moving shot of the actual product."};
+    assert.throws(()=>reviewedDirections({...input,approvePrompt:false},proof,false,s));
+    assert.throws(()=>reviewedDirections({...input,approvedPrompt:" "},proof,false,s));
+    assert.throws(()=>reviewedDirections(input,draftProof({cid,s,context:"changed"}),false,s));
+    assert.throws(()=>reviewedDirections(input,proof,true,s));
+    const pair=reviewedDirections({...input,approvedOpening:"Reveal the texture."},proof,true,s);
+    assert.equal(pair.opening,"Reveal the texture.");
+    assert.equal(videoInput(s,s.references.map(id=>"https://example.test/"+id),pair.direction).prompt,input.approvedPrompt);
+  }
+});

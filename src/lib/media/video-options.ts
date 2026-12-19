@@ -55,15 +55,15 @@ export const uuid = (s: unknown): s is string =>
   /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(s);
 // Check explicit intent at the HTTP boundary only. Previously approved jobs
 // retain their original spec when the worker resumes them.
-export function requestedVideoSpec(b: Record<string, unknown>) {
-  const spec = videoSpec({ ...b, references: b.references === undefined ? [] : b.references });
+export function requestedVideoSpec(b: Record<string, unknown>, drafting = false) {
+  const spec = videoSpec({ ...b, references: b.references === undefined ? [] : b.references }, drafting);
   const mode = b.inputMode ?? (spec.tier === "basic" ? "images" : "text");
   if (mode !== (spec.references.length ? "images" : "text"))
     throw Error("Choose video input again");
   return spec;
 }
 
-export function videoSpec(b: Record<string, unknown>) {
+export function videoSpec(b: Record<string, unknown>, drafting = false) {
   if (typeof b.tier !== "string" || !Object.hasOwn(tiers, b.tier))
     throw Error("Invalid tier");
   const tier = b.tier as Tier,
@@ -103,7 +103,7 @@ export function videoSpec(b: Record<string, unknown>) {
     headline = field("headline", 70),
     offer = field("offer", 52),
     cta = field("cta", 44);
-  if (!references.length && !prompt) throw Error("Describe the scene");
+  if (!references.length && !prompt && !drafting) throw Error("Describe the scene");
   if (b.style !== undefined && b.style !== "auto" &&
       (typeof b.style !== "string" || !Object.hasOwn(directions, b.style)))
     throw Error("Invalid style");

@@ -65,7 +65,7 @@ function CreateAd() {
     const finishedAd = campaign?.creatives.some(c => c.kind === "image" && c.id === source);
     return <Shell><VideoStudio key={JSON.stringify([customer.id, id, source, params.get("workspace")])} source={source}
       workspace={campaign?.businessId || params.get("workspace") || assistantId || ""}
-      initialTitle={finishedAd ? "" : campaign?.productName??""} initialOffer={finishedAd ? "" : campaign?.offer??""} initialPrompt={campaign?.productName??campaign?.originalPrompt??""}/></Shell>
+      initialTitle={finishedAd ? "" : campaign?.productName??""} initialOffer={finishedAd ? "" : campaign?.offer??""} campaignId={campaign?.id??""}/></Shell>
   }
 
   return (

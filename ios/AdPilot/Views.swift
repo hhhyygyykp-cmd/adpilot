@@ -1187,7 +1187,7 @@ struct BusinessChat: View {
                         if let last = workspaceMessages.last(where: { $0.role == "customer" }),
                            last.text.range(of: #"(?i)\b(video|reels?)\b|فيديو|ريلز?"#, options: .regularExpression) != nil,
                            activeCampaignID == nil {
-                            VideoAction(workspace: businessId, prompt: last.text)
+                            VideoAction(workspace: businessId, conversationId: thread?.id)
                         }
                         if let currentCampaign, currentCampaign.id == activeCampaignID,
                            workspaceMessages.last?.advertisements?.isEmpty ?? true {

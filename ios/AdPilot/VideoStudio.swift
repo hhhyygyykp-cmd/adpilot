@@ -4,6 +4,9 @@ import UniformTypeIdentifiers
 import SwiftUI
 
 private struct VideoMenu: Decodable {
+  struct ContextItem: Decodable, Identifiable { let id, businessId, label: String }
+  let promptReview: Bool?
+  let products, conversations: [ContextItem]?
   struct Workspace: Decodable, Identifiable { let id, name: String }
   struct Source: Decodable, Identifiable { let id, businessId, kind, label: String }
   struct Option: Decodable, Identifiable {
@@ -33,7 +36,7 @@ struct VideoAction: View {
   var campaign: Campaign? = nil
   var source: String? = nil
   var workspace: String? = nil
-  var prompt: String = ""
+  var conversationId: String? = nil
   var home = false
   @State private var open = false
   var body: some View {
@@ -53,7 +56,7 @@ struct VideoAction: View {
       }
     }.buttonStyle(.plain)
       .sheet(isPresented: $open) {
-        VideoStudio(campaign: campaign, source: source, workspace: workspace, prompt: prompt)
+        VideoStudio(campaign: campaign, source: source, workspace: workspace, conversationId: conversationId)
       }
   }
 }
@@ -68,9 +71,20 @@ private struct VideoStudio: View {
   @State private var usePhotos = false
   private var imageMode: Bool { tier == "basic" || usePhotos }
   private var hasInput: Bool {
-    imageMode ? !references.isEmpty : !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    !imageMode || !references.isEmpty
   }
-  @State private var prompt: String
+  private struct Draft: Decodable {
+    let prompt, reviewKey: String
+    let opening: String?
+  }
+  @State private var prompt = ""
+  @State private var context: String
+  @State private var draft: Draft?
+  @State private var pendingBody: [String: Any] = [:]
+  @State private var approvedText = ""
+  @State private var approvedOpening = ""
+  private let initialContext: String
+  private let initialWorkspace: String
   @State private var headline: String
   @State private var offer: String
   @State private var cta: String
@@ -115,7 +129,7 @@ private struct VideoStudio: View {
     let quote: ServerMediaQuote
     let details: String?
   }
-  init(campaign: Campaign?, source: String?, workspace: String?, prompt: String) {
+  init(campaign: Campaign?, source: String?, workspace: String?, conversationId: String?) {
     _workspace = State(initialValue: campaign?.businessId ?? workspace ?? "")
     let selected =
       source ?? campaign?.productPhotoAssetId ?? campaign?.referenceAssetIds.first
@@ -126,7 +140,10 @@ private struct VideoStudio: View {
     _headline = State(initialValue: finishedAd ? "" : String(title.prefix(70)))
     _offer = State(initialValue: finishedAd ? "" : String((campaign?.offer ?? "").prefix(52)))
     _cta = State(initialValue: finishedAd ? "" : String((campaign?.assistantBrief?.cta ?? "").prefix(44)))
-    _prompt = State(initialValue: String((prompt.isEmpty ? campaign?.productName ?? "" : prompt).prefix(900)))
+    initialWorkspace = campaign?.businessId ?? workspace ?? ""
+    let selectedContext = campaign.map { "campaign:" + $0.id } ?? conversationId.map { "conversation:" + $0 } ?? ""
+    initialContext = selectedContext
+    _context = State(initialValue: selectedContext)
   }
   private func copy(_ en: String, _ ar: String) -> String {
     Copy.text(en, ar, language: model.language)
@@ -134,7 +151,9 @@ private struct VideoStudio: View {
   var body: some View {
     NavigationStack {
       List {
-        if let menu, let option = menu.options.first(where: { $0.id == tier }) {
+        if let draft {
+          reviewControls(draft)
+        } else if let menu, let option = menu.options.first(where: { $0.id == tier }) {
           controls(menu, option)
           Section(copy("My videos", "فيديوهاتي")) {
             if menu.jobs.isEmpty { Text(copy("No videos yet", "لا توجد فيديوهات بعد")) }
@@ -203,6 +222,11 @@ private struct VideoStudio: View {
           ForEach(state.businesses) { Text($0.name).tag($0.id) }
         }.onChange(of: workspace) { _, _ in
           resetMedia()
+          context = ""
+          prompt = ""
+          headline = ""
+          offer = ""
+          cta = ""
         }
       }
       Picker(copy("Model", "النموذج"), selection: $tier) {
@@ -250,7 +274,7 @@ private struct VideoStudio: View {
       if imageMode {
         photoControls(state, option)
       } else {
-        Text(copy("Describe the scene to create a video from scratch.", "صف المشهد لإنشاء فيديو من الصفر."))
+        Text(copy("AdPilot drafts the scene from your workspace or chosen conversation. You can edit it before approval.", "يكتب AdPilot المشهد من معلومات متجرك أو المحادثة التي تختارها. تقدر تعدّله قبل الموافقة."))
           .appFont(.caption)
       }
       editControls(state)
@@ -261,8 +285,9 @@ private struct VideoStudio: View {
             "اختر صورًا واضحة للمنتج. نستفيد من الكتالوج وحملاتك السابقة عند توفرها لابتكار مشهد جديد. راجع التفاصيل والشعار قبل النشر."
           )).appFont(.caption)
         }
+        if tier != "basic" { contextControls(state) }
         TextField(
-          copy("Example: A runner pulls up the hood and runs into the rain", "مثال: يرفع العدّاء غطاء سترته وينطلق تحت المطر"), text: $prompt, axis: .vertical)
+          copy("Optional idea. Leave blank for AdPilot.", "فكرتك اختيارية. اتركها فارغة ليكتبها AdPilot."), text: $prompt, axis: .vertical)
       }
       TextField(copy("Headline", "عنوان الإعلان"), text: $headline)
       TextField(copy("Price or offer", "السعر أو العرض"), text: $offer)
@@ -285,7 +310,7 @@ private struct VideoStudio: View {
       AppButton(
         tier == "basic"
           ? copy("Create video · Free", "إنشاء فيديو · مجاناً")
-          : copy("Review maximum price", "راجع التكلفة القصوى"), isLoading: busy,
+          : copy("Prepare and review prompt", "إعداد البرومبت ومراجعته"), isLoading: busy,
         isEnabled: !workspace.isEmpty && !busy && (tier == "basic" || state.paidEnabled)
           && hasInput && (!scripted || voiceover.utf16.count <= duration * 18)
       ) {
@@ -430,6 +455,65 @@ private struct VideoStudio: View {
       }
     }
   }
+  @ViewBuilder private func contextControls(_ state: VideoMenu) -> some View {
+    let chats = (state.conversations ?? []).filter { $0.businessId == workspace }
+    Picker(copy("Use details from", "مصدر تفاصيل الإعلان"), selection: $context) {
+      Text(copy("Workspace or photos", "المتجر أو الصور")).tag("")
+      if workspace == initialWorkspace && initialContext.hasPrefix("campaign:") {
+        Text(copy("Current ad", "الإعلان الحالي")).tag(initialContext)
+      }
+      if workspace == initialWorkspace && initialContext.hasPrefix("conversation:")
+        && !chats.contains(where: { "conversation:" + $0.id == initialContext }) {
+        Text(copy("Current conversation", "المحادثة الحالية")).tag(initialContext)
+      }
+      ForEach((state.products ?? []).filter { $0.businessId == workspace }) { item in
+        Text(copy("Product · ", "منتج · ") + item.label).tag("product:" + item.id)
+      }
+      ForEach(chats) { item in
+        Text(copy("Chat · ", "محادثة · ") + item.label).tag("conversation:" + item.id)
+      }
+    }.onChange(of: context) { _, _ in
+      headline = ""
+      offer = ""
+      cta = ""
+    }
+  }
+  @ViewBuilder private func reviewControls(_ proposal: Draft) -> some View {
+    Section(copy("Review video prompt", "مراجعة برومبت الفيديو")) {
+      Text(copy("Edit the exact instructions below. Only a separate price approval starts generation.",
+        "عدّل النص الذي سيصل إلى مولّد الفيديو. لن يبدأ التوليد إلا بعد موافقة منفصلة على السعر.")).appFont(.caption)
+      if proposal.opening != nil {
+        Text(copy("Independent opening", "الافتتاحية المستقلة")).bold()
+        TextEditor(text: $approvedOpening).frame(minHeight: 130)
+      }
+      Text(copy("Main video", "الفيديو الرئيسي")).bold()
+      TextEditor(text: $approvedText).frame(minHeight: 260)
+      if !error.isEmpty { Text(error).foregroundStyle(.red).appFont(.caption) }
+      if approvedText.utf16.count > 2000 || approvedOpening.utf16.count > 2000 {
+        Text(copy("Maximum 2,000 characters per prompt", "الحد الأقصى ٢٠٠٠ حرف لكل نص")).foregroundStyle(.red)
+      }
+      AppButton(copy("Approve prompt and review price", "أوافق على النص وأراجع السعر"), isLoading: busy,
+        isEnabled: !busy && validPrompt(approvedText) && (proposal.opening == nil || validPrompt(approvedOpening))) {
+        var body = pendingBody
+        body["approvePrompt"] = true
+        body["reviewKey"] = proposal.reviewKey
+        body["approvedPrompt"] = approvedText
+        if proposal.opening != nil { body["approvedOpening"] = approvedOpening }
+        Task { await price(body) }
+      }
+      Button(copy("Back to settings", "العودة للإعدادات")) { clearDraft() }
+    }.disabled(busy)
+  }
+  private func validPrompt(_ text: String) -> Bool {
+    text.utf16.count <= 2000 && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+  }
+  private func clearDraft() {
+    error = ""
+    draft = nil
+    pendingBody = [:]
+    approvedText = ""
+    approvedOpening = ""
+  }
   private func prepare(preview: Bool = false) async {
     guard !busy, hasInput else { return }
     var body: [String: Any] = [
@@ -440,11 +524,19 @@ private struct VideoStudio: View {
       "headline": headline, "offer": offer, "cta": cta, "aspect": aspect, "duration": duration,
       "resolution": resolution, "audio": audio, "requestKey": UUID().uuidString.lowercased(),
     ]
+    body["language"] = model.language == "ar" ? "ar" : "en"
+    if tier != "basic" {
+      guard menu?.promptReview == true else {
+        error = copy("Refresh Studio first.", "حدّث الاستوديو أولاً.")
+        return
+      }
+      let parts = context.split(separator: ":")
+      if parts.count == 2 { body[String(parts[0]) + "Id"] = String(parts[1]) }
+    }
     if directed && menu?.takes != nil {
       body["directed"] = true
       body["separateOpening"] = separateOpening
       body["soundtrack"] = soundtrack
-      body["language"] = model.language == "ar" ? "ar" : "en"
       body["clips"] = clips
     }
     if let recording { body["recording"] = recording.base64EncodedString() }
@@ -476,6 +568,25 @@ private struct VideoStudio: View {
     defer { busy = false }
     do {
       var request = body
+      request["draftOnly"] = true
+      let result: Draft = try await model.api.send("POST", path, body: request)
+      guard !result.reviewKey.isEmpty, !result.prompt.isEmpty,
+        (result.opening != nil) == (body["separateOpening"] as? Bool == true) else {
+        throw APIError.message(copy("Incomplete prompt", "نص الفيديو غير مكتمل"))
+      }
+      pendingBody = body
+      approvedText = result.prompt
+      approvedOpening = result.opening ?? ""
+      draft = result
+    } catch { self.error = error.localizedDescription }
+  }
+  private func price(_ body: [String: Any]) async {
+    guard !busy else { return }
+    busy = true
+    error = ""
+    defer { busy = false }
+    do {
+      var request = body
       request["quoteOnly"] = true
       let quote: ServerMediaQuote = try await model.api.send("POST", path, body: request)
       guard quote.budget.availableUsd >= quote.maximumCost else {
@@ -501,7 +612,10 @@ private struct VideoStudio: View {
       busy = false
       poll = UUID()
     }
-    do { _ = try await model.api.data("POST", path, body: body) } catch {
+    do {
+      _ = try await model.api.data("POST", path, body: body)
+      clearDraft()
+    } catch {
       self.error = error.localizedDescription
     }
   }

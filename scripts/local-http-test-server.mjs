@@ -46,7 +46,7 @@ async function releaseLock() {
 }
 
 /** Isolated local AdPilot for HTTP tests. No provider keys and no production database. */
-export async function startLocalHttpTestServer({mockMedia = false, mockAssistant = false, openAIOnly = false, manualInstagram = false, seed} = {}) {
+export async function startLocalHttpTestServer({mockMedia = false, mockStudio = false, mockAssistant = false, openAIOnly = false, manualInstagram = false, seed} = {}) {
   await acquireLock();
   const dir = await mkdtemp(path.join(tmpdir(), "adpilot-http-test."));
   let server;
@@ -105,6 +105,7 @@ export async function startLocalHttpTestServer({mockMedia = false, mockAssistant
         ...(mockAssistant ? {
           NODE_OPTIONS: "--import=./hosted-assistant.mjs", OPENAI_API_KEY: "offline-fixture", ADPILOT_OPENAI_ONLY: "1",
         } : {}),
+        ...(mockMedia && mockStudio ? {ADPILOT_VIDEO_ENABLED:"1",ADPILOT_VIDEO_FAL_KEY:"mock:offline"} : {}),
         ...(mockMedia ? {NODE_OPTIONS:"--import=./offline-media.mjs",FAL_KEY:"offline:fixture"} : {}),
         NODE_ENV: "development",
         ADPILOT_PGLITE_DIR: database,

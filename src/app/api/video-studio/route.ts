@@ -1,3 +1,8 @@
+import {
+  draftProof,
+  resolveBrief,
+  reviewedDirections,
+} from "@/lib/media/prompt-review";
 import { requireCustomer } from "@/lib/auth";
 import { errorJson, json, readJson } from "@/lib/http";
 import { rateLimit } from "@/lib/rate-limit";
@@ -60,18 +65,36 @@ export async function POST(request: Request) {
   const requestKey = b.requestKey;
   let s;
   try {
-    s = requestedVideoSpec({
-      ...b,
-      recorded: b.recording !== undefined,
-      style: b.style ?? "auto",
-    });
+    s = requestedVideoSpec(
+      {
+        ...b,
+        recorded: b.recording !== undefined,
+        style: b.style ?? "auto",
+      },
+      true,
+    );
   } catch {
     return errorJson(
       "Check your scene and video settings. To use photos, select Images in the latest Video Studio.",
       400,
     );
   }
-  if (s.usd && !videoKey()) return errorJson("Paid video is disabled.", 503);
+  if (
+    b.draftOnly !== undefined &&
+    (b.draftOnly !== true ||
+      !s.usd ||
+      [
+        "previewOnly",
+        "authorizePaid",
+        "quoteOnly",
+        "quoteId",
+        "approvePrompt",
+        "approveBoth",
+      ].some((k) => k in b))
+  )
+    return errorJson("Invalid draft request", 400);
+  if (s.usd && !b.draftOnly && !videoKey())
+    return errorJson("Paid video is disabled.", 503);
   if (
     process.env.ADPILOT_RESTORE_VERIFY === "1" ||
     process.env.ADPILOT_TRIAL_PREVIEW === "1"
@@ -81,6 +104,8 @@ export async function POST(request: Request) {
     if (!(await rateLimit("video:check:" + customer, 60, 3600000)).ok)
       return errorJson("Too many requests", 429);
     const sources = await sourceKeys(customer, s);
+    const brief = s.usd ? await resolveBrief(customer, s, b) : undefined;
+    if (brief) s.prompt = brief.brief;
     if (s.style === "auto")
       s.style = chooseStyle(
         [s.headline, s.prompt, s.voiceover, sources.category].join(" "),
@@ -110,7 +135,7 @@ export async function POST(request: Request) {
           sources.keys[0] ? await readUpload(sources.keys[0]) : undefined,
         )
       : undefined;
-    const direction =
+    let direction =
       plan && context
         ? directShots(s, plan, context)
         : await prepareVideoDirection(customer, s);
@@ -127,6 +152,31 @@ export async function POST(request: Request) {
         maximumCost: Number((s.usd + (opening?.spec.usd ?? 0)).toFixed(6)),
         shots: Number(!!opening) + s.clips.length + (s.usd ? 1 : 0),
       });
+    let reviewKey: string | undefined;
+    if (s.usd) {
+      if (!direction) return errorJson("Missing video direction", 400);
+      reviewKey = draftProof({
+        customer,
+        requestKey,
+        s,
+        sources,
+        brief,
+        direction,
+        opening,
+        plan,
+        voiceHash,
+      });
+      if (b.draftOnly === true)
+        return json({
+          prompt: direction,
+          opening: opening?.direction,
+          reviewKey,
+          source: brief?.source,
+        });
+      const approved = reviewedDirections(b, reviewKey, !!opening, s);
+      direction = approved.direction;
+      if (opening && approved.opening) opening.direction = approved.opening;
+    }
     const enqueue = async () => {
       if (
         !(
@@ -167,7 +217,16 @@ export async function POST(request: Request) {
     if (opening)
       return await paidShotPair(
         customer,
-        { studio: s, sources, requestKey, direction, voiceHash, plan, opening },
+        {
+          studio: s,
+          sources,
+          requestKey,
+          reviewKey,
+          direction,
+          voiceHash,
+          plan,
+          opening,
+        },
         opening.spec.usd,
         s.usd,
         b,
@@ -175,7 +234,7 @@ export async function POST(request: Request) {
       );
     return await paidRequest(
       customer,
-      { studio: s, sources, requestKey, direction, voiceHash, plan },
+      { studio: s, sources, requestKey, reviewKey, direction, voiceHash, plan },
       s.usd,
       b,
       enqueue,

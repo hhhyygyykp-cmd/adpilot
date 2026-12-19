@@ -81,6 +81,16 @@ test(
     };
     assert.equal((await call(path, owner)).paidEnabled, false);
     await call(path, other, request, 404);
+    const proposal={...request,tier:"premium",duration:8,style:"auto",directed:true,separateOpening:true,
+      inputMode:"text",prompt:"",references:[],audio:true,language:"ar",draftOnly:true};
+    const draft=await call(path,owner,proposal);
+    assert.ok(draft.reviewKey && draft.prompt.includes(request.headline) && draft.opening.includes(request.headline));
+    assert.equal(draft.quoteId,undefined);
+    await call(path,other,proposal,404);
+    await call(path,owner,{...proposal,authorizePaid:true},400);
+    await call(path,owner,{...proposal,quoteOnly:true},400);
+    await call(path,owner,{...request,draftOnly:true},400);
+    assert.equal((await call(path,owner)).jobs.length,0);
     const paid = { ...request, tier: "economy", quoteOnly: true, prompt: "عطر" };
     await call(path, owner, paid, 400);
     await call(path, owner, { ...paid, inputMode: "text" }, 400);

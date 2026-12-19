@@ -85,6 +85,10 @@ function Generator({ kind, initialPrompt, approved }: { kind: Kind; initialPromp
       const body: Record<string, unknown> = { prompt };
       if (kind !== "video") body.imageSize = imageSize;
       if (kind === "video") {
+        const title = document.documentElement.lang === "ar" ? "هل توافق على نص الفيديو قبل مراجعة السعر؟" : "Approve this video prompt before reviewing the price?";
+        if (!window.confirm(title + "\n\n" + prompt.trim())) return;
+        body.approvePrompt = true;
+        body.approvedPrompt = prompt.trim();
         body.duration = duration;
         body.aspectRatio = aspectRatio;
       }

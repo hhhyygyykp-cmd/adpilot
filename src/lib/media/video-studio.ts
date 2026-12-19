@@ -25,6 +25,12 @@ export async function studioState(customer: string, personal: boolean) {
     `select id,name from businesses where customer_id=$1 and (not $2::boolean or personal_workspace) order by personal_workspace,is_active desc,updated_at desc`,
     [customer, personal],
   );
+  const products=await sql(`select p.id,p.business_id as "businessId",p.name as label from business_products p
+    join businesses b on b.id=p.business_id where b.customer_id=$1 and not $2::boolean and not b.personal_workspace order by p.created_at desc`,[customer,personal]);
+  const conversations=await sql(`select id,business_id as "businessId",left(coalesce(title,''),80) as label from (
+    select id,business_id,title,updated_at,row_number() over(partition by business_id order by updated_at desc) as position
+    from assistant_conversations where customer_id=$1 and archived_at is null and business_id in (select id from businesses where customer_id=$1 and (not $2::boolean or personal_workspace)) and jsonb_array_length(messages)>0
+  ) recent where position<=20 order by updated_at desc`,[customer,personal]);
   const sources = await sql(
     `select id, business_id as "businessId", label, kind from (
     select a.id,a.business_id,a.original_name as label,'asset' as kind,a.created_at from business_assets a
@@ -51,6 +57,8 @@ export async function studioState(customer: string, personal: boolean) {
   );
   return {
     businesses,
+    promptReview: true,
+    products, conversations,
     sources,
     takes,
     jobs,
