@@ -87,7 +87,10 @@ test(
     await call(path, owner, { ...paid, inputMode: "images", references: [] }, 400);
     await call(path, owner, { ...paid, inputMode: "images" }, 503);
     await call(path, owner, { ...paid, references: [] }, 503);
-    const job = await call(path, owner, request, 202);
+    await call(path,owner,{...request,style:"unknown"},400);
+    await call(path,owner,{...request,style:"business",recording:"bogus"},400);
+    await call(path,owner,{...request,style:"auto",voiceover:"مرحبا"},400);
+    const job = await call(path, owner, {...request,style:"luxury"}, 202);
     let video;
     for (let i = 0; i < 40; i++) {
       await new Promise((resolve) => setTimeout(resolve, 500));

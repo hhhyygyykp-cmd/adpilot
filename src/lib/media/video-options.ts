@@ -36,6 +36,19 @@ export const tiers = {
     max: 3,
   },
 };
+export const directions = {
+  luxury: "Luxury: amber rim light, sculpted reflections, velvet shadows, slow orbit and a luminous reveal.",
+  lifestyle: "Lifestyle: natural window light, flowing fabric, lived-in surroundings, energetic match cuts.",
+  business: "Business: precise tracking, architectural depth, cool daylight, clear problem-to-result movement.",
+};
+export type StudioStyle = keyof typeof directions;
+export function chooseStyle(brief: string): StudioStyle {
+  const text = brief.normalize("NFKC").replace(/[\u064b-\u065f\u0640]/g, "");
+  if (/perfume|\boud\b|fragrance|jewel|watch\b|luxury|cosmetic|عطر|عطور|مجوهر|ساعة|ساعات|بخور|عود فاخر|فخام/i.test(text)) return "luxury";
+  if (/\b(apps?|software|saas|agency|office|platform|service[s]?|business|consulting|adpilot|real estate)\b|تطبيق|وكالة|خدمة|خدمات|شركة|عقار|منصة|برنامج|استشار/i.test(text)) return "business";
+  return "lifestyle";
+}
+
 export type Tier = keyof typeof tiers;
 export const uuid = (s: unknown): s is string =>
   typeof s === "string" &&
@@ -89,25 +102,38 @@ export function videoSpec(b: Record<string, unknown>) {
     offer = field("offer", 52),
     cta = field("cta", 44);
   if (!references.length && !prompt) throw Error("Describe the scene");
+  if (b.style !== undefined && b.style !== "auto" &&
+      (typeof b.style !== "string" || !Object.hasOwn(directions, b.style)))
+    throw Error("Invalid style");
+  const style = b.style as StudioStyle | "auto" | undefined;
+  const lockProduct = b.lockProduct ?? false;
+  const recorded = b.recorded ?? false;
+  const voiceover = field("voiceover", 18 * duration);
+  if (typeof lockProduct !== "boolean" || typeof recorded !== "boolean" ||
+      (lockProduct && (references.length !== 1 || tier === "basic")) ||
+      (recorded && audio) || (!style && (recorded || lockProduct || voiceover)) ||
+      (voiceover && !recorded && (!audio || tier !== "premium")))
+    throw Error("Invalid voice or product mode");
+  const sendImages = !lockProduct && references.length > 0;
   const model =
     tier === "basic"
       ? "ffmpeg"
       : tier === "economy"
-        ? references.length
+        ? sendImages
           ? "fal-ai/kling-video/v2.5-turbo/standard/image-to-video"
           : "fal-ai/kling-video/v2.5-turbo/pro/text-to-video"
         : tier === "premium"
-          ? references.length
+          ? sendImages
             ? "fal-ai/veo3.1/fast/reference-to-video"
             : "fal-ai/veo3.1/fast"
           : "fal-ai/kling-video/v2.6/pro/" +
-            (references.length ? "image-to-video" : "text-to-video");
+            (sendImages ? "image-to-video" : "text-to-video");
   // Integer thousandths of a dollar. No voice IDs, extensions, 4K or paid retries.
   const rate =
     tier === "basic"
       ? 0
       : tier === "economy"
-        ? references.length ? 42 : 70
+        ? sendImages ? 42 : 70
         : tier === "professional"
           ? audio
             ? 140
@@ -117,6 +143,7 @@ export function videoSpec(b: Record<string, unknown>) {
             : 100;
   return {
     tier,
+    style, lockProduct, recorded, voiceover,
     businessId: businessId.toLowerCase(),
     references: references.map((id) => id.toLowerCase()),
     duration,
@@ -176,7 +203,24 @@ export function commercialDirection(s: VideoSpec, context: Direction = { previou
   const count = s.references.length;
   const start = s.duration === 5 ? 1 : 2;
   const end = s.duration - start;
+  const style = s.style === "auto" ? chooseStyle(s.prompt + " " + s.headline) : s.style;
+  const narration = s.voiceover && !s.recorded
+    ? 'Speak exactly once in the original language, no translation, clear natural voice over soft music: “' + s.voiceover + '”.'
+    : "";
+  if (s.lockProduct) {
+    // The identity layer never leaves our renderer. A clean plate avoids a second product.
+    return [
+      "Create ONLY a moving background plate. Leave the center empty throughout for a real product added later.",
+      style && directions[style],
+      "Animate the light, shadows and atmosphere at the edges. Keep the camera steady.",
+      s.prompt && "Mood reference only: " + s.prompt,
+      "No products, objects in the center, people, text, packaging, logos or watermarks.",
+      narration || (s.audio && "Ambient sound only."),
+    ].filter(Boolean).join(" ");
+  }
   const instructions = [
+    style && directions[style],
+    narration,
     `Original ${s.aspect} commercial. Follow the customer's brief. Invent a new setting and action, never replay a still ad.`,
     s.prompt && `Customer direction: ${s.prompt}`,
     count > 0 && (s.tier === "premium"
@@ -189,9 +233,9 @@ export function commercialDirection(s: VideoSpec, context: Direction = { previou
     "The action must read even with a locked camera.",
     "If unspecified: " + actionFor(context.subject || s.prompt || s.headline),
     `0–${start}s: hook. ${start}–${end}s: action. ${end}–${s.duration}s: payoff.`,
-    "Unless otherwise directed: " + stories[context.previous % stories.length],
+    !style && "Unless otherwise directed: " + stories[context.previous % stories.length],
     "No zoom-only shots, invented claims, extra logos, lettering or watermarks.",
-    s.audio && "Synchronize sound with action. No unsolicited narration.",
+    s.audio && (narration ? "Synchronize sound." : "Synchronize sound with action. No unsolicited narration."),
   ].filter(Boolean).join(" ");
   // Bound each field independently so a long brief cannot displace either
   // product evidence or history. Context never changes quote or overlay copy.
@@ -201,6 +245,7 @@ export function commercialDirection(s: VideoSpec, context: Direction = { previou
     ["Past goal",context.goal,45],
   ] as const;
   const active = fields.filter(([,v]) => v);
+  if (instructions.length > 2000) return instructions.slice(0, 2000).replace(/[\uD800-\uDBFF]$/, "");
   if (!active.length) return instructions;
   const prefix = count ? " Context only, defer to photos and brief. " : " Context only, defer to the brief. ";
   let room = 2000 - instructions.length - prefix.length -
@@ -215,7 +260,7 @@ export function commercialDirection(s: VideoSpec, context: Direction = { previou
 }
 
 export function videoInput(s: VideoSpec, images: string[], direction?: string) {
-  if (s.tier === "basic" || images.length !== s.references.length)
+  if (s.tier === "basic" || images.length !== (s.lockProduct ? 0 : s.references.length))
     throw Error("Missing video input");
   const prompt = direction || commercialDirection(s);
   if (s.tier === "premium")

@@ -1,5 +1,6 @@
 import Photos
 import PhotosUI
+import UniformTypeIdentifiers
 import SwiftUI
 
 private struct VideoMenu: Decodable {
@@ -75,6 +76,21 @@ private struct VideoStudio: View {
   @State private var aspect = "9:16"
   @State private var resolution = "1080p"
   @State private var audio = false
+  @State private var style = "auto"
+  @State private var lockProduct = false
+  @State private var importVoice = false
+  @State private var recording: Data?
+  @State private var recordingName = ""
+  @State private var voiceover = ""
+  private var scripted: Bool { recording != nil || (tier == "premium" && audio) }
+  private func resetMedia() {
+    references = []
+    usePhotos = false
+    lockProduct = false
+    recording = nil
+    voiceover = ""
+    audio = false
+  }
   @State private var upload: PhotosPickerItem?
   @State private var error = ""
   @State private var busy = false
@@ -126,6 +142,23 @@ private struct VideoStudio: View {
       .toolbar {
         ToolbarItem(placement: .confirmationAction) { Button(copy("Done", "تم")) { dismiss() } }
       }
+      .fileImporter(isPresented: $importVoice, allowedContentTypes: [.mp3, .wav, .mpeg4Audio]) { result in
+        do {
+          let url = try result.get()
+          let scoped = url.startAccessingSecurityScopedResource()
+          defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+          let file = try FileHandle(forReadingFrom: url)
+          defer { try? file.close() }
+          guard let data = try file.read(upToCount: 2_097_153), !data.isEmpty, data.count <= 2_097_152 else {
+            throw APIError.message(copy("Choose a recording up to 2 MB.", "اختر تسجيلاً حتى ٢ ميغابايت."))
+          }
+          recording = data
+          recordingName = url.lastPathComponent
+          audio = false
+          voiceover = ""
+          error = ""
+        } catch { self.error = error.localizedDescription }
+      }
       .refreshable { await refresh() }
       .task(id: poll) {
         await refresh()
@@ -156,8 +189,7 @@ private struct VideoStudio: View {
         Picker(copy("Workspace", "مساحة العمل"), selection: $workspace) {
           ForEach(state.businesses) { Text($0.name).tag($0.id) }
         }.onChange(of: workspace) { _, _ in
-          usePhotos = false
-          references = []
+          resetMedia()
         }
       }
       Picker(copy("Model", "النموذج"), selection: $tier) {
@@ -167,9 +199,7 @@ private struct VideoStudio: View {
           duration = o.durations[0]
           resolution = o.resolutions.last ?? "720p"
           if !o.aspects.contains(aspect) { aspect = "9:16" }
-          usePhotos = false
-          references = []
-          audio = false
+          resetMedia()
         }
       }
       if tier != "basic" && !state.paidEnabled {
@@ -183,10 +213,26 @@ private struct VideoStudio: View {
           Text(copy("Text only", "النص فقط")).tag(false)
           Text(copy("Reference images", "صور مرجعية")).tag(true)
         }.pickerStyle(.segmented)
-          .onChange(of: usePhotos) { _, _ in references = [] }
-        if tier == "economy" {
-          Text(imageMode ? "Kling 2.5 Turbo Standard" : "Kling 2.5 Turbo Pro").appFont(.caption)
+          .onChange(of: usePhotos) { _, _ in references = []; lockProduct = false }
+        if usePhotos {
+          Toggle(copy("Keep original product", "تثبيت المنتج الأصلي"), isOn: $lockProduct)
+            .onChange(of: lockProduct) { _, enabled in
+              if enabled { references = Array(references.prefix(1)) }
+            }
+          if lockProduct {
+            Text(copy("Generate only the background from text. Uses the first photo and text pricing.",
+              "توليد الخلفية فقط مع تثبيت الصورة الأولى بسعر التوليد النصي.")).appFont(.caption)
+          }
         }
+        if tier == "economy" {
+          Text(imageMode && !lockProduct ? "Kling 2.5 Turbo Standard" : "Kling 2.5 Turbo Pro").appFont(.caption)
+        }
+      }
+      Picker(copy("Creative style", "أسلوب الإخراج"), selection: $style) {
+        Text(copy("Auto", "تلقائي حسب الإعلان")).tag("auto")
+        Text(copy("Luxury", "فخامة")).tag("luxury")
+        Text(copy("Lifestyle", "أسلوب حياة")).tag("lifestyle")
+        Text(copy("Business", "أعمال")).tag("business")
       }
       if imageMode {
         photoControls(state, option)
@@ -216,31 +262,62 @@ private struct VideoStudio: View {
       Picker(copy("Resolution", "الدقة"), selection: $resolution) {
         ForEach(option.resolutions, id: \.self) { Text($0).tag($0) }
       }
-      if option.audio { Toggle(copy("Generate audio", "توليد الصوت"), isOn: $audio) }
+      soundControls(option)
       AppButton(
         tier == "basic"
           ? copy("Create video · Free", "إنشاء فيديو · مجاناً")
           : copy("Review maximum price", "راجع التكلفة القصوى"), isLoading: busy,
         isEnabled: !workspace.isEmpty && !busy && (tier == "basic" || state.paidEnabled)
-          && hasInput
+          && hasInput && (!scripted || voiceover.utf16.count <= duration * 18)
       ) {
         Task { await prepare() }
       }
       if !error.isEmpty { Text(error).foregroundStyle(.red).appFont(.caption) }
     }.disabled(busy)
   }
+  @ViewBuilder private func soundControls(_ option: VideoMenu.Option) -> some View {
+    if option.audio && recording == nil {
+      Toggle(copy("Generate audio", "توليد الصوت"), isOn: $audio)
+      if tier == "professional" && audio {
+        Text(copy("For Arabic narration use your recording or Premium.",
+          "للتعليق العربي ارفع تسجيلك أو اختر Premium.")).appFont(.caption)
+      }
+    }
+    if recording == nil {
+      Button { importVoice = true } label: {
+        Label(copy("Add voiceover", "إضافة تسجيل صوتي"), systemImage: "waveform")
+      }.buttonStyle(.borderless)
+      Text("MP3 · WAV · M4A · 2 MB · \(duration)s").appFont(.caption)
+    } else {
+      Text(recordingName).lineLimit(1)
+      Button(copy("Remove voiceover", "إزالة التسجيل")) {
+        recording = nil
+        voiceover = ""
+      }.buttonStyle(.borderless)
+    }
+    if scripted {
+      TextField(recording == nil
+        ? copy("Optional AI narration and subtitles", "نص التعليق المولّد والترجمة (اختياري)")
+        : copy("Optional captions for this recording", "نص التسجيل للعرض على الشاشة (اختياري)"),
+        text: $voiceover, axis: .vertical)
+      Text("\(voiceover.utf16.count)/\(duration * 18)").appFont(.caption)
+        .foregroundStyle(voiceover.utf16.count > duration * 18 ? AppColor.destructive : AppColor.mutedForeground)
+    }
+  }
+
   @ViewBuilder private func photoControls(_ state: VideoMenu, _ option: VideoMenu.Option) -> some View {
+    let maxPhotos = lockProduct ? 1 : option.max
     let sources = state.sources.filter { $0.businessId == workspace }
       .sorted { $0.id == suggestedSource && $1.id != suggestedSource }
     PhotosPicker(selection: $upload, matching: .images) {
       Label(copy("Upload a product photo", "رفع صورة المنتج"), systemImage: "photo.badge.plus")
     }.disabled(workspace.isEmpty || busy)
       .onChange(of: upload) { _, item in
-        if let item { Task { await add(item, limit: option.max) } }
+        if let item { Task { await add(item, limit: maxPhotos) } }
       }
     Text(
       copy("Select a photo or an existing ad", "اختر صورة أو إعلاناً محفوظاً")
-        + " · \(references.count)/\(option.max)"
+        + " · \(references.count)/\(maxPhotos)"
     ).appFont(.caption)
     ScrollView(.horizontal) {
       LazyHStack {
@@ -249,7 +326,7 @@ private struct VideoStudio: View {
             if references.contains(item.id) {
               references.removeAll { $0 == item.id }
             } else {
-              references = Array(references.prefix(option.max - 1)) + [item.id]
+              references = Array(references.prefix(maxPhotos - 1)) + [item.id]
             }
           } label: {
             StudioThumb(item: item).frame(width: 86, height: 94)
@@ -290,22 +367,25 @@ private struct VideoStudio: View {
     }
     do {
       guard let data = try await item.loadTransferable(type: Data.self),
-        let image = UIImage(data: data), let jpeg = image.jpegData(compressionQuality: 0.92)
+        let image = UIImage(data: data), let jpeg = data.starts(with: [137, 80, 78, 71]) ? image.pngData() : image.jpegData(compressionQuality: 0.92)
       else { throw APIError.message(copy("Choose a photo", "اختر صورة")) }
       let id = try await model.uploadProductPhoto(
-        businessId: workspace, data: jpeg, filename: "video-product.jpg")
+        businessId: workspace, data: jpeg, filename: jpeg.starts(with: [137, 80, 78, 71]) ? "video-product.png" : "video-product.jpg")
       references = Array(references.prefix(limit - 1)) + [id]
       await refresh()
     } catch { self.error = error.localizedDescription }
   }
   private func prepare() async {
     guard !busy, hasInput else { return }
-    let body: [String: Any] = [
+    var body: [String: Any] = [
+      "style": style, "lockProduct": imageMode && tier != "basic" && lockProduct,
+      "voiceover": scripted ? voiceover : "",
       "tier": tier, "businessId": workspace, "prompt": prompt,
       "inputMode": imageMode ? "images" : "text", "references": imageMode ? references : [],
       "headline": headline, "offer": offer, "cta": cta, "aspect": aspect, "duration": duration,
       "resolution": resolution, "audio": audio, "requestKey": UUID().uuidString.lowercased(),
     ]
+    if let recording { body["recording"] = recording.base64EncodedString() }
     if tier == "basic" {
       await submit(body)
       return

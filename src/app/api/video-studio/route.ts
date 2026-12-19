@@ -8,7 +8,13 @@ import {
   studioState,
   videoKey,
 } from "@/lib/media/video-studio";
-import { uuid, requestedVideoSpec } from "@/lib/media/video-options";
+import { createHash } from "node:crypto";
+import { decodeVoice } from "@/lib/media/studio-voice";
+import {
+  uuid,
+  requestedVideoSpec,
+  chooseStyle,
+} from "@/lib/media/video-options";
 import { prepareVideoDirection } from "@/lib/media/video-direction";
 import { runVideoWorker } from "@/lib/media/video-worker";
 import { after } from "next/server";
@@ -42,12 +48,18 @@ export async function POST(request: Request) {
   const auth = await requireCustomer(request);
   if ("error" in auth && auth.error) return auth.error;
   const customer = auth.customer.id;
+  if (Number(request.headers.get("content-length")) > 3000000)
+    return errorJson("Recording too large.", 413);
   const b = await readJson<Body>(request);
   if (!b || !uuid(b.requestKey)) return errorJson("Invalid video request");
   const requestKey = b.requestKey;
   let s;
   try {
-    s = requestedVideoSpec(b);
+    s = requestedVideoSpec({
+      ...b,
+      recorded: b.recording !== undefined,
+      style: b.style ?? "auto",
+    });
   } catch {
     return errorJson(
       "Check your scene and video settings. To use photos, select Images in the latest Video Studio.",
@@ -64,6 +76,24 @@ export async function POST(request: Request) {
     if (!(await rateLimit("video:check:" + customer, 60, 3600000)).ok)
       return errorJson("Too many requests", 429);
     const sources = await sourceKeys(customer, s);
+    if (s.style === "auto")
+      s.style = chooseStyle(
+        [s.headline, s.prompt, s.voiceover, sources.category].join(" "),
+      );
+    let voice: Buffer | undefined;
+    if (s.recorded) {
+      if (!(await rateLimit("video:voice:" + customer, 20, 3600000)).ok)
+        return errorJson("Too many recordings", 429);
+      try {
+        voice = await decodeVoice(b.recording, s.duration);
+      } catch {
+        return errorJson(
+          "Use a valid MP3, M4A or WAV recording up to the video length (2 MB maximum).",
+          400,
+        );
+      }
+    }
+    const voiceHash = voice && createHash("sha256").update(voice).digest("hex");
     const direction = await prepareVideoDirection(customer, s);
     const enqueue = async () => {
       if (
@@ -78,7 +108,7 @@ export async function POST(request: Request) {
         return errorJson("Hourly video limit reached.", 429);
       if (!s.usd && !(await rateLimit("video:basic:global", 30, 3600000)).ok)
         return errorJson("Studio busy. Please try later.", 429);
-      const id = await enqueueVideo(customer, s, requestKey, direction);
+      const id = await enqueueVideo(customer, s, requestKey, direction, voice);
       after(async () => {
         await runVideoWorker();
       });
@@ -91,7 +121,7 @@ export async function POST(request: Request) {
     }
     return await paidRequest(
       customer,
-      { studio: s, sources, requestKey, direction },
+      { studio: s, sources, requestKey, direction, voiceHash },
       s.usd,
       b,
       enqueue,

@@ -234,6 +234,95 @@ test("Basic animates a real product with Arabic copy, saved privately without a 
   assert.equal((await studioState(randomUUID(), false)).jobs.length, 0);
   assert.equal((await sql("select id from instagram_publications")).length, 0);
 });
+test("auto and manual directions, single-product lock, narrated and recorded quotes", async () => {
+  const {chooseStyle} = await import("../src/lib/media/video-options.ts");
+  assert.equal(chooseStyle("إعلان عن عطر فاخر"),"luxury");
+  assert.equal(chooseStyle("our new jacket"),"lifestyle");
+  assert.equal(chooseStyle("تطبيق حجز المواعيد"),"business");
+  const line = "عطرك الجديد ينتظرك";
+  for (const style of ["luxury","lifestyle","business"]) {
+    const narrated = videoSpec({...premium,style, audio:true,voiceover:line});
+    const input = videoInput(narrated, ["front","side"]);
+    assert.ok(input.prompt.toLowerCase().includes(style));
+    assert.ok(input.prompt.includes(line));
+    assert.equal(input.generate_audio,true);
+    assert.equal(narrated.usd,1.2);
+    const recorded = videoSpec({...narrated,recorded:true,audio:false});
+    assert.equal(recorded.usd,.8);
+    assert.ok(!videoInput(recorded,["front","side"]).prompt.includes(line));
+    for (const spec of [eco,pro,premium]) {
+      const locked = requestedVideoSpec({...spec,style,lockProduct:true,references:[ref],inputMode:"images"});
+      assert.deepEqual(locked.references,[ref]);
+      assert.equal(locked.model,videoSpec({...spec,references:[]}).model);
+      assert.equal(locked.usd,videoSpec({...spec,references:[]}).usd);
+      const plate=videoInput(locked,[]);
+      assert.match(plate.prompt,/ONLY a moving background/);
+      assert.equal(Object.keys(plate).some(k=>k.includes("image")),false);
+      assert.throws(()=>videoInput(locked,["unwanted"]));
+    }
+  }
+  for(const bad of [{style:"constructor"},{style:"luxury",lockProduct:true},
+    {style:"luxury",voiceover:line},{style:"business",audio:true,recorded:true},
+    {style:"business",audio:true,voiceover:"x".repeat(145)}])
+    assert.throws(()=>videoSpec({...premium,...bad}));
+  assert.throws(()=>videoSpec({...pro,style:"auto",voiceover:line,audio:true}));
+});
+
+test("recorded audio is local, bounded, timed and retained across a worker restart", async () => {
+  const {decodeVoice,captionCues} = await import("../src/lib/media/studio-voice.ts");
+  const wave=path.join(dir,"voice.wav");
+  assert.equal(spawnSync(ffmpeg,["-v","error","-f","lavfi","-i","sine=frequency=400:duration=2",wave]).status,0);
+  const recording=(await readFile(wave)).toString("base64");
+  const voice=await decodeVoice(recording,5);
+  await assert.rejects(decodeVoice("not an audio file",5));
+  await assert.rejects(decodeVoice(recording,1));
+  const voiceover="معك من الفكرة إلى الإعلان كل يوم";
+  const cues=captionCues(voiceover,voice,5);
+  assert.equal(cues.map(c=>c.text).join(" "),voiceover);
+  assert.ok(cues.length>=2 && cues.at(-1).to<=2.2);
+  const spec=videoSpec({...base,style:"business",recorded:true,voiceover});
+  const id=await enqueueVideo(cid,spec,randomUUID(),undefined,voice);
+  const [job]=await sql("select spec from video_studio_jobs where id=$1",[id]);
+  assert.equal(job.spec.recorded,true);
+  assert.ok(!JSON.stringify(job.spec).includes(recording));
+  await runVideoWorker();
+  const result=(await studioState(cid,false)).jobs.find(j=>j.id===id);
+  assert.equal(result.status,"ready");
+  const [file]=await sql("select m.bytes from media_objects m join campaign_creatives c using(storage_key) where c.id=$1",[result.creativeId]);
+  const target=path.join(dir,"recorded.mp4");
+  await writeFile(target,Buffer.from(file.bytes));
+  const info=spawnSync(ffmpeg,["-i",target],{encoding:"utf8"}).stderr;
+  assert.match(info,/Audio: aac/);
+  assert.match(info,/Duration: 00:00:05/);
+  assert.equal(calls,0);
+});
+
+test("all styled edits keep original pixels in locked mode and export timed Arabic copy", async () => {
+  const sharp=(await import("sharp")).default;
+  const {productLayer}=await import("../src/lib/media/studio-edit.ts");
+  const source=await sharp({create:{width:240,height:280,channels:3,background:"white"}})
+    .composite([{input:Buffer.from('<svg width="240" height="280"><rect x="60" y="20" width="120" height="240" fill="#109244"/></svg>')}]).png().toBuffer();
+  const cutout=await sharp(await productLayer(source,false,240,280)).raw().toBuffer();
+  assert.equal(cutout[3],0);
+  assert.deepEqual([...cutout.subarray((140*240+120)*4,(140*240+120)*4+4)],[16,146,68,255]);
+  const samples=[];
+  for(const style of ["luxury","lifestyle","business"]){
+    const spec=videoSpec({...eco,style,lockProduct:true,aspect:"1:1"});
+    const out=path.join(dir,style+".mp4");
+    await writeFile(out,await renderStudio(spec,clip,"",null,source,false));
+    const frames=spawnSync(ffmpeg,["-v","error","-i",out,"-vf","fps=1,scale=180:180","-pix_fmt","rgb24","-f","rawvideo","-"]);
+    assert.equal(frames.status,0);
+    assert.equal(frames.stdout.length,180*180*3*5);
+    const pixel=(i,x,y)=>frames.stdout.subarray(((i*180+y)*180+x)*3,((i*180+y)*180+x)*3+3);
+    for(const i of [0,2,4])assert.ok(pixel(i,90,90)[1]>pixel(i,90,90)[0]+60);
+    const band=i=>frames.stdout.subarray(i*180*180*3,(i*180+44)*180*3);
+    assert.notDeepEqual(band(0),band(4));
+    samples.push(band(4));
+  }
+  assert.notDeepEqual(samples[0],samples[1]);
+  assert.notDeepEqual(samples[1],samples[2]);
+});
+
 async function buy(spec) {
   const key = randomUUID(),
     direction = await prepareVideoDirection(cid, spec),
@@ -255,6 +344,8 @@ async function buy(spec) {
     paidRequest(cid, { ...terms, key: randomUUID() }, spec.usd, approval, send),
     { status: 409 },
   );
+  for(const change of [{voiceHash:"new"},{spec:{...spec,style:"luxury"}},{spec:{...spec,voiceover:"changed"}}])
+    await assert.rejects(paidRequest(cid,{...terms,...change},spec.usd,approval,send),{status:409});
   const submit = () => paidRequest(cid, terms, spec.usd, approval, send);
   const result = await submit();
   await assert.rejects(submit(), { status: 409 });

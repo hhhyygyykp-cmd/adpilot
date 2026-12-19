@@ -53,8 +53,8 @@ export async function studioState(customer: string, personal: boolean) {
 }
 
 export async function sourceKeys(customer: string, s: VideoSpec) {
-  const [business] = await sql<{ name: string }>(
-    `select b.name from businesses b join customers c on b.customer_id=c.id
+  const [business] = await sql<{ name: string; category: string }>(
+    `select b.name,b.category from businesses b join customers c on b.customer_id=c.id
     where b.id=$1 and b.customer_id=$2 and (c.account_type<>'individual' or b.personal_workspace)`,
     [s.businessId, customer],
   );
@@ -76,7 +76,7 @@ export async function sourceKeys(customer: string, s: VideoSpec) {
       return file;
     }),
   );
-  return { keys: files.map(file => file.storage_key), name: business.name,
+  return { keys: files.map(file => file.storage_key), name: business.name, category: business.category,
     precomposed: files.some(file => file.kind === "creative") };
 }
 
@@ -85,6 +85,7 @@ export async function enqueueVideo(
   s: VideoSpec,
   requestKey: string,
   direction?: string,
+  voice?: Buffer,
 ) {
   if (s.usd && !videoKey())
     throw new SpendingError("Paid video is disabled.", 503);
@@ -93,6 +94,11 @@ export async function enqueueVideo(
     .update(JSON.stringify(s))
     .digest("hex");
   async function insert(q: typeof sql, quote?: string) {
+    if (s.recorded !== !!voice) throw new SpendingError("Missing recording.", 400);
+    if (voice) await q(
+      "insert into media_objects (storage_key,mime_type,byte_size,bytes) values ($1,'audio/pcm',$2,$3)",
+      [customer + "/" + id + ".pcm", voice.length, voice],
+    );
     if (quote) {
       await q(
         `insert into fal_generations (id,customer_id,kind,model_id,prompt,settings,cost_usd,quote_id,status)
@@ -104,7 +110,7 @@ export async function enqueueVideo(
           s.prompt,
           JSON.stringify({
             provider: "video-studio",
-            tier: s.tier,
+            tier: s.tier, style: s.style, lockProduct: s.lockProduct, recorded: s.recorded,
             duration: s.duration,
             audio: s.audio,
             resolution: s.resolution,

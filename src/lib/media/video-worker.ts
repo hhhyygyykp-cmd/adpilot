@@ -135,7 +135,7 @@ async function work(j: Claim) {
     try {
       const { keys } = await sourceKeys(j.customer_id, s);
       const images = [];
-      for (const ref of keys) {
+      for (const ref of s.lockProduct ? [] : keys) {
         const image = await sharp(await readUpload(ref), {
           limitInputPixels: 40000000,
         })
@@ -238,12 +238,13 @@ async function work(j: Claim) {
     });
     return;
   }
-  // Recheck ownership for every reference. Only Basic renders a still frame.
+  // Recheck ownership before compositing any original artwork.
   const { keys, name, precomposed } = await sourceKeys(j.customer_id, s);
-  const reference = s.tier === "basic" ? await readUpload(keys[0]) : null;
+  const reference = (s.tier === "basic" || s.lockProduct) ? await readUpload(keys[0]) : null;
   const footage = j.raw_key ? await readUpload(j.raw_key) : null;
   const logo = precomposed ? null : (await loadBrandMedia(j.customer_id, s.businessId)).logo;
-  await save(j, s, await renderStudio(s, footage, name, logo, reference, precomposed));
+  const voice = s.recorded ? await readUpload(j.customer_id + "/" + j.id + ".pcm") : undefined;
+  await save(j, s, await renderStudio(s, footage, name, logo, reference, precomposed, voice));
 }
 let busy = false;
 let timer: ReturnType<typeof setTimeout> | undefined;

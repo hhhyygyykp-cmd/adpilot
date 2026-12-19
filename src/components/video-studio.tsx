@@ -42,6 +42,10 @@ export function VideoStudio({
   const [business, setBusiness] = useState(workspace);
   const [refs, setRefs] = useState<string[]>([]);
   const [usePhotos, setUsePhotos] = useState(false);
+  const [style, setStyle] = useState("auto");
+  const [lockProduct, setLockProduct] = useState(false);
+  const [voiceover, setVoiceover] = useState("");
+  const [recording, setRecording] = useState<{ name: string; bytes: string }>();
   const [tier, setTier] = useState<Tier>("basic");
   const [duration, setDuration] = useState(5),
     [resolution, setResolution] = useState("1080p"),
@@ -57,7 +61,10 @@ export function VideoStudio({
   const [requested, setRequested] = useState<string[]>([]);
   const opt = tiers[tier];
   const imageMode = tier === "basic" || usePhotos;
+  const maxPhotos = lockProduct ? 1 : opt.max;
+  const scripted = !!recording || (audio && tier === "premium");
   function changeMode(images: boolean) {
+    setLockProduct(false);
     setUsePhotos(images);
     setRefs([]);
   }
@@ -104,6 +111,8 @@ export function VideoStudio({
     setDuration(o.durations[0]);
     setResolution(o.resolutions.at(-1)!);
     setAspect(o.aspects.includes(aspect) ? aspect : "9:16");
+    setRecording(undefined);
+    setVoiceover("");
     setAudio(false);
     changeMode(false);
   }
@@ -115,7 +124,7 @@ export function VideoStudio({
       `/api/businesses/${business}/assets`,
       { method: "POST", body: form },
     );
-    setRefs((prev) => [...prev.slice(0, opt.max - 1), assetId]);
+    setRefs((prev) => [...prev.slice(0, maxPhotos - 1), assetId]);
     await refresh();
   }
   async function generate() {
@@ -128,7 +137,10 @@ export function VideoStudio({
       duration,
       resolution,
       aspect,
-      audio,
+      style, lockProduct: imageMode && tier !== "basic" && lockProduct,
+      audio: !recording && audio,
+      voiceover: scripted ? voiceover.trim() : "",
+      recording: recording?.bytes,
       prompt,
       headline,
       offer,
@@ -146,6 +158,7 @@ export function VideoStudio({
   const valid =
     business &&
     (imageMode ? refs.length > 0 : !!prompt.trim()) &&
+    (!scripted || voiceover.length <= duration * 18) &&
     (tier === "basic" || data?.paidEnabled);
   const status: Record<string, string> = {
     queued: "في الانتظار",
@@ -172,6 +185,8 @@ export function VideoStudio({
             value={business}
             onChange={(e) => {
               setBusiness(e.target.value);
+              setRecording(undefined);
+              setVoiceover("");
               changeMode(false);
             }}
           >
@@ -212,9 +227,26 @@ export function VideoStudio({
             </select>
           </label>
         )}
+        <label className="grid gap-2">
+          {t("Creative style", "أسلوب الإخراج")}
+          <select className={field} value={style} onChange={e => setStyle(e.target.value)}>
+            <option value="auto">{t("Auto · match my brief", "تلقائي حسب الإعلان")}</option>
+            <option value="luxury">{t("Luxury · golden light", "فخامة · إضاءة ذهبية")}</option>
+            <option value="lifestyle">{t("Lifestyle · natural movement", "أسلوب حياة · حركة طبيعية")}</option>
+            <option value="business">{t("Business · clean transitions", "أعمال · انتقالات واضحة")}</option>
+          </select>
+        </label>
+        {imageMode && tier !== "basic" && (
+          <label className="text-sm">
+            <input type="checkbox" checked={lockProduct} onChange={e => {
+              setLockProduct(e.target.checked);
+              if(e.target.checked) setRefs(prev => prev.slice(0, 1));
+            }} /> {t("Keep my original product. Generate only the background from text. Uses the first photo and text pricing.", "ثبّت المنتج الأصلي وولّد الخلفية فقط. تُستخدم الصورة الأولى وسعر التوليد النصي.")}
+          </label>
+        )}
         {tier === "economy" && (
           <p className="text-sm text-[var(--muted)]">
-            Kling 2.5 Turbo {imageMode ? "Standard" : "Pro"}
+            Kling 2.5 Turbo {imageMode && !lockProduct ? "Standard" : "Pro"}
           </p>
         )}
         {!imageMode && <p className="text-sm">
@@ -223,7 +255,7 @@ export function VideoStudio({
         {imageMode && (
           <>
             <p className="text-sm">
-              {t("Select a photo or an existing ad", "اختر صورة أو إعلانًا محفوظًا")} · {refs.length}/{opt.max}
+              {t("Select a photo or an existing ad", "اختر صورة أو إعلانًا محفوظًا")} · {refs.length}/{maxPhotos}
             </p>
             {tier !== "basic" && refs.length > 0 && (
               <p className="text-sm text-[var(--muted)]">
@@ -241,7 +273,7 @@ export function VideoStudio({
                     setRefs(
                       refs.includes(x.id)
                         ? refs.filter((r) => r !== x.id)
-                        : [...refs.slice(0, opt.max - 1), x.id],
+                        : [...refs.slice(0, maxPhotos - 1), x.id],
                     )
                   }
                   className="shrink-0 rounded-lg border-2 border-transparent aria-pressed:border-[var(--gold)]"
@@ -333,7 +365,7 @@ export function VideoStudio({
             ))}
           </select>
         </div>
-        {opt.audio && (
+        {opt.audio && !recording && (
           <label>
             <input
               type="checkbox"
@@ -343,6 +375,40 @@ export function VideoStudio({
             {t("Generate audio", "توليد الصوت")}
           </label>
         )}
+        <label className="grid gap-2 text-sm">
+          {t("Your voiceover · MP3, WAV or M4A · up to 2 MB", "تسجيلك الصوتي · MP3 أو WAV أو M4A حتى ٢ ميغابايت")} · {duration}s
+          <input type="file" accept=".mp3,.m4a,.wav" onChange={e => {
+            const file = e.target.files?.[0];
+            e.target.value = "";
+            if (!file) return;
+            void perform(async () => {
+              if(file.size > 2097152 || !file.size) throw Error(t("Choose a recording up to 2 MB.", "اختر تسجيلاً حتى ٢ ميغابايت."));
+              const bytes = await new Promise<string>((resolve,reject) => {
+                const reader = new FileReader();
+                reader.onerror = () => reject(Error(t("Cannot read audio", "تعذّر قراءة الصوت")));
+                reader.onload = () => resolve(String(reader.result).split(",")[1]);
+                reader.readAsDataURL(file);
+              });
+              setRecording({name:file.name,bytes});
+              setAudio(false);
+              setVoiceover("");
+            });
+          }}/>
+        </label>
+        {recording && <button type="button" className={gold}
+          onClick={() => { setRecording(undefined); setVoiceover(""); }}>
+          {t("Remove voiceover", "إزالة التسجيل")} · {recording.name}
+        </button>}
+        {tier === "professional" && audio && <p className="text-sm">
+          {t("For Arabic narration use your recording or Premium.", "للتعليق العربي ارفع تسجيلك أو اختر Premium.")}
+        </p>}
+        {scripted && <label className="grid gap-1 text-sm">
+          {recording ? t("Optional subtitles for your recording", "نص تسجيلك للترجمة على الشاشة (اختياري)") :
+            t("Optional AI voiceover and subtitles · write the exact lines", "تعليق صوتي مولّد مع نص على الشاشة · اكتب الجمل المطلوبة (اختياري)")}
+          <textarea className={field} value={voiceover} maxLength={duration * 18}
+            onChange={e=>setVoiceover(e.target.value)} dir="auto"/>
+          <span>{voiceover.length}/{duration*18}</span>
+        </label>}
         <button
           type="button"
           className="rounded-full bg-[var(--gold)] p-3 text-[var(--ink)] disabled:opacity-40"
