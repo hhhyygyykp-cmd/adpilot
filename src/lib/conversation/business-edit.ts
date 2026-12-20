@@ -34,7 +34,7 @@ export function parseBusinessEdit(text: string): { key: string; value: string } 
 export function businessEditReply(input: {
   key: string | null;
   value: string;
-  language: "en" | "ar";
+  language: import("../types").Language;
 }): string {
   if (!input.key) {
     return input.language === "ar"
@@ -42,7 +42,7 @@ export function businessEditReply(input: {
       : "Tell me what to change. For example: location to Dubai Marina, or products to hoodies and caps.";
   }
   const field = FIELD_LABELS.find((item) => item.key === input.key);
-  const label = field ? field[input.language] : input.key;
+  const label = field ? field[input.language === "ar" ? "ar" : "en"] : input.key;
   return input.language === "ar"
     ? `تم تحديث ${label} إلى ${input.value}. قل لي إن كان هناك شيء آخر.`
     : `Updated the ${label} to ${input.value}. Tell me if something else should change.`;

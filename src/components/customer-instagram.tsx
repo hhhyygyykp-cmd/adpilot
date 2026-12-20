@@ -1,5 +1,6 @@
 "use client";
 
+import { localize } from "@/lib/i18n";
 import { useCallback, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useSession } from "@/components/providers";
@@ -17,7 +18,7 @@ type InstagramPublic = {
 };
 
 export function CustomerInstagramPanel({ businessId }: { businessId: string }) {
-  const { t } = useSession();
+  const { t, language } = useSession();
   const params = useSearchParams();
   const [instagram, setInstagram] = useState<InstagramPublic | null>(null);
   const [error, setError] = useState("");
@@ -74,18 +75,31 @@ export function CustomerInstagramPanel({ businessId }: { businessId: string }) {
     }
   }
 
+  if (!instagram || instagram.status === "not_configured") {
+    return (
+      <section className="panel mt-10 rounded-3xl p-6">
+        <h2 className="text-sm text-[var(--gold)]">Instagram</h2>
+        <p role="status" className="mt-3 text-sm text-[var(--muted)]">
+          {instagram || error ? localize(language, "Instagram is unavailable right now. You can keep creating ads without connecting it.", "ربط إنستغرام غير متاح حاليًا. يمكنك متابعة إعداد إعلانك بدونه.")
+            : t("common.loading")}
+        </p>
+        {!instagram && error && <button type="button" className="mt-3 text-[var(--gold)]"
+          onClick={() => { setError(""); void load().catch(() => setError(t("common.error"))); }}>{t("common.retry")}</button>}
+      </section>
+    );
+  }
   const connected = instagram?.status === "connected";
 
   return (
     <section className="panel mt-10 rounded-3xl p-6">
       <h2 className="text-xs uppercase tracking-[0.18em] text-[var(--gold)]">{t("business.instagram.title")}</h2>
       <p className="mt-3 text-sm text-[var(--muted)]">{t("business.instagram.description")}</p>
-      <p className="mt-2 text-xs text-[var(--muted)]">{instagram?.accessNote || t("business.instagram.neverPublish")}</p>
+      <p className="mt-2 text-xs text-[var(--muted)]">{language === "ar" ? t("business.instagram.neverPublish") : instagram.accessNote || t("business.instagram.neverPublish")}</p>
       {instagram?.appReviewNote ? (
         <p className="mt-2 text-xs text-[var(--muted)]">{instagram.appReviewNote}</p>
       ) : null}
-      {error ? <p className="mt-3 text-sm text-[var(--danger)]">{error}</p> : null}
-      {instagram?.lastError ? <p className="mt-3 text-sm text-[var(--danger)]">{instagram.lastError}</p> : null}
+      {error ? <p role="alert" className="mt-3 text-sm text-[var(--danger)]">{localize(language, "Couldn’t complete the request. Check the Instagram connection.", "تعذّر إتمام العملية. تحقّق من اتصال إنستغرام.")}</p> : null}
+      {instagram?.lastError ? <p className="mt-3 text-sm text-[var(--danger)]">{localize(language, "Couldn’t refresh Instagram. Check your account permissions.", "تعذّر تحديث الربط. تحقّق من أذونات الحساب.")}</p> : null}
       <p className="mt-4 text-sm">
         {connected
           ? `${t("business.instagram.connectedAs")} @${instagram?.username || ""}`

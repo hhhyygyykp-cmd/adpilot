@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
+import { PageState } from "@/components/page-state";
 import { Shell } from "@/components/shell";
 import { useSession } from "@/components/providers";
 import { api } from "@/lib/api-client";
@@ -152,6 +153,7 @@ function AgencySettings() {
     }
   }
 
+  const callbackReady = data && !data.missingSecrets.includes("META_PUBLIC_ORIGIN") && !!data.redirectUri;
   const callbackUsername = displayUsername(params.get("username"));
   const storedUsername = displayUsername(data?.username);
   const shownUsername = storedUsername || callbackUsername;
@@ -175,7 +177,7 @@ function AgencySettings() {
           {t("admin.usernameNote", { username: shownUsername, target: `@${target}` })}
         </p>
       ) : null}
-      {error ? <p className="mt-4 text-sm text-[var(--danger)]">{error}</p> : null}
+      {data && error ? <p role="alert" className="mt-4 text-sm text-[var(--danger)]">{error}</p> : null}
       {data ? (
         <>
           <section className="panel mt-8 rounded-3xl p-6">
@@ -186,15 +188,12 @@ function AgencySettings() {
             <p className="mt-3 text-sm">{t(statusKey(data.status))}</p>
             {data.status === "not_configured" ? (
               <div className="mt-4 rounded-2xl bg-black/25 p-4 text-sm">
-                <p>{t("admin.addSecrets", { names: data.missingSecrets.join(", "), uri: data.redirectUri })}</p>
+                <p>{t("admin.addSecrets")}</p>
                 <ul className="mt-3 space-y-1 font-mono text-xs">
                   {data.missingSecrets.map((name) => (
                     <li key={name}>{name}</li>
                   ))}
                 </ul>
-                <code className="mt-3 block break-all rounded-xl bg-black/30 px-3 py-2 text-xs">
-                  {data.redirectUri}
-                </code>
               </div>
             ) : (
               <p className="mt-3 text-sm text-[var(--muted)]">{t("admin.startOnHosted")}</p>
@@ -217,7 +216,7 @@ function AgencySettings() {
                 label={t("admin.expiresAt")}
                 value={data.tokenExpiresAt ? new Date(data.tokenExpiresAt).toLocaleString() : "—"}
               />
-              <Field label={t("admin.redirectUri")} value={data.redirectUri} />
+              {callbackReady && <Field label={t("admin.redirectUri")} value={data.redirectUri} />}
             </dl>
             <div className="mt-6 flex flex-wrap gap-3">
               <button
@@ -287,28 +286,25 @@ function AgencySettings() {
             </button>
             <code className="mt-4 block break-all rounded-xl bg-black/30 px-3 py-2 text-xs">{t("admin.backupDecryptDoc")}</code>
           </section>
-          <section className="panel mt-6 rounded-3xl p-6">
-            <h2 className="text-xs uppercase tracking-[0.18em] text-[var(--gold)]">{t("admin.setupTitle")}</h2>
+          <details className="panel mt-6 rounded-3xl p-6">
+            <summary className="text-sm font-medium text-[var(--gold)]">{t("admin.setupTitle")}</summary>
             <ol className="mt-4 list-decimal space-y-3 ps-5 text-sm leading-6">
               <li>{t("admin.setup1")}</li>
               <li>{t("admin.setup2")}</li>
-              <li>
+              {callbackReady && <li>
                 {t("admin.setup3")}
                 <code className="mt-2 block break-all rounded-xl bg-black/30 px-3 py-2 text-xs">
                   {data.redirectUri}
                 </code>
-              </li>
+              </li>}
               <li>{t("admin.setup4")}</li>
               <li>{t("admin.setup5")}</li>
               <li>{t("admin.setup6")}</li>
             </ol>
-            <p className="mt-4 text-xs text-[var(--muted)]">
-              {t("admin.redirectUri")}: {data.redirectUri}
-            </p>
-          </section>
+          </details>
         </>
       ) : (
-        <p className="mt-8 text-[var(--muted)]">{t("common.loading")}</p>
+        <PageState error={!!error} />
       )}
     </Shell>
   );

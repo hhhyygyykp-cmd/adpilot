@@ -18,7 +18,7 @@ export function providerRetryAfterSeconds(header: string | null, now = Date.now(
   return Number.isSafeInteger(Math.ceil(seconds)) ? Math.max(1, Math.ceil(seconds)) : 30;
 }
 
-export function chatWaitResponse(error: unknown, language: "en" | "ar"): Response {
+export function chatWaitResponse(error: unknown, language: import("../types").Language): Response {
   if (!(error instanceof ChatWaitError)) throw error;
   const messages: Record<ChatWaitCode, Record<"en" | "ar", string>> = {
     local_test_budget: { en: "The live AI test has reached its approved budget.", ar: "بلغ اختبار الذكاء الاصطناعي الحد المصرّح به." },
@@ -28,7 +28,7 @@ export function chatWaitResponse(error: unknown, language: "en" | "ar"): Respons
     chat_daily_limit: { en: "This account has reached its daily conversation limit.", ar: "بلغ هذا الحساب الحدّ اليومي للمحادثة." },
     chat_wait: { en: "Chat is temporarily limited. You can send your message again after the wait.", ar: "المحادثة متوقفة مؤقتاً. يمكنك إعادة إرسال رسالتك بعد الانتظار." },
   };
-  const message = messages[error.code][language];
+  const message = messages[error.code][language === "ar" ? "ar" : "en"];
   const headers = new Headers({ "cache-control": "private, no-store" });
   if (error.retryAfterSec !== null) headers.set("retry-after", String(error.retryAfterSec));
   return Response.json({ error: message, code: error.code, retryAfterSec: error.retryAfterSec }, { status: 429, headers });

@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { IBM_Plex_Sans_Arabic, Instrument_Serif, Manrope, Noto_Naskh_Arabic } from "next/font/google";
 import { Providers } from "@/components/providers";
-import type { Language } from "@/lib/types";
+import { isLanguage, isRTL } from "@/lib/i18n";
 import { LANG_COOKIE } from "@/lib/types";
 import "./globals.css";
 
@@ -37,11 +37,11 @@ export const metadata: Metadata = {
 
 export default async function RootLayout({ children }: LayoutProps<"/">) {
   const langCookie = (await cookies()).get(LANG_COOKIE)?.value;
-  const language: Language = langCookie === "ar" ? "ar" : "en";
+  const language = isLanguage(langCookie) ? langCookie : "en";
   return (
     <html
       lang={language}
-      dir={language === "ar" ? "rtl" : "ltr"}
+      dir={isRTL(language) ? "rtl" : "ltr"}
       className={`${manrope.variable} ${instrument.variable} ${ibmArabic.variable} ${naskh.variable} h-full antialiased`}
     >
       <body className="min-h-full">

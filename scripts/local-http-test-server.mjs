@@ -99,7 +99,7 @@ export async function startLocalHttpTestServer({mockMedia = false, mockStudio = 
         PATH: process.env.PATH,
         HOME: process.env.HOME,
         TMPDIR: dir,
-        NEXT_TELEMETRY_DISABLED: "1",
+        NEXT_TELEMETRY_DISABLED: "1", ADPILOT_LICENSE_KEY: randomUUID(),
         ...(manualInstagram ? { ADPILOT_META_PUBLISH_APPROVAL: "1" } : {}),
         ...(openAIOnly ? { ADPILOT_OPENAI_ONLY: "1" } : {}),
         ...(mockAssistant ? {

@@ -70,7 +70,7 @@ export function modelConcepts(strategies: StrategyDraft[] | null, recommendedInd
   };
 }
 
-export function conceptIntro(language: "en" | "ar", set: ConceptSet): string {
+export function conceptIntro(language: import("../types").Language, set: ConceptSet): string {
   const single = set.concepts.length === 1;
   if (language === "ar") return single
     ? "راجع الفكرة المقترحة وأكّدها إذا كانت مناسبة."

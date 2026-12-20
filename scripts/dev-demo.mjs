@@ -65,6 +65,7 @@ function call(method, path, body) {
 try {
   const registered = await call("POST", "/api/auth/register", {
     name: "Demo Owner",
+    accountType: "individual",
     email,
     password,
     language: "en",

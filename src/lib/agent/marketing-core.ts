@@ -138,7 +138,7 @@ export type MarketingWrites = {
 export type ToolContext = {
   surface: "business" | "campaign";
   campaignId: string | null;
-  language: "en" | "ar";
+  language: import("../types").Language;
   customerText: string;
   snapshot: MarketingSnapshot;
   writes: MarketingWrites;
@@ -394,7 +394,7 @@ function toolSpecs(): ModelTool[] {
   }));
 }
 
-function degradedReply(reason: string, language: "en" | "ar"): string {
+function degradedReply(reason: string, language: import("../types").Language): string {
   if (language === "ar") {
     if (reason === "paid_generation_not_approved") return "نموذج التسويق غير متاح لأن التوليد المدفوع غير مفعّل لهذا الحساب. لن أقترح استراتيجيات أو عرضاً أو تقويماً، ولن أخترع سعراً أو أشتري وسيطاً. أقدر أحفظ ما تقوله فقط.";
     if (reason === "provider_error") return "تعذر الاتصال بنموذج التسويق. لن أختلق استراتيجيات بدلاً من ذلك. لن أشتري وسيطاً ولن أنشر.";
@@ -530,7 +530,7 @@ function slimModelContext(context: ReturnType<typeof compactMarketingContext>, m
   return copy;
 }
 
-function requestMessages(input: { customerText: string; history: Array<{ role: string; text: string }>; language: "en" | "ar" }, count: number, chars: number, context: unknown): unknown[] {
+function requestMessages(input: { customerText: string; history: Array<{ role: string; text: string }>; language: import("../types").Language }, count: number, chars: number, context: unknown): unknown[] {
   return [
     ...input.history.slice(count ? -count : input.history.length).map((item) => ({ role: item.role === "agent" ? "assistant" : "user", content: item.text.slice(0, chars) })),
     { role: "user", content: JSON.stringify({ language: input.language, context, request: input.customerText, historySummary: input.history.length > count ? conversationContext(input.history, input.customerText, count) : undefined }) },
@@ -548,7 +548,7 @@ function fitsModelRequest(instructions: string, messages: unknown[], tools: Mode
   return Buffer.byteLength(body) <= assistantTransportBytes && estimatedContextTokens(body) <= assistantContextTokens;
 }
 
-function boundedModelInput(input: { customerText: string; history: Array<{ role: string; text: string }>; language: "en" | "ar"; snapshot: MarketingSnapshot }, instructions: string, tools: ModelTool[]): unknown[] {
+function boundedModelInput(input: { customerText: string; history: Array<{ role: string; text: string }>; language: import("../types").Language; snapshot: MarketingSnapshot }, instructions: string, tools: ModelTool[]): unknown[] {
   const full = compactMarketingContext(input.snapshot, input.customerText);
   const candidates = [
     requestMessages(input, tools.length ? 10 : 18, 800, full),
@@ -564,7 +564,7 @@ export async function runMarketingTurn(input: {
   model: MarketingModel | null;
   surface: "business" | "campaign";
   campaignId: string | null;
-  language: "en" | "ar";
+  language: import("../types").Language;
   customerText: string;
   history: Array<{ role: string; text: string }>;
   snapshot: MarketingSnapshot;
@@ -921,7 +921,7 @@ export async function runMarketingTurn(input: {
       const existing = input.snapshot.previousCalendar;
       const revisesVisuals = /change the visual approach|new visual direction|change (?:the )?(?:mood|style)|نوعل|نو[ّ]?ع|فخم|غي[ّ]?ر الأسلوب/iu.test(input.customerText);
       const calendar = safeTitle && dailyCalendar(recurrence, requested, {
-        ...preferences, objective, language: input.language, reviseVisuals: revisesVisuals,
+        ...preferences, objective, language: input.language === "ar" ? "ar" : "en", reviseVisuals: revisesVisuals,
       }, retained, title, input.snapshot);
       const noVisualChange = revisesVisuals && existing && calendar
         && calendar.entries.every((entry, index) => norm(entry.visualDirection) === norm(existing.entries[index]?.visualDirection ?? ""));
@@ -1174,14 +1174,14 @@ function preferenceReply(before: CampaignPreferences, after: CampaignPreferences
   return arabic ? "تمام، هالتفاصيل تخص المسودة الحالية." : "Got it. Those details apply to the current draft.";
 }
 
-function replyFromStrategy(strategies: StrategyDraft[] | null, index: number, language: "en" | "ar"): string | null {
+function replyFromStrategy(strategies: StrategyDraft[] | null, index: number, language: import("../types").Language): string | null {
   const item = strategies?.[index] ?? strategies?.[0];
   if (!item?.title || !item.visualDirection) return null;
   if (language === "ar") return `${item.title}. ${item.headline} ${item.visualDirection} ${item.cta}`.replace(/\s+/g, " ").trim();
   return `${item.title}. ${item.headline} ${item.visualDirection} ${item.cta}`.replace(/\s+/g, " ").trim();
 }
 
-function explicitAgentFailure(reason: string, language: "en" | "ar"): string {
+function explicitAgentFailure(reason: string, language: import("../types").Language): string {
   if (language === "ar") {
     if (reason === "output_token_cap") return "توقف نموذج التسويق لأن حد رموز الإخراج اكتمل قبل رد للعميل. لم يُرسل إعلان.";
     if (reason === "tool_loop_exhausted") return "استمر نموذج التسويق في استدعاء الأدوات ولم يعد رداً للعميل. لم يُرسل إعلان.";

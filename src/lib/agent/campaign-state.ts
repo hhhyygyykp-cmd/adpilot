@@ -60,7 +60,7 @@ export function campaignState(campaign: Campaign, paidGenerationApproved: boolea
 
 const usd = (value: number) => `$${value.toFixed(2)}`;
 
-export function campaignStateReply(state: CampaignState, language: "en" | "ar"): string {
+export function campaignStateReply(state: CampaignState, language: import("../types").Language): string {
   const ar = language === "ar";
   const title = state.headline ? (ar ? `«${state.headline}»` : `“${state.headline}”`) : ar ? "الإعلان" : "your ad";
   const failed = state.lastGenerationFailed

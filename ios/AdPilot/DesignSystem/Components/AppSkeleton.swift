@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct AppSkeleton: View {
+    @Environment(\.locale) private var locale
     var rows = 3
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var dimmed = false
@@ -16,7 +17,7 @@ struct AppSkeleton: View {
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Loading")
+        .accessibilityLabel(locale.language.languageCode?.identifier == "ar" ? "جارٍ التحميل" : "Loading")
         .onAppear {
             guard !reduceMotion else { return }
             withAnimation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true)) {

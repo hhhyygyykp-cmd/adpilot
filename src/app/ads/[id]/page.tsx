@@ -1,5 +1,7 @@
 "use client";
 
+import { PageState } from "@/components/page-state";
+
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
@@ -42,8 +44,7 @@ export default function PublishedAdPage() {
   return (
     <Shell>
       <p className="text-xs uppercase tracking-[0.22em] text-[var(--gold)]">{t("ads.publishedTitle")}</p>
-      {error ? <p className="mt-4 text-sm text-[var(--danger)]">{error}</p> : null}
-      {!campaign && !error ? <p className="mt-8 text-[var(--muted)]">{t("common.loading")}</p> : null}
+      {!campaign && <PageState error={!!error} />}
       {campaign ? (
         <>
           <h1 className="serif mt-3 text-4xl">{campaign.productName || campaign.originalPrompt}</h1>

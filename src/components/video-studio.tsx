@@ -1,5 +1,8 @@
 "use client";
 
+import { localize } from "@/lib/i18n";
+import { PageState } from "./page-state";
+
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
@@ -39,7 +42,7 @@ type State = {
 };
 const path = "/api/video-studio";
 const field =
-  "w-full rounded-xl border border-[var(--line)] bg-[var(--panel)] px-3 py-2.5";
+  "min-h-11 w-full rounded-xl border border-[var(--line)] bg-[var(--ink-soft)] px-3 py-2.5 text-[var(--cream)]";
 const gold = "text-sm font-medium text-[var(--gold)]";
 export function VideoStudio({
   source = "",
@@ -47,10 +50,12 @@ export function VideoStudio({
   initialTitle = "",
   initialOffer = "",
   campaignId = "",
+  initialLibrary = false,
 }) {
   const { language, customer } = useSession();
   const ar = language === "ar",
-    t = (en: string, arabic: string) => (ar ? arabic : en);
+    t = (en: string, arabic: string) => localize(language, en, arabic);
+  const [library, setLibrary] = useState(initialLibrary);
   const [data, setData] = useState<State>();
   const [business, setBusiness] = useState(workspace);
   const [refs, setRefs] = useState<string[]>([]);
@@ -277,16 +282,19 @@ export function VideoStudio({
     if (!signed) return;
     await api(path, { method: "POST", body: JSON.stringify(signed) });
     setReview(undefined);
+    setLibrary(true);
+    document.getElementById("studio-start")?.focus();
     await refresh();
-    document
-      .getElementById("video-gallery")
-      ?.scrollIntoView({ behavior: "smooth" });
   }
   const valid =
     business &&
     (!imageMode || refs.length > 0) &&
     (!scripted || voiceover.length <= duration * 18) &&
     (tier === "basic" || data?.paidEnabled);
+  if (!data) return <PageState error={!!error} retry={() => {
+    setError("");
+    void refresh().catch((err: Error) => setError(err.message));
+  }} />;
   const status: Record<string, string> = {
     queued: "في الانتظار",
     submitting: "جارٍ الإرسال",
@@ -298,7 +306,13 @@ export function VideoStudio({
   };
   return (
     <section className="mx-auto max-w-3xl space-y-6">
-      <h1 id="studio-start" className="serif text-4xl">{t("Video Studio", "استوديو الفيديو")}</h1>
+      <h1 id="studio-start" tabIndex={-1} className="serif text-4xl">{t("Video Studio", "استوديو الفيديو")}</h1>
+      {!review && <div className="view-switch" role="group" aria-label={t("Video Studio", "استوديو الفيديو")}>
+        <button disabled={busy} aria-pressed={!library} onClick={() => setLibrary(false)}>{t("Create", "إنشاء")}</button>
+        <button disabled={busy} aria-pressed={library} onClick={() => setLibrary(true)}>
+          {t("My videos", "فيديوهاتي")}{data.jobs.length > 0 && ` (${data.jobs.length})`}
+        </button>
+      </div>}
       {review ? (
         <fieldset disabled={busy} className="panel grid gap-4 rounded-3xl p-5">
           <h2 className="text-xl">{t("Review video prompt", "مراجعة برومبت الفيديو")}</h2>
@@ -316,44 +330,48 @@ export function VideoStudio({
           </button>
           <button type="button" className={gold} onClick={()=>{setReview(undefined);setError("");}}>{t("Back to settings","العودة للإعدادات")}</button>
         </fieldset>
-      ) : <fieldset disabled={busy} className="panel grid gap-4 rounded-3xl p-5">
+      ) : !library && <fieldset disabled={busy} className="panel grid gap-4 rounded-3xl p-5">
         {data && !data.businesses.length && (
           <Link className={gold} href="/business">
             {t("Open your workspace", "افتح مساحة العمل")}
           </Link>
         )}
         {!!data?.businesses.length && (
+          <label className="grid gap-2">
+            {t("Workspace", "مساحة العمل")}
+            <select
+              className={field}
+              value={business}
+              onChange={(e) => {
+                setBusiness(e.target.value);
+                setContext(""); setPrompt(""); setHeadline(""); setOffer(""); setCta("");
+                setRecording(undefined);
+                setVoiceover("");
+                changeMode(false);
+              }}
+            >
+              {data.businesses.map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name || t("Personal", "شخصي")}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        <label className="grid gap-2">
+          {t("Video model", "نموذج الفيديو")}
           <select
-            aria-label={t("Workspace", "مساحة العمل")}
             className={field}
-            value={business}
-            onChange={(e) => {
-              setBusiness(e.target.value);
-              setContext(""); setPrompt(""); setHeadline(""); setOffer(""); setCta("");
-              setRecording(undefined);
-              setVoiceover("");
-              changeMode(false);
-            }}
+            value={tier}
+            onChange={(e) => selectTier(e.target.value as Tier)}
           >
-            {data.businesses.map((b) => (
-              <option key={b.id} value={b.id}>
-                {b.name || t("Personal", "شخصي")}
+            {Object.entries(tiers).map(([id, o]) => (
+              <option key={id} value={id}>
+                {o.label}
               </option>
             ))}
           </select>
-        )}
-        <select
-          className={field}
-          aria-label={t("Model", "النموذج")}
-          value={tier}
-          onChange={(e) => selectTier(e.target.value as Tier)}
-        >
-          {Object.entries(tiers).map(([id, o]) => (
-            <option key={id} value={id}>
-              {o.label}
-            </option>
-          ))}
-        </select>
+        </label>
         {tier !== "basic" && !data?.paidEnabled && (
           <p className={gold}>
             {t(
@@ -566,7 +584,9 @@ export function VideoStudio({
                 </button>
               ))}
             </div>
-            <input
+            <label className="cursor-pointer rounded-xl border border-dashed border-[var(--gold-deep)] p-3 text-center text-sm text-[var(--gold)] focus-within:ring-2">
+              {t("Upload a product photo", "ارفع صورة المنتج")}
+            <input className="sr-only"
               type="file"
               disabled={!business}
               accept="image/png,image/jpeg,image/webp"
@@ -576,6 +596,7 @@ export function VideoStudio({
                 if (f) void perform(() => upload(f));
               }}
             />
+            </label>
           </>
         )}
         {tier !== "basic" && <label className={gold}>
@@ -590,72 +611,92 @@ export function VideoStudio({
             {data?.conversations?.filter(x=>x.businessId===business).map(x=><option key={x.id} value={"conversation:"+x.id}>{t("Chat · ","محادثة · ")}{x.label}</option>)}
           </select>
         </label>}
+        <h2 className="serif border-t border-[var(--line)] pt-5 text-2xl">{t("Ad copy", "نص الإعلان")}</h2>
         {(tier !== "basic" || directed) && (
-          <textarea
-            className={field}
-            value={prompt}
-            maxLength={900}
-            placeholder={t(
-              "Optional idea. Leave blank for AdPilot to suggest a scene.",
-              "فكرتك اختيارية. اتركها فارغة ليقترح AdPilot المشهد.",
-            )}
-            onChange={(e) => setPrompt(e.target.value)}
-          />
+          <label className="grid gap-2 text-sm">
+            {t("Video idea (optional)", "فكرة الفيديو (اختياري)")}
+            <textarea dir="auto"
+              className={field}
+              value={prompt}
+              maxLength={900}
+              placeholder={t(
+                "Optional idea. Leave blank for AdPilot to suggest a scene.",
+                "فكرتك اختيارية. اتركها فارغة ليقترح AdPilot المشهد.",
+              )}
+              onChange={(e) => setPrompt(e.target.value)}
+            />
+          </label>
         )}
-        <input
-          className={field}
-          value={headline}
-          placeholder={t("Headline", "عنوان الإعلان")}
-          maxLength={70}
-          onChange={(e) => setHeadline(e.target.value)}
-        />
-        <input
-          className={field}
-          value={offer}
-          placeholder={t("Price or offer", "السعر أو العرض")}
-          maxLength={52}
-          onChange={(e) => setOffer(e.target.value)}
-        />
-        <input
-          className={field}
-          value={cta}
-          placeholder={t("Call to action", "دعوة للشراء")}
-          maxLength={44}
-          onChange={(e) => setCta(e.target.value)}
-        />
-        <div className="grid grid-cols-3 gap-2" dir="ltr">
-          <select
-            aria-label="Duration"
+        <label className="grid gap-2 text-sm">
+          {t("Headline", "عنوان الإعلان")}
+          <input dir="auto"
             className={field}
-            value={duration}
-            onChange={(e) => setDuration(Number(e.target.value))}
-          >
-            {opt.durations.map((d) => (
-              <option key={d} value={d}>
-                {d}s
-              </option>
-            ))}
-          </select>
-          <select
-            aria-label="Aspect"
+            value={headline}
+            placeholder={t("e.g. Weekend special", "مثلاً، عرض نهاية الأسبوع")}
+            maxLength={70}
+            onChange={(e) => setHeadline(e.target.value)}
+          />
+        </label>
+        <label className="grid gap-2 text-sm">
+          {t("Price or offer", "السعر أو العرض")}
+          <input dir="auto"
             className={field}
-            value={aspect}
-            onChange={(e) => setAspect(e.target.value)}
-          >
-            {opt.aspects.map((x) => (
-              <option key={x}>{x}</option>
-            ))}
-          </select>
-          <select
-            aria-label="Resolution"
+            value={offer}
+            placeholder={t("e.g. AED 35", "مثلاً، ٣٥ درهمًا")}
+            maxLength={52}
+            onChange={(e) => setOffer(e.target.value)}
+          />
+        </label>
+        <label className="grid gap-2 text-sm">
+          {t("Call to action", "دعوة للشراء")}
+          <input dir="auto"
             className={field}
-            value={resolution}
-            onChange={(e) => setResolution(e.target.value)}
-          >
-            {opt.resolutions.map((x) => (
-              <option key={x}>{x}</option>
-            ))}
-          </select>
+            value={cta}
+            placeholder={t("e.g. Order now", "مثلاً، اطلب الآن")}
+            maxLength={44}
+            onChange={(e) => setCta(e.target.value)}
+          />
+        </label>
+        <h2 className="serif border-t border-[var(--line)] pt-5 text-2xl">{t("Format and audio", "المقاس والصوت")}</h2>
+        <div className="grid gap-3 sm:grid-cols-3">
+          <label className="grid gap-2 text-sm">
+            {t("Duration", "المدة")}
+            <select dir="ltr"
+              className={field}
+              value={duration}
+              onChange={(e) => setDuration(Number(e.target.value))}
+            >
+              {opt.durations.map((d) => (
+                <option key={d} value={d}>
+                  {d}s
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="grid gap-2 text-sm">
+            {t("Aspect ratio", "الأبعاد")}
+            <select dir="ltr"
+              className={field}
+              value={aspect}
+              onChange={(e) => setAspect(e.target.value)}
+            >
+              {opt.aspects.map((x) => (
+                <option key={x}>{x}</option>
+              ))}
+            </select>
+          </label>
+          <label className="grid gap-2 text-sm">
+            {t("Resolution", "الدقة")}
+            <select dir="ltr"
+              className={field}
+              value={resolution}
+              onChange={(e) => setResolution(e.target.value)}
+            >
+              {opt.resolutions.map((x) => (
+                <option key={x}>{x}</option>
+              ))}
+            </select>
+          </label>
         </div>
         {opt.audio && !recording && (
           <label>
@@ -673,7 +714,9 @@ export function VideoStudio({
             "تسجيلك الصوتي · MP3 أو WAV أو M4A حتى ٢ ميغابايت",
           )}{" "}
           · {duration}s
-          <input
+          <span className="cursor-pointer rounded-xl border border-[var(--line)] p-3 text-center text-[var(--gold)] focus-within:ring-2">
+            {t("Choose audio file", "اختر ملفًا صوتيًا")}
+          <input className="sr-only"
             type="file"
             accept=".mp3,.m4a,.wav"
             onChange={(e) => {
@@ -702,6 +745,7 @@ export function VideoStudio({
               });
             }}
           />
+          </span>
         </label>
         {recording && (
           <button
@@ -746,6 +790,9 @@ export function VideoStudio({
             </span>
           </label>
         )}
+        {imageMode && !refs.length && (
+          <p className="text-sm text-[var(--muted)]">{t("Choose or upload a product photo to continue.", "اختر صورة للمنتج أو ارفعها للمتابعة.")}</p>
+        )}
         {directed && (
           <button
             type="button"
@@ -774,13 +821,16 @@ export function VideoStudio({
           {error}
         </p>
       )}
-      <h2 id="video-gallery" className="serif text-2xl">
-        {t("My videos", "فيديوهاتي")}
-      </h2>
-      <button className={gold} onClick={() => perform(refresh)}>
-        {t("Refresh", "تحديث")}
-      </button>
-      {data?.jobs.map((j) => {
+      {library && !review && <>
+      <div className="flex items-center justify-between gap-2">
+        <h2 id="video-gallery" className="serif text-2xl">{t("My videos", "فيديوهاتي")}</h2>
+        <button disabled={busy} className={gold} onClick={() => perform(refresh)}>{t("Refresh", "تحديث")}</button>
+      </div>
+      {data.jobs.length === 0 && <div className="panel rounded-3xl px-4 py-10 text-center">
+        <p className="mb-5 text-[var(--muted)]">{t("Your videos will appear here.", "ستظهر فيديوهاتك هنا.")}</p>
+        <button disabled={busy} className="rounded-full bg-[var(--gold)] px-6 py-3 font-medium text-[var(--ink)]" onClick={() => setLibrary(false)}>{t("Create a video", "أنشئ فيديو")}</button>
+      </div>}
+      {data.jobs.map((j) => {
         const url = "/api/creatives/" + j.creativeId;
         return (
           <article key={j.id} className="panel space-y-3 rounded-2xl p-4">
@@ -789,7 +839,7 @@ export function VideoStudio({
               {ar
                 ? status[j.status]
                 : j.status === "uncertain"
-                  ? "Charge under review. Do not resubmit."
+                  ? t("Charge under review. Do not resubmit.", status.uncertain)
                   : j.status}
             </p>
             {j.review && (
@@ -902,6 +952,7 @@ export function VideoStudio({
           </article>
         );
       })}
+      </>}
     </section>
   );
 }

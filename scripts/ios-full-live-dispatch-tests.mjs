@@ -1,3 +1,4 @@
+import { companyRegistration } from "./registration-fixture.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
@@ -39,7 +40,7 @@ test("Full Live routes new conversations through guarded Luna and identify local
     const origin = `http://127.0.0.1:${port}`;
     server = spawn(process.execPath, ["node_modules/next/dist/bin/next", "dev", "--webpack", "--hostname", "127.0.0.1", "--port", String(port)], {
       cwd: dir, stdio: ["ignore", "pipe", "pipe"],
-      env: { PATH: process.env.PATH, TMPDIR: dir, NEXT_TELEMETRY_DISABLED: "1",
+      env: { PATH: process.env.PATH, TMPDIR: dir, NEXT_TELEMETRY_DISABLED: "1", ADPILOT_LICENSE_KEY: randomUUID(),
         ADPILOT_PGLITE_DIR: path.join(dir, "db"), ADPILOT_LOCAL_TEST_MODE: "full-live",
         ADPILOT_LOCAL_AI_APPROVAL: "1.00", ADPILOT_LOCAL_FULL_LIVE_LEDGER: path.join(dir, "ledger.sqlite"),
         ADPILOT_REFERENCE_IMAGE_EDITS: "1", ADPILOT_SUNBURST_TEXT_IMAGES: "1", ADPILOT_REFERENCE_IMAGE_PROVIDER: "openai",
@@ -76,7 +77,7 @@ test("Full Live routes new conversations through guarded Luna and identify local
     assert.equal(health.runtime.marketingModel, "gpt-6-luna");
     assert.equal(health.runtime.imageModel, "gpt-image-2.6-sunburst");
     const register = (type, language) => request("/api/auth/register", { status: 201,
-      body: { email: `${type}@dispatch.test`, password: "Local-only123!", name: "Fixture Customer", accountType: type, language },
+      body: { email: `${type}@dispatch.test`, password: "Local-only123!", name: "Fixture Customer", ...(type === "company" ? companyRegistration : {accountType:type}), language },
     });
     const owner = await register("company", "ar");
     const individual = await request("/api/auth/login", { body: { email: mediaTester, password } });

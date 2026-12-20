@@ -1,5 +1,6 @@
 "use client";
 
+import { localize } from "@/lib/i18n";
 import { useEffect, useState } from "react";
 import { Shell } from "@/components/shell";
 import { useSession } from "@/components/providers";
@@ -14,10 +15,10 @@ export default function AdminJobsPage() {
   const [page, setPage] = useState<Page>();
   const [request, setRequest] = useState<{ before: string | null }>({ before: null });
   const [state, setState] = useState<"loading" | "ready" | "error">("loading");
-  const money = new Intl.NumberFormat(ar ? "ar-AE" : "en-US", {
+  const money = new Intl.NumberFormat(ar ? "ar-AE" : language, {
     style: "currency", currency: "USD", maximumFractionDigits: 6,
   });
-  const date = new Intl.DateTimeFormat(ar ? "ar-AE" : "en-US", { dateStyle: "medium", timeStyle: "short" });
+  const date = new Intl.DateTimeFormat(ar ? "ar-AE" : language, { dateStyle: "medium", timeStyle: "short" });
   const cost = (amount: number | null) => amount === null ? "—" : money.format(amount);
   const labels: Record<string, string> = ar
     ? { image: "صورة", video: "فيديو", logo: "شعار", queued: "في الانتظار", in_progress: "قيد التنفيذ", completed: "مكتملة", failed: "فشلت" }
@@ -63,16 +64,16 @@ export default function AdminJobsPage() {
               </tr>
             ))}</tbody>
           </table>
-          <p className="p-3 text-xs text-[var(--muted)]">{ar ? "— تعني أن السعر غير مسجّل أو لم تُحسم التكلفة بعد." : "— means no recorded quote or no settled charge yet."}</p>
+          <p className="p-3 text-xs text-[var(--muted)]">{localize(language, "— means no recorded quote or no settled charge yet.", "— تعني أن السعر غير مسجّل أو لم تُحسم التكلفة بعد.")}</p>
         </div>
       )}
-      {state === "loading" && <p role="status" className="mt-6">{ar ? "جارٍ تحميل المهام…" : "Loading jobs…"}</p>}
+      {state === "loading" && <p role="status" className="mt-6">{localize(language, "Loading jobs…", "جارٍ تحميل المهام…")}</p>}
       {state === "error" && <div className="mt-6" role="alert">
-        <p>{ar ? "تعذّر تحميل مهام التوليد." : "Could not load generation jobs."}</p>
-        <button className="mt-2 underline" onClick={() => load(request.before)}>{ar ? "إعادة المحاولة" : "Retry"}</button>
+        <p>{localize(language, "Could not load generation jobs.", "تعذّر تحميل مهام التوليد.")}</p>
+        <button className="mt-2 underline" onClick={() => load(request.before)}>{localize(language, "Retry", "إعادة المحاولة")}</button>
       </div>}
-      {state === "ready" && !page?.jobs.length && <p className="mt-6">{ar ? "لا توجد مهام توليد حتى الآن." : "No generation jobs yet."}</p>}
-      {state === "ready" && page?.next && <button className="mt-4 underline" onClick={() => load(page.next)}>{ar ? "عرض المزيد" : "Load more"}</button>}
+      {state === "ready" && !page?.jobs.length && <p className="mt-6">{localize(language, "No generation jobs yet.", "لا توجد مهام توليد حتى الآن.")}</p>}
+      {state === "ready" && page?.next && <button className="mt-4 underline" onClick={() => load(page.next)}>{localize(language, "Load more", "عرض المزيد")}</button>}
     </Shell>
   );
 }

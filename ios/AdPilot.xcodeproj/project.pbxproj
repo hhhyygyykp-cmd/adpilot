@@ -35,6 +35,7 @@
 		B1000000000000000000002F /* VideoStudio.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1000000000000000000002F /* VideoStudio.swift */; };
 		B1000000000000000000001E /* AdminDashboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1000000000000000000001E /* AdminDashboardView.swift */; };
 		B1000000000000000000001D /* Fonts in Resources */ = {isa = PBXBuildFile; fileRef = F1000000000000000000001D /* Fonts */; };
+		B100000000000000000000EC /* locales.json in Resources */ = {isa = PBXBuildFile; fileRef = F100000000000000000000EC /* locales.json */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -69,6 +70,7 @@
 		F1000000000000000000002F /* VideoStudio.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoStudio.swift; sourceTree = "<group>"; };
 		F1000000000000000000001E /* AdminDashboardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdminDashboardView.swift; sourceTree = "<group>"; };
 		F1000000000000000000001D /* Fonts */ = {isa = PBXFileReference; lastKnownFileType = folder; path = Resources/Fonts; sourceTree = "<group>"; };
+		F100000000000000000000EC /* locales.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = ../src/lib/messages/locales.json; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -119,6 +121,7 @@
 				F1000000000000000000001A /* AdsDashboardView.swift */,
 				F10000000000000000000007 /* Assets.xcassets */,
 				F1000000000000000000001D /* Fonts */,
+				F100000000000000000000EC /* locales.json */,
 				F1000000000000000000001C /* WorkspaceViews.swift */,
 				F1000000000000000000002F /* VideoStudio.swift */,
 				F1000000000000000000001E /* AdminDashboardView.swift */,
@@ -195,6 +198,7 @@
 			files = (
 				B10000000000000000000007 /* Assets.xcassets in Resources */,
 				B1000000000000000000001D /* Fonts in Resources */,
+				B100000000000000000000EC /* locales.json in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -279,7 +283,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 10;
+				CURRENT_PROJECT_VERSION = 13;
 				ADPILOT_PRODUCTION_HOST = adpilot-web-production-580831a5.up.railway.app;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = AdPilot/Info.plist;
@@ -305,7 +309,7 @@
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 10;
+				CURRENT_PROJECT_VERSION = 13;
 				ADPILOT_PRODUCTION_HOST = adpilot-web-production-580831a5.up.railway.app;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = AdPilot/Info.plist;

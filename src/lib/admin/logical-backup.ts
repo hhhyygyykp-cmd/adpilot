@@ -101,7 +101,7 @@ export async function buildLogicalBackup(now = new Date()): Promise<LogicalBacku
       media_objects: tables.includes("media_objects"),
       agency_social_accounts: tables.includes("agency_social_accounts"),
     },
-    sensitiveColumns: ["customers.password_hash", "agency_social_accounts.token_ciphertext", "sessions.csrf_token"],
+    sensitiveColumns: ["customers.password_hash", "company_registrations.sealed_details", "agency_social_accounts.token_ciphertext", "sessions.csrf_token"],
     bytesCompressed: body.byteLength,
   };
 

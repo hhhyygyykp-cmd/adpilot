@@ -1,3 +1,4 @@
+import { companyRegistration } from "./registration-fixture.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { registerHooks } from "node:module";
@@ -92,7 +93,7 @@ test("signing out and back in keeps the conversation and hides it from another c
   const email = `continuity-${Date.now()}@local.test`;
   const password = "testpassword123";
   const created = await api({ ip: "203.0.113.90" }, "POST", "/api/auth/register", {
-    name: "Continuity", email, password, accountType: "company", language: "en",
+    name: "Continuity", email, password, ...companyRegistration, language: "en",
   });
   assert.equal(created.status, 201, JSON.stringify(created.data));
   let session = { ip: "203.0.113.90", token: created.data.token, csrf: created.data.csrf };
@@ -159,7 +160,7 @@ test("hosted iOS turns keep short answers and a new ad uses only its own thread"
 async function register(octet, accountType = "company") {
   const email = `memory-${Date.now()}-${octet}@local.test`;
   const created = await api({ ip: `203.0.113.${octet}` }, "POST", "/api/auth/register", {
-    name: "Memory Test", email, password: "testpassword123", accountType, language: "en",
+    name: "Memory Test", email, password: "testpassword123", ...(accountType === "company" ? companyRegistration : {accountType}), language: "en",
   });
   assert.equal(created.status, 201, JSON.stringify(created.data));
   return { ip: `203.0.113.${octet}`, token: created.data.token, csrf: created.data.csrf };

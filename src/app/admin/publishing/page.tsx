@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { PageState } from "@/components/page-state";
 import { Shell } from "@/components/shell";
 import { useSession } from "@/components/providers";
 import { api } from "@/lib/api-client";
@@ -31,7 +32,7 @@ type Row = {
 export default function AdminPublishingPage() {
   const { t } = useSession();
   const [canPublish, setCanPublish] = useState(false);
-  const [rows, setRows] = useState<Row[]>([]);
+  const [rows, setRows] = useState<Row[] | null>(null);
   const [destination, setDestination] = useState<{ username: string | null; igUserId: string | null }>({
     username: null,
     igUserId: null,
@@ -85,8 +86,8 @@ export default function AdminPublishingPage() {
       <h1 className="serif text-4xl">{t("admin.publishing")}</h1>
       <p className="mt-4 max-w-3xl text-sm text-[var(--muted)]">{t("admin.publishHint")}</p>
       {!canPublish && <a className="mt-3 block underline" href="/admin/settings">{t("admin.publishNeedsConnection")}</a>}
-      {error ? <p className="mt-4 text-sm text-[var(--danger)]">{error}</p> : null}
-      {rows.length === 0 ? (
+      {rows && error ? <p className="mt-4 text-sm text-[var(--danger)]">{error}</p> : null}
+      {!rows ? <PageState error={!!error} /> : rows.length === 0 ? (
         <p className="panel mt-8 rounded-3xl p-6 text-[var(--muted)]">{t("admin.queueEmpty")}</p>
       ) : (
         <ul className="mt-8 grid gap-4">
@@ -95,7 +96,7 @@ export default function AdminPublishingPage() {
               <div className="flex flex-wrap items-start justify-between gap-4">
                 <div>
                   <p className="font-medium">
-                    {row.productName || row.businessName} · {row.kind}
+                    <bdi>{row.productName || row.businessName}</bdi> · {row.kind === "image" ? t("studio.image") : row.kind === "video" ? t("studio.video") : row.kind}
                   </p>
                   <p className="mt-1 text-sm text-[var(--muted)]">
                     {row.businessName} · {row.customerName} · {row.customerEmail}

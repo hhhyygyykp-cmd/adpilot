@@ -1,3 +1,4 @@
+import { companyRegistration } from "./registration-fixture.mjs";
 import assert from "node:assert/strict";
 import sharp from "sharp";
 
@@ -177,12 +178,17 @@ assert.equal(stealPhoto.status, 404);
 const otherList = await other.api("/api/businesses");
 assert.deepEqual(otherList.data.businesses, []);
 
-const omitted = await register(company, {
+const missingType = await company.api("/api/auth/register", "POST", {
+  name: "Missing Type", email: `missing-${stamp}@local.test`, password: "testpassword123",
+});
+assert.equal(missingType.status, 400);
+const organization = await register(company, {
+  ...companyRegistration,
   name: "Company Owner",
   email: `company-${stamp}@local.test`,
   password: "testpassword123",
 });
-assert.equal(omitted.accountType, "company");
+assert.equal(organization.accountType, "company");
 const companyMe = await company.api("/api/auth/me");
 assert.equal(companyMe.data.customer.accountType, "company");
 const companyAd = await company.api("/api/campaigns", "POST", { prompt: macbookPrompt });
@@ -220,6 +226,7 @@ assert.equal(foreign.status, 409);
 
 const firm = client(`203.0.113.${octet + 3}`);
 const firmCustomer = await register(firm, {
+  ...companyRegistration,
   name: "Named Company",
   email: `firm-${stamp}@local.test`,
   password: "testpassword123",

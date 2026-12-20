@@ -18,7 +18,7 @@ async function request(path, { method = "GET", body, session } = {}) {
   return { status: response.status, data: await response.json() };
 }
 
-const credentials = { name: "Test Customer", password: "isolated-fixture-only", language: "en" };
+const credentials = { accountType: "individual", name: "Test Customer", password: "isolated-fixture-only", language: "en" };
 const reserved = await request("/api/auth/register", { method: "POST", body: { ...credentials, email: reservedEmail } });
 assert.equal(reserved.status, 403);
 const registered = await request("/api/auth/register", {

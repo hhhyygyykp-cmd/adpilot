@@ -1,4 +1,4 @@
-export type Language = "en" | "ar";
+export type Language = "en" | "ar" | "zh" | "es" | "fr" | "ur";
 
 export type AccountType = "individual" | "company";
 

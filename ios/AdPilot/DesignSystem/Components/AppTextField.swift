@@ -26,6 +26,7 @@ struct AppTextField: View {
                 .appFont(.body)
                 .foregroundStyle(AppColor.foreground)
                 .textContentType(contentType)
+                .autocorrectionDisabled(isSecure || keyboardType == .emailAddress || keyboardType == .URL)
                 .padding(.horizontal, AppSpacing.sm)
                 .padding(.vertical, 10)
                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)

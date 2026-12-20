@@ -23,6 +23,7 @@ struct AccountView: View {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(name).appFont(.section).accessibilityAddTraits(.isHeader)
                             Text(model.customer?.email ?? "")
+                                .environment(\.layoutDirection, .leftToRight)
                                 .appFont(.caption).foregroundStyle(AppColor.mutedForeground)
                                 .textSelection(.enabled)
                         }
@@ -61,8 +62,9 @@ struct AccountView: View {
                     Picker(copy("Language", "اللغة"), selection: Binding(get: { model.language }, set: { value in
                         Task { await model.saveLanguage(value) }
                     })) {
-                        Text("English").tag("en")
-                        Text("العربية").tag("ar")
+                        ForEach(Copy.languages, id: \.self) { code in
+                            Text(Copy.names[code] ?? code).tag(code)
+                        }
                     }
                     Picker(copy("Appearance", "المظهر"), selection: $appearance) {
                         ForEach(AppAppearance.allCases) { option in
@@ -76,9 +78,9 @@ struct AccountView: View {
                     Button { showAccount = true } label: {
                         WorkspaceRow(icon: "person.crop.circle", title: copy("Account settings", "إعدادات الحساب"), showsDisclosure: true)
                     }.buttonStyle(.plain)
-                    WorkspaceRow(icon: "creditcard", title: copy("Subscriptions", "الاشتراكات"), detail: copy("Coming soon", "قريباً"))
+
                     if model.customer?.isAdmin == true {
-                        Button { model.tab = 5 } label: {
+                        Button { model.showAdmin = true } label: {
                             WorkspaceRow(icon: "checkmark.shield", title: copy("Admin dashboard", "لوحة الإدارة"), showsDisclosure: true)
                         }.buttonStyle(.plain)
                     }
@@ -503,11 +505,19 @@ private struct BrandAssetsView: View {
 private struct WorkspaceInstagramView: View {
     @EnvironmentObject private var model: AppModel
     let businessID: String
+    @State private var loading = true
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: AppSpacing.md) {
-                if let instagram = model.customerInstagram, instagram.status == "connected" {
+                if loading {
+                    AppSkeleton(rows: 2)
+                } else if model.customerInstagram == nil || model.customerInstagram?.status == "not_configured" {
+                    AppEmptyState(systemImage: "link", message: copy("Instagram is unavailable right now. You can still create ads.", "ربط إنستغرام غير متاح حاليًا. يمكنك متابعة إنشاء الإعلانات."),
+                                  actionTitle: copy("Try again", "حاول مجددًا")) {
+                        Task { await refresh() }
+                    }
+                } else if let instagram = model.customerInstagram, instagram.status == "connected" {
                     Text(instagram.username.map { "@\($0)" } ?? copy("Connected", "متصل")).appFont(.section)
                     AppButton(copy("Analyze profile", "حلّل الملف"), role: .outline) {
                         Task { await model.analyzeCustomerInstagram(businessID) }
@@ -516,6 +526,8 @@ private struct WorkspaceInstagramView: View {
                         Task { await model.disconnectCustomerInstagram(businessID) }
                     }
                 } else {
+                    Text(copy("Connect your professional account for insights. We won’t post from your account.", "اربط حسابك الاحترافي لتحليل أدائه. لن ننشر من حسابك."))
+                        .appFont(.secondary).foregroundStyle(AppColor.mutedForeground)
                     AppButton(copy("Connect Instagram", "اربط إنستغرام")) {
                         Task { await model.connectCustomerInstagram(businessID) }
                     }
@@ -525,7 +537,13 @@ private struct WorkspaceInstagramView: View {
         }
         .background(AppColor.background)
         .navigationTitle(copy("Instagram", "إنستغرام"))
-        .task { await model.loadCustomerInstagram(businessID) }
+        .task(id: businessID) { await refresh() }
+    }
+
+    private func refresh() async {
+        loading = true
+        await model.loadCustomerInstagram(businessID)
+        if !Task.isCancelled { loading = false }
     }
 
     private func copy(_ en: String, _ ar: String) -> String { Copy.text(en, ar, language: model.language) }

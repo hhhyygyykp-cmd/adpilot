@@ -1,3 +1,4 @@
+import { isLanguage, localize } from "./i18n";
 import { api } from "./api-client";
 
 export async function confirmGeneration(path:string, body:Record<string,unknown>) {
@@ -5,11 +6,18 @@ export async function confirmGeneration(path:string, body:Record<string,unknown>
     method:"POST",body:JSON.stringify({...body,quoteOnly:true})
   });
   const {quoteId,maximumCost,budget:{availableUsd}} = offer;
-  const ar = document.documentElement.lang === "ar";
-  if (availableUsd < maximumCost) throw new Error(ar ? "الرصيد المتاح لا يكفي لإنشاء الوسائط." : "Insufficient media balance.");
+  const locale = document.documentElement.lang;
+  const language = isLanguage(locale) ? locale : "en";
+  if (availableUsd < maximumCost) throw new Error(localize(language, "Insufficient media balance.", "الرصيد المتاح لا يكفي لإنشاء الوسائط."));
   const after = Number((availableUsd-maximumCost).toFixed(6));
-  if (!window.confirm(ar
-    ? `توافق على إنشاء الوسائط بتكلفة أقصاها $${maximumCost}؟ المتاح $${availableUsd} والمتبقي بعد الحجز $${after}.`
-    : `Approve media generation up to $${maximumCost}? Available $${availableUsd}, after reservation $${after}.`)) return null;
+  const prompt = {
+    ar: `توافق على إنشاء الوسائط بتكلفة أقصاها $${maximumCost}؟ المتاح $${availableUsd} والمتبقي بعد الحجز $${after}.`,
+    en: `Approve media generation up to $${maximumCost}? Available $${availableUsd}, after reservation $${after}.`,
+    zh: `确认生成媒体？最高费用 $${maximumCost}。可用余额 $${availableUsd}，预留后剩余 $${after}。`,
+    es: `¿Autorizas la generación por un máximo de $${maximumCost}? Disponible: $${availableUsd}. Tras la reserva: $${after}.`,
+    fr: `Autoriser la génération pour un maximum de $${maximumCost} ? Disponible : $${availableUsd}. Après réservation : $${after}.`,
+    ur: `کیا آپ زیادہ سے زیادہ $${maximumCost} تک کی منظوری دیتے ہیں؟ دستیاب رقم $${availableUsd}، ریزرو کرنے کے بعد $${after}۔`,
+  };
+  if (!window.confirm(prompt[language])) return null;
   return {...body,authorizePaid:true,quoteId,maximumCost};
 }

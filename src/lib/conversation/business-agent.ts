@@ -17,7 +17,7 @@ export function isNo(text: string): boolean {
   return /^(?:no|nope|لا|لأ)[.!]?$/i.test(text.trim());
 }
 
-export function providerNotice(language: "en" | "ar"): string {
+export function providerNotice(language: import("../types").Language): string {
   return language === "ar"
     ? "المساعد الذكي غير متاح الآن، لذلك أعتمد فقط على ما كتبته."
     : "The smart assistant is unavailable right now, so I’m using only what you told me.";
@@ -106,7 +106,7 @@ export function planBusinessTurn(input: {
   text: string;
   profile: BusinessAgentProfile;
   previousAgentText: string;
-  language: "en" | "ar";
+  language: import("../types").Language;
 }): BusinessTurn {
   const text = input.text.trim();
   const pending = pendingProductAddition(input.previousAgentText);
@@ -177,7 +177,7 @@ export function isMarketingRequest(text: string): boolean {
   return /\b(?:ad(?:vertis(?:e|ing|ement))?s?|campaigns?|marketing|promot(?:e|ion)|more (?:orders|sales|customers)|grow (?:my|our|the) business)\b|إعلان|اعلان|تسويق|حملة|حملات|ترويج|مبيعات/i.test(text);
 }
 
-export function fallbackBusinessReply(input: { text: string; profile: BusinessAgentProfile; updates: Record<string, string>; language: "en" | "ar" }): string {
+export function fallbackBusinessReply(input: { text: string; profile: BusinessAgentProfile; updates: Record<string, string>; language: import("../types").Language }): string {
   const edits = Object.entries(input.updates);
   if (edits.length === 1) return businessEditReply({ key: edits[0][0], value: edits[0][1], language: input.language });
   if (edits.length > 1) {

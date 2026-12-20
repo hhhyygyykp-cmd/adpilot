@@ -1,9 +1,17 @@
 import SwiftUI
 import ImageIO
 
+extension Campaign {
+    var isStudioDraft: Bool {
+        creatives.isEmpty && generationStatus != "generating" &&
+            ["drafting", "brief_ready", "confirmed"].contains(status)
+    }
+}
+
 struct AdsDashboardView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var query = ""
     @State private var filter: Filter = .all
 
     private enum Filter: String, CaseIterable {
@@ -21,7 +29,7 @@ struct AdsDashboardView: View {
             switch self {
             case .all: return true
             case .previews: return !campaign.creatives.isEmpty
-            case .drafts: return campaign.status == "drafting" || campaign.status == "brief_ready"
+            case .drafts: return campaign.isStudioDraft
             }
         }
     }
@@ -31,13 +39,24 @@ struct AdsDashboardView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: AppSpacing.md) {
                     galleryFilter
-                    let results = model.campaigns.filter(filter.includes)
-                    if results.isEmpty {
+                    let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let results = model.campaigns.filter { campaign in
+                        filter.includes(campaign) && (term.isEmpty ||
+                            [campaign.displayName, campaign.originalPrompt, campaign.businessName ?? "", campaign.offer ?? ""]
+                                .contains { $0.localizedStandardContains(term) })
+                    }
+                    if model.campaigns.isEmpty {
                         AppEmptyState(systemImage: "rectangle.stack",
-                                      message: filter == .all ? copy("Your campaigns and saved ads will appear here.", "ستظهر حملاتك وإعلاناتك المحفوظة هنا.")
-                                      : copy("There are no ads in this view.", "لا توجد إعلانات في هذا العرض."),
-                                      actionTitle: filter == .all ? copy("Create an ad", "أنشئ إعلاناً") : nil) {
+                                      message: copy("Your campaigns and saved ads will appear here.", "ستظهر حملاتك وإعلاناتك المحفوظة هنا."),
+                                      actionTitle: copy("Create an ad", "أنشئ إعلاناً")) {
                             model.startAssistant(with: copy("I’d like to create an advertisement.", "أريد إنشاء إعلان."))
+                        }
+                    } else if results.isEmpty {
+                        AppEmptyState(systemImage: "magnifyingglass",
+                                      message: copy("No matching ads.", "لا توجد إعلانات مطابقة."),
+                                      actionTitle: copy("Show all ads", "عرض كل الإعلانات")) {
+                            query = ""
+                            filter = .all
                         }
                     } else {
                         let artwork = results.filter { !$0.creatives.isEmpty }
@@ -78,7 +97,11 @@ struct AdsDashboardView: View {
             }
             .background(AppColor.background)
             .navigationTitle(copy("My Ads", "إعلاناتي"))
+            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always),
+                        prompt: copy("Search ads or stores", "ابحث في الإعلانات والمتاجر"))
+            .scrollDismissesKeyboard(.interactively)
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) { VideoAction(library: true) }
                 ToolbarItem(placement: .topBarTrailing) {
                     NavigationLink {
                         AdsPerformanceView()

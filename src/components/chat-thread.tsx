@@ -1,5 +1,6 @@
 "use client";
 
+import { localize } from "@/lib/i18n";
 import { useEffect, useRef, useState } from "react";
 import type { ChatMessage } from "@/lib/types";
 import { useSession } from "./providers";
@@ -23,15 +24,16 @@ export function ChatThread({
   showSkip?: boolean;
   showSkipRemaining?: boolean;
 }) {
-  const { t } = useSession();
+  const { t, language } = useSession();
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [photo, setPhoto] = useState<File>();
   const [error, setError] = useState("");
-  const end = useRef<HTMLDivElement>(null);
+  const thread = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    end.current?.scrollIntoView({ behavior: "smooth" });
+    const list = thread.current;
+    if (list) list.scrollTop = list.scrollHeight;
   }, [messages.length]);
 
   async function submit(event: React.FormEvent) {
@@ -52,7 +54,12 @@ export function ChatThread({
 
   return (
     <div className="panel grain overflow-hidden rounded-3xl">
-      <div className="max-h-[52vh] space-y-3 overflow-y-auto p-5 md:p-7">
+      <div ref={thread} role="log" aria-live="polite" className="max-h-[52dvh] space-y-3 overflow-y-auto p-5 md:p-7">
+        {messages.length === 0 && !disabled && (
+          <p className="text-sm leading-relaxed text-[var(--muted)]">
+            {localize(language, "What would you like to advertise? Start with a sentence about your product or service.", "ماذا تريد أن تعلن اليوم؟ ابدأ بوصف منتجك أو خدمتك بجملة واحدة.")}
+          </p>
+        )}
         {messages.map((item) => (
           <div
             key={item.id}
@@ -62,13 +69,13 @@ export function ChatThread({
                 : "ms-auto bg-[var(--gold)] text-[var(--ink)]"
             }`}
           >
-            {item.text}
+            <p dir="auto" className="whitespace-pre-wrap">{item.text}</p>
           </div>
         ))}
-        <div ref={end} />
       </div>
       <form onSubmit={submit} className="border-t border-[var(--line)] p-4">
         <textarea
+          dir="auto" aria-label={t("create.placeholder")}
           value={text}
           onChange={(event) => setText(event.target.value)}
           placeholder={t("create.placeholder")}
@@ -109,6 +116,8 @@ export function ChatThread({
                   setBusy(true);
                   try {
                     await onSkip();
+                  } catch (err) {
+                    setError(err instanceof Error ? err.message : t("common.error"));
                   } finally {
                     setBusy(false);
                   }
@@ -126,6 +135,8 @@ export function ChatThread({
                   setBusy(true);
                   try {
                     await onSkipRemaining();
+                  } catch (err) {
+                    setError(err instanceof Error ? err.message : t("common.error"));
                   } finally {
                     setBusy(false);
                   }
@@ -141,7 +152,7 @@ export function ChatThread({
             disabled={busy || disabled || !text.trim()}
             className="rounded-full bg-[var(--gold)] px-5 py-2 text-sm font-medium text-[var(--ink)] disabled:opacity-40"
           >
-            {t("create.send")}
+            {t(busy ? "common.loading" : "create.send")}
           </button>
         </div>
       </form>

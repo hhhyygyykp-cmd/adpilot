@@ -16,9 +16,9 @@ struct AssistantTab: View {
                     .id(id)
                 }
             } else if let error {
-                VStack {
-                    Text(error)
-                    Button(Copy.text("Retry", "أعد المحاولة", language: model.language)) { Task { await load() } }
+                AppEmptyState(systemImage: "exclamationmark.bubble",
+                              message: error, actionTitle: Copy.text("Retry", "أعد المحاولة", language: model.language)) {
+                    Task { await load() }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(AppColor.background)
@@ -803,7 +803,7 @@ struct AssistantConversationPicker: View {
                 } catch { if !Task.isCancelled { self.error = true } }
             }
         }
-        .environment(\.layoutDirection, model.language == "ar" ? .rightToLeft : .leftToRight)
+        .environment(\.layoutDirection, Copy.rtl(model.language) ? .rightToLeft : .leftToRight)
     }
 
     private func row(_ item: AssistantConversationSummary) -> some View {
@@ -909,7 +909,7 @@ struct AssistantMemoryView: View {
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button(copy("Done", "تم")) { dismiss() } } }
             .task { await load() }
         }
-        .environment(\.layoutDirection, model.language == "ar" ? .rightToLeft : .leftToRight)
+        .environment(\.layoutDirection, Copy.rtl(model.language) ? .rightToLeft : .leftToRight)
     }
 
     private func memoryField(_ label: String, _ value: Binding<String>, hint: String = "") -> some View {

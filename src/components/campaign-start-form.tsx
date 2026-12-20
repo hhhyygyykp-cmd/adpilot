@@ -1,5 +1,6 @@
 "use client";
 
+import { localize } from "@/lib/i18n";
 import Image from "next/image";
 import { useEffect, useId, useState, type FormEvent } from "react";
 import { useSession } from "@/components/providers";
@@ -11,7 +12,8 @@ export function CampaignStartForm({ businessId, onStart, className }: {
   onStart: (campaign: Campaign) => void;
   className: string;
 }) {
-  const { t } = useSession();
+  const { t, language } = useSession();
+  const [showPhotos, setShowPhotos] = useState(false);
   const photoId = useId();
   const [prompt, setPrompt] = useState("");
   const [assets, setAssets] = useState<BusinessAsset[]>([]);
@@ -67,16 +69,23 @@ export function CampaignStartForm({ businessId, onStart, className }: {
   const selected = assets.find((asset) => asset.id === selectedId);
   return (
     <form onSubmit={start} className={className}>
+      <label htmlFor={`${photoId}-brief`} className="font-medium">{t("create.briefLabel")}</label>
       <textarea
-        aria-label={t("create.briefLabel")}
+        id={`${photoId}-brief`} dir="auto"
         value={prompt}
         disabled={busy}
         onChange={(event) => setPrompt(event.target.value)}
-        placeholder={t("home.placeholder")}
-        rows={5}
-        className="w-full resize-none bg-transparent text-lg outline-none placeholder:text-[var(--muted)]"
+        placeholder={localize(language, "For example, a weekend ad for our AED 35 smash burger meal", "مثلاً، إعلان لوجبة سماش برغر بسعر ٣٥ درهمًا")}
+        rows={3}
+        className="mt-3 block w-full resize-y rounded-xl border border-[var(--line)] bg-[var(--ink-soft)] p-3"
       />
-      <fieldset disabled={busy} className="border-t border-[var(--line)] pt-4">
+      <button type="button" disabled={busy} aria-expanded={showPhotos} aria-controls={`${photoId}-photos`}
+        onClick={() => setShowPhotos(!showPhotos)}
+        className="mt-2 flex min-h-11 max-w-full items-center gap-2 text-start text-sm text-[var(--gold)]">
+        <span aria-hidden="true" className="text-xl">{showPhotos ? "−" : "+"}</span>
+        {file || selectedId ? t("create.selectedProductPhoto") : (localize(language, "Add product photo (optional)", "إضافة صورة المنتج (اختياري)"))}
+      </button>
+      <fieldset hidden={!showPhotos} id={`${photoId}-photos`} disabled={busy} className="border-t border-[var(--line)] pt-4">
         <label htmlFor={photoId} className="text-sm font-medium">{t("create.productPhoto")}</label>
         <p id={`${photoId}-hint`} className="mt-1 text-sm text-[var(--muted)]">{t("create.productPhotoHint")}</p>
         <div className="mt-3 flex flex-wrap items-center gap-3">
@@ -105,14 +114,25 @@ export function CampaignStartForm({ businessId, onStart, className }: {
               event.target.value = "";
             }} />
           </label>
+          {(file || selectedId) && (
+            <button type="button" onClick={() => { setFile(null); setSelectedId(""); }}
+              className="min-h-11 text-sm text-[var(--muted)] underline underline-offset-4">
+              {localize(language, "Remove selection", "إلغاء اختيار الصورة")}
+            </button>
+          )}
         </div>
         {assetError ? <p className="mt-2 text-sm text-[var(--muted)]">{t("create.photosUnavailable")}</p> : null}
       </fieldset>
       {error ? <p role="alert" className="mt-3 text-sm text-[var(--danger)]">{error}</p> : null}
-      <div className="mt-5 flex justify-end">
+      <div className="mt-2 flex flex-col gap-3 border-t border-[var(--line)] pt-4 sm:flex-row sm:items-center sm:justify-between">
+        <p className="text-sm text-[var(--muted)]" aria-live="polite">
+          {prompt.trim().length < 3
+            ? (localize(language, "Enter at least 3 characters to start your draft.", "اكتب ٣ أحرف على الأقل لبدء المسودة."))
+            : (localize(language, "You’ll review the price before any paid generation.", "ستراجع السعر قبل أي توليد مدفوع."))}
+        </p>
         <button type="submit" disabled={busy || prompt.trim().length < 3}
           className="rounded-full bg-[var(--gold)] px-6 py-3 text-sm font-medium text-[var(--ink)] disabled:opacity-40">
-          {busy ? t("common.loading") : t("home.create")}
+          {busy ? t("common.loading") : (localize(language, "Start draft", "ابدأ المسودة"))}
         </button>
       </div>
     </form>

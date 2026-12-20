@@ -365,7 +365,7 @@ export function asksForCampaignProgress(value: string): boolean {
     || /^(?:(?:وين|اين|فين) (?:صار |راح )?(?:ال)?(?:اعلان|صور[ةه]|تصميم|مسود[ةه]|تكلف[ةه]|معاين[ةه])(?: تبعي| حقي| الحين| هلا)?|(?:وريني|ورجيني|فرجيني|اعرض(?: لي)?|افتح|ابعت(?: لي)?) (?:ال)?(?:اعلان|صور[ةه]|تصميم|مسود[ةه]|تكلف[ةه])|(?:شو|ايش|وش|ماذا) (?:صار|الخطو[ةه] (?:الجاي[ةه]|التالي[ةه])|بعدين|بعد هيك)|(?:خلص|جهز|صار جاهز) (?:ال)?(?:اعلان|تصميم)|متى (?:يجهز|يخلص|بيجهز)(?: (?:ال)?اعلان)?|(?:ال)?اعلان)$/u.test(said);
 }
 
-export function draftReviewReply(language: "en" | "ar", status: "brief_ready" | "confirmed" | "preview"): string {
+export function draftReviewReply(language: import("../types").Language, status: "brief_ready" | "confirmed" | "preview"): string {
   if (status === "preview") return language === "ar" ? "افتح بطاقة معاينة الإعلان في هذه المحادثة." : "Open the ad preview card in this conversation.";
   return status === "confirmed"
     ? language === "ar" ? "افتح بطاقة الإعلان هنا واضغط «راجع تكلفة الصورة» لمراجعة السعر قبل الموافقة." : "Open the ad card here and tap Review image quote to see the cost before you approve."
@@ -441,7 +441,7 @@ function verifiedSubject(data: Record<string, unknown>, snapshot: MarketingSnaps
   }
 }
 
-export function validateCampaignProposal(raw: unknown, snapshot: MarketingSnapshot, request: string, language: "en" | "ar", previousRequests: string[] = [], subjectContext: string[] = [], changedFields: ReadonlySet<string> = new Set(), native = false) {
+export function validateCampaignProposal(raw: unknown, snapshot: MarketingSnapshot, request: string, language: import("../types").Language, previousRequests: string[] = [], subjectContext: string[] = [], changedFields: ReadonlySet<string> = new Set(), native = false) {
   const data = record(raw);
   if (requestsBothProducts(request) && selectedCatalogProducts(snapshot, request).length !== 2) return { error: "ambiguous_product" } as const;
   if (!data) return { error: "missing_brief" } as const;

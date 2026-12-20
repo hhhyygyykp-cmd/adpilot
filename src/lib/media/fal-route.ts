@@ -17,7 +17,10 @@ export async function handleFalRoute(request: Request, kind: FalKind) {
   try {
     if (request.method === "GET") {
       const requestId = new URL(request.url).searchParams.get("requestId")?.trim();
-      if (!requestId) return json(await falAccount(auth.customer.id, kind));
+      if (!requestId) return json({
+        ...await falAccount(auth.customer.id, kind),
+        available: process.env.ADPILOT_OPENAI_ONLY !== "1" && !process.env.ADPILOT_LOCAL_TEST_MODE && !falKeyProblem(readFalKey()),
+      });
       const job = await syncFalGeneration(auth.customer.id, kind, requestId);
       return json({ job, budget: await falBudget(auth.customer.id) });
     }

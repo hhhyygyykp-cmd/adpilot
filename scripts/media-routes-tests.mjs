@@ -1,3 +1,4 @@
+import { companyRegistration } from "./registration-fixture.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { startLocalHttpTestServer } from "./local-http-test-server.mjs";
@@ -13,7 +14,7 @@ test("studio routes require a matching one-use quote; rejected and ambiguous sub
     assert.equal(response.status,status,path+" "+(result.error??""));
     return result;
   }
-  const owner=await post("/api/auth/register",{email:"studio@local.test",language:"en",name:"Studio",password:"isolated-local-only"},null,201);
+  const owner=await post("/api/auth/register",{...companyRegistration,email:"studio@local.test",language:"en",name:"Studio",password:"isolated-local-only"},null,201);
   const image="/api/generate-image", logo="/api/generate-logo", video="/api/generate-video";
   async function approve(path,prompt) {
     const review=path===video?{approvePrompt:true,approvedPrompt:prompt}:{};

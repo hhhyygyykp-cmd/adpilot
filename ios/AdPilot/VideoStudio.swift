@@ -38,12 +38,21 @@ struct VideoAction: View {
   var workspace: String? = nil
   var conversationId: String? = nil
   var home = false
+  var row = false
+  var library = false
   @State private var open = false
   var body: some View {
     Button {
       open = true
     } label: {
       if home {
+        StudioShortcut(icon: "play.rectangle.fill",
+                       title: Copy.text("Video Studio", "استوديو الفيديو", language: model.language),
+                       detail: Copy.text("Create or watch", "أنشئ أو شاهد", language: model.language))
+      } else if library {
+        Image(systemName: "play.rectangle.on.rectangle")
+          .accessibilityLabel(Copy.text("My videos", "فيديوهاتي", language: model.language))
+      } else if row {
         WorkspaceRow(
           icon: "film",
           title: Copy.text("Video Studio", "استوديو الفيديو", language: model.language),
@@ -56,7 +65,7 @@ struct VideoAction: View {
       }
     }.buttonStyle(.plain)
       .sheet(isPresented: $open) {
-        VideoStudio(campaign: campaign, source: source, workspace: workspace, conversationId: conversationId)
+        VideoStudio(campaign: campaign, source: source, workspace: workspace, conversationId: conversationId, library: library)
       }
   }
 }
@@ -64,6 +73,7 @@ struct VideoAction: View {
 private struct VideoStudio: View {
   @EnvironmentObject private var model: AppModel
   @Environment(\.dismiss) private var dismiss
+  @State private var showLibrary: Bool
   @State private var menu: VideoMenu?
   @State private var workspace: String
   private let suggestedSource: String?
@@ -129,7 +139,8 @@ private struct VideoStudio: View {
     let quote: ServerMediaQuote
     let details: String?
   }
-  init(campaign: Campaign?, source: String?, workspace: String?, conversationId: String?) {
+  init(campaign: Campaign?, source: String?, workspace: String?, conversationId: String?, library: Bool = false) {
+    _showLibrary = State(initialValue: library)
     _workspace = State(initialValue: campaign?.businessId ?? workspace ?? "")
     let selected =
       source ?? campaign?.productPhotoAssetId ?? campaign?.referenceAssetIds.first
@@ -153,20 +164,44 @@ private struct VideoStudio: View {
       List {
         if let draft {
           reviewControls(draft)
-        } else if let menu, let option = menu.options.first(where: { $0.id == tier }) {
-          controls(menu, option)
-          Section(copy("My videos", "فيديوهاتي")) {
-            if menu.jobs.isEmpty { Text(copy("No videos yet", "لا توجد فيديوهات بعد")) }
-            ForEach(menu.jobs) { job in
-              StudioResult(job: job)
+        } else if let menu {
+          if showLibrary {
+            if !error.isEmpty { Text(error).foregroundStyle(AppColor.destructive) }
+            if menu.jobs.isEmpty {
+              AppEmptyState(systemImage: "film",
+                            message: copy("Your videos will appear here.", "ستظهر فيديوهاتك هنا."),
+                            actionTitle: copy("Create a video", "أنشئ فيديو")) { showLibrary = false }
+                .listRowBackground(Color.clear)
             }
+            ForEach(menu.jobs) { job in StudioResult(job: job) }
+          } else if let option = menu.options.first(where: { $0.id == tier }) {
+            controls(menu, option)
           }
         } else if error.isEmpty {
           ProgressView()
         }
-        if menu == nil && !error.isEmpty { Text(error).foregroundStyle(.red) }
+        if menu == nil && !error.isEmpty {
+          AppEmptyState(systemImage: "film", message: error,
+                        actionTitle: copy("Try again", "حاول مجددًا")) {
+            error = ""
+            Task { await refresh() }
+          }
+        }
+      }
+      .id(showLibrary)
+      .safeAreaInset(edge: .top, spacing: 0) {
+        if draft == nil, let menu {
+          Picker(copy("Video Studio", "استوديو الفيديو"), selection: $showLibrary) {
+            Text(copy("Create", "إنشاء")).tag(false)
+            Text(copy("My videos", "فيديوهاتي") + (menu.jobs.isEmpty ? "" : " (\(menu.jobs.count))")).tag(true)
+          }
+          .pickerStyle(.segmented).disabled(busy)
+          .padding(.horizontal, AppSpacing.lg).padding(.vertical, AppSpacing.xs)
+          .background(AppColor.background)
+        }
       }
       .scrollContentBackground(.hidden).background(AppColor.background)
+      .scrollDismissesKeyboard(.interactively)
       .navigationTitle(copy("Video Studio", "استوديو الفيديو")).navigationBarTitleDisplayMode(
         .inline
       )
@@ -216,108 +251,130 @@ private struct VideoStudio: View {
     }
   }
   @ViewBuilder private func controls(_ state: VideoMenu, _ option: VideoMenu.Option) -> some View {
-    Section {
-      if state.businesses.count > 1 {
-        Picker(copy("Workspace", "مساحة العمل"), selection: $workspace) {
-          ForEach(state.businesses) { Text($0.name).tag($0.id) }
-        }.onChange(of: workspace) { _, _ in
-          resetMedia()
-          context = ""
-          prompt = ""
-          headline = ""
-          offer = ""
-          cta = ""
-        }
-      }
-      Picker(copy("Model", "النموذج"), selection: $tier) {
-        ForEach(state.options) { Text($0.label).tag($0.id) }
-      }.onChange(of: tier) { _, id in
-        if let o = state.options.first(where: { $0.id == id }) {
-          duration = o.durations[0]
-          resolution = o.resolutions.last ?? "720p"
-          if !o.aspects.contains(aspect) { aspect = "9:16" }
-          resetMedia()
-        }
-      }
-      if tier != "basic" && !state.paidEnabled {
-        Text(
-          copy(
-            "Paid video is off. Basic is available.", "الفيديو المدفوع متوقف. يمكنك استخدام Basic.")
-        ).appFont(.caption)
-      }
-      if tier != "basic" {
-        Picker(copy("Create from", "إنشاء من"), selection: $usePhotos) {
-          Text(copy("Text only", "النص فقط")).tag(false)
-          Text(copy("Reference images", "صور مرجعية")).tag(true)
-        }.pickerStyle(.segmented)
-          .onChange(of: usePhotos) { _, _ in references = []; lockProduct = false; separateOpening = false; clips = [] }
-        if usePhotos {
-          Toggle(copy("Keep original product", "تثبيت المنتج الأصلي"), isOn: $lockProduct)
-            .onChange(of: lockProduct) { _, enabled in
-              if enabled { references = Array(references.prefix(1)); separateOpening = false }
-            }
-          if lockProduct {
-            Text(copy("Generate only the background from text. Uses the first photo and text pricing.",
-              "توليد الخلفية فقط مع تثبيت الصورة الأولى بسعر التوليد النصي.")).appFont(.caption)
+    Group {
+      Section(copy("Video style", "أسلوب الفيديو")) {
+        if state.businesses.count > 1 {
+          Picker(copy("Workspace", "مساحة العمل"), selection: $workspace) {
+            ForEach(state.businesses) { Text($0.name).tag($0.id) }
+          }.onChange(of: workspace) { _, _ in
+            resetMedia()
+            context = ""
+            prompt = ""
+            headline = ""
+            offer = ""
+            cta = ""
           }
         }
-        if tier == "economy" {
-          Text(imageMode && !lockProduct ? "Kling 2.5 Turbo Standard" : "Kling 2.5 Turbo Pro").appFont(.caption)
+        Picker(copy("Model", "النموذج"), selection: $tier) {
+          ForEach(state.options) { Text($0.label).tag($0.id) }
+        }.onChange(of: tier) { _, id in
+          if let o = state.options.first(where: { $0.id == id }) {
+            duration = o.durations.first ?? duration
+            resolution = o.resolutions.last ?? "720p"
+            if !o.aspects.contains(aspect) { aspect = o.aspects.first ?? aspect }
+            resetMedia()
+          }
         }
-      }
-      Picker(copy("Creative style", "أسلوب الإخراج"), selection: $style) {
-        Text(copy("Auto", "تلقائي حسب الإعلان")).tag("auto")
-        Text(copy("Luxury", "فخامة")).tag("luxury")
-        Text(copy("Lifestyle", "أسلوب حياة")).tag("lifestyle")
-        Text(copy("Business", "أعمال")).tag("business")
-      }
-      if imageMode {
-        photoControls(state, option)
-      } else {
-        Text(copy("AdPilot drafts the scene from your workspace or chosen conversation. You can edit it before approval.", "يكتب AdPilot المشهد من معلومات متجرك أو المحادثة التي تختارها. تقدر تعدّله قبل الموافقة."))
-          .appFont(.caption)
-      }
-      editControls(state)
-      if tier != "basic" || directed {
-        if imageMode && !references.isEmpty {
-          Text(copy(
-            "Use clear product views. We use relevant catalog details and past campaigns to plan a new scene. Check details and logos before publishing.",
-            "اختر صورًا واضحة للمنتج. نستفيد من الكتالوج وحملاتك السابقة عند توفرها لابتكار مشهد جديد. راجع التفاصيل والشعار قبل النشر."
-          )).appFont(.caption)
+        if tier != "basic" && !state.paidEnabled {
+          Text(
+            copy(
+              "Paid video is off. Basic is available.", "الفيديو المدفوع متوقف. يمكنك استخدام Basic.")
+          ).appFont(.caption)
         }
-        if tier != "basic" { contextControls(state) }
-        TextField(
-          copy("Optional idea. Leave blank for AdPilot.", "فكرتك اختيارية. اتركها فارغة ليكتبها AdPilot."), text: $prompt, axis: .vertical)
+        if tier != "basic" {
+          Picker(copy("Create from", "إنشاء من"), selection: $usePhotos) {
+            Text(copy("Text only", "النص فقط")).tag(false)
+            Text(copy("Reference images", "صور مرجعية")).tag(true)
+          }.pickerStyle(.segmented)
+            .onChange(of: usePhotos) { _, _ in references = []; lockProduct = false; separateOpening = false; clips = [] }
+          if usePhotos {
+            Toggle(copy("Keep original product", "تثبيت المنتج الأصلي"), isOn: $lockProduct)
+              .onChange(of: lockProduct) { _, enabled in
+                if enabled { references = Array(references.prefix(1)); separateOpening = false }
+              }
+            if lockProduct {
+              Text(copy("Generate only the background from text. Uses the first photo and text pricing.",
+                "توليد الخلفية فقط مع تثبيت الصورة الأولى بسعر التوليد النصي.")).appFont(.caption)
+            }
+          }
+          if tier == "economy" {
+            Text(imageMode && !lockProduct ? "Kling 2.5 Turbo Standard" : "Kling 2.5 Turbo Pro").appFont(.caption)
+          }
+        }
+        Picker(copy("Creative style", "أسلوب الإخراج"), selection: $style) {
+          Text(copy("Auto", "تلقائي حسب الإعلان")).tag("auto")
+          Text(copy("Luxury", "فخامة")).tag("luxury")
+          Text(copy("Lifestyle", "أسلوب حياة")).tag("lifestyle")
+          Text(copy("Business", "أعمال")).tag("business")
+        }
+        if imageMode {
+          photoControls(state, option)
+        } else {
+          Text(copy("AdPilot drafts the scene from your workspace or chosen conversation. You can edit it before approval.", "يكتب AdPilot المشهد من معلومات متجرك أو المحادثة التي تختارها. تقدر تعدّله قبل الموافقة."))
+            .appFont(.caption)
+        }
+        editControls(state)
       }
-      TextField(copy("Headline", "عنوان الإعلان"), text: $headline)
-      TextField(copy("Price or offer", "السعر أو العرض"), text: $offer)
-      TextField(copy("Call to action", "دعوة للشراء"), text: $cta)
-      Picker(copy("Length", "المدة"), selection: $duration) {
-        ForEach(option.durations, id: \.self) { Text("\($0)s").tag($0) }
+      Section(copy("Ad copy", "نص الإعلان")) {
+        if tier != "basic" || directed {
+          if imageMode && !references.isEmpty {
+            Text(copy(
+              "Use clear product views. We use relevant catalog details and past campaigns to plan a new scene. Check details and logos before publishing.",
+              "اختر صورًا واضحة للمنتج. نستفيد من الكتالوج وحملاتك السابقة عند توفرها لابتكار مشهد جديد. راجع التفاصيل والشعار قبل النشر."
+            )).appFont(.caption)
+          }
+          if tier != "basic" { contextControls(state) }
+          adTextField(copy("Your idea (optional)", "فكرتك (اختياري)"), text: $prompt)
+        }
+        adTextField(copy("Headline", "عنوان الإعلان"), text: $headline)
+        adTextField(copy("Price or offer", "السعر أو العرض"), text: $offer)
+        adTextField(copy("Call to action", "دعوة للشراء"), text: $cta)
       }
-      Picker(copy("Aspect", "الأبعاد"), selection: $aspect) {
-        ForEach(option.aspects, id: \.self) { Text($0).tag($0) }
+      Section(copy("Picture and sound", "الصورة والصوت")) {
+        Picker(copy("Length", "المدة"), selection: $duration) {
+          ForEach(option.durations, id: \.self) { Text("\($0)s").tag($0) }
+        }
+        Picker(copy("Aspect", "الأبعاد"), selection: $aspect) {
+          ForEach(option.aspects, id: \.self) { Text($0).tag($0) }
+        }
+        Picker(copy("Resolution", "الدقة"), selection: $resolution) {
+          ForEach(option.resolutions, id: \.self) { Text($0).tag($0) }
+        }
+        soundControls(option)
       }
-      Picker(copy("Resolution", "الدقة"), selection: $resolution) {
-        ForEach(option.resolutions, id: \.self) { Text($0).tag($0) }
+      Section {
+        if directed && state.takes != nil {
+          Button(copy("Preview scene plan · free", "معاينة تسلسل المشاهد مجانًا")) { Task { await prepare(preview: true) } }
+            .disabled(!hasInput || busy || (tier != "basic" && !state.paidEnabled))
+            .alert(copy("Scene plan", "تسلسل المشاهد"), isPresented: Binding(get: { !previewText.isEmpty }, set: { if !$0 { previewText = "" } })) { Button(copy("Done", "تم")) { previewText = "" } } message: { Text(previewText) }
+        }
+        AppButton(
+          tier == "basic"
+            ? copy("Create video · Free", "إنشاء فيديو · مجاناً")
+            : copy("Prepare and review prompt", "إعداد البرومبت ومراجعته"), isLoading: busy,
+          isEnabled: !workspace.isEmpty && !busy && (tier == "basic" || state.paidEnabled)
+            && hasInput && (!scripted || voiceover.utf16.count <= duration * 18)
+        ) {
+          Task { await prepare() }
+        }
+        if !error.isEmpty { Text(error).foregroundStyle(AppColor.destructive).appFont(.caption) }
       }
-      soundControls(option)
-      if directed && state.takes != nil {
-        Button(copy("Preview scene plan · free", "معاينة تسلسل المشاهد مجانًا")) { Task { await prepare(preview: true) } }
-          .disabled(!hasInput || busy || (tier != "basic" && !state.paidEnabled))
-          .alert(copy("Scene plan", "تسلسل المشاهد"), isPresented: Binding(get: { !previewText.isEmpty }, set: { if !$0 { previewText = "" } })) { Button(copy("Done", "تم")) { previewText = "" } } message: { Text(previewText) }
-      }
-      AppButton(
-        tier == "basic"
-          ? copy("Create video · Free", "إنشاء فيديو · مجاناً")
-          : copy("Prepare and review prompt", "إعداد البرومبت ومراجعته"), isLoading: busy,
-        isEnabled: !workspace.isEmpty && !busy && (tier == "basic" || state.paidEnabled)
-          && hasInput && (!scripted || voiceover.utf16.count <= duration * 18)
-      ) {
-        Task { await prepare() }
-      }
-      if !error.isEmpty { Text(error).foregroundStyle(.red).appFont(.caption) }
     }.disabled(busy)
+  }
+  private func adTextField(_ title: String, text: Binding<String>) -> some View {
+    VStack(alignment: .leading, spacing: 4) {
+      Text(title).appFont(.caption, weight: .medium)
+        .foregroundStyle(AppColor.mutedForeground)
+        .accessibilityHidden(true)
+      TextField("", text: text, axis: .vertical)
+        .lineLimit(1...6)
+        .accessibilityLabel(title)
+        .appFont(.body)
+        .padding(.horizontal, AppSpacing.sm)
+        .padding(.vertical, AppSpacing.xs)
+        .background(AppColor.input, in: RoundedRectangle(cornerRadius: AppRadius.field))
+        .overlay(RoundedRectangle(cornerRadius: AppRadius.field).stroke(AppColor.border))
+    }
   }
   @ViewBuilder private func soundControls(_ option: VideoMenu.Option) -> some View {
     if option.audio && recording == nil {
@@ -363,23 +420,26 @@ private struct VideoStudio: View {
       copy("Select a photo or an existing ad", "اختر صورة أو إعلاناً محفوظاً")
         + " · \(references.count)/\(maxPhotos)"
     ).appFont(.caption)
-    ScrollView(.horizontal) {
-      LazyHStack {
-        ForEach(sources) { item in
-          Button {
-            if references.contains(item.id) {
-              references.removeAll { $0 == item.id }
-            } else {
-              references = Array(references.prefix(maxPhotos - 1)) + [item.id]
-            }
-          } label: {
-            StudioThumb(item: item).frame(width: 86, height: 94)
-              .overlay(
-                RoundedRectangle(cornerRadius: 10).stroke(
-                  references.contains(item.id) ? AppColor.primary : .clear, lineWidth: 3))
-          }.buttonStyle(.plain).accessibilityLabel(item.label)
-        }
-      }.padding(3)
+    if !sources.isEmpty {
+      ScrollView(.horizontal) {
+        LazyHStack {
+          ForEach(sources) { item in
+            Button {
+              if references.contains(item.id) {
+                references.removeAll { $0 == item.id }
+              } else {
+                references = Array(references.prefix(maxPhotos - 1)) + [item.id]
+              }
+            } label: {
+              StudioThumb(item: item).frame(width: 86, height: 94)
+                .overlay(
+                  RoundedRectangle(cornerRadius: 10).stroke(
+                    references.contains(item.id) ? AppColor.primary : .clear, lineWidth: 3))
+            }.buttonStyle(.plain).accessibilityLabel(item.label)
+              .accessibilityAddTraits(references.contains(item.id) ? .isSelected : [])
+          }
+        }.padding(3)
+      }
     }
   }
   private func refresh() async {
@@ -397,6 +457,17 @@ private struct VideoStudio: View {
         job.status == "ready" && !model.campaigns.contains(where: { $0.id == job.campaignId })
       }) {
         await model.refreshLists()
+      }
+      if menu == nil {
+        guard let option = state.options.first(where: { $0.id == tier }) ?? state.options.first else {
+          error = copy("No video models are available right now.", "لا توجد نماذج فيديو متاحة حاليًا.")
+          return
+        }
+        tier = option.id
+        if !option.durations.contains(duration) { duration = option.durations.first ?? duration }
+        if !option.resolutions.contains(resolution) { resolution = option.resolutions.last ?? resolution }
+        if !option.aspects.contains(aspect) { aspect = option.aspects.first ?? aspect }
+        error = ""
       }
       menu = state
     } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
@@ -615,6 +686,7 @@ private struct VideoStudio: View {
     do {
       _ = try await model.api.data("POST", path, body: body)
       clearDraft()
+      showLibrary = true
     } catch {
       self.error = error.localizedDescription
     }

@@ -252,8 +252,39 @@ export function nextMissing(
   return null;
 }
 
+const questions: Record<string, [string, string, string, string]> = {
+  productName: ["您想推广什么？","¿Qué quieres anunciar?","Que souhaitez-vous promouvoir ?","آپ کس چیز کا اشتہار بنانا چاہتے ہیں؟"],
+  objective: ["这次广告希望达到什么目标？","¿Qué quieres conseguir con el anuncio?","Quel est l’objectif de cette annonce ?","اس اشتہار کا مقصد کیا ہے؟"],
+  offer: ["需要显示价格或优惠吗？没有可跳过。","¿Hay algún precio u oferta que deba aparecer? Puedes omitirlo.","Faut-il afficher un prix ou une offre ? Vous pouvez passer.","کیا قیمت یا پیشکش دکھانی ہے؟ یہ سوال چھوڑ سکتے ہیں۔"],
+  formatPreference: ["您需要图片、视频、两者，还是由我推荐？","¿Prefieres imagen, vídeo, ambos o una recomendación?","Image, vidéo, les deux ou une suggestion ?","تصویر، ویڈیو، دونوں یا ہماری تجویز؟"],
+  existingPhotosNote: ["是否使用已上传的产品照片？","¿Quieres usar las fotos del producto que subiste?","Souhaitez-vous utiliser vos photos du produit ?","کیا اپ لوڈ کی ہوئی تصاویر استعمال کریں؟"],
+  mustAppear: ["广告中必须包含哪些内容？","¿Qué debe aparecer en el anuncio?","Que faut-il absolument montrer ?","اشتہار میں کیا دکھانا ضروری ہے؟"],
+  audienceNote: ["这款产品面向谁？可以跳过。","¿A quién va dirigido? Puedes omitirlo.","À qui s’adresse ce produit ? Vous pouvez passer.","یہ کس کے لیے ہے؟ چاہیں تو چھوڑ دیں۔"],
+  name: ["您的商家叫什么名字？","¿Cómo se llama tu negocio?","Quel est le nom de votre entreprise ?","کاروبار کا نام کیا ہے؟"],
+  category: ["您的业务属于哪个行业？可跳过。","¿A qué te dedicas? Puedes omitirlo.","Quel est votre secteur ? Vous pouvez passer.","آپ کا کاروبار کس شعبے میں ہے؟ چاہیں تو چھوڑ دیں۔"],
+  productsServices: ["您想保存哪些产品或服务？","¿Qué productos o servicios quieres guardar?","Quels produits ou services souhaitez-vous enregistrer ?","کون سی مصنوعات یا خدمات یاد رکھی جائیں؟"],
+  description: ["请简要介绍您的业务。","Describe brevemente tu negocio.","Décrivez brièvement votre activité.","اپنے کاروبار کا مختصر تعارف دیں۔"],
+  targetCustomers: ["目标客户是谁？","¿Quiénes son tus clientes?","Qui sont vos clients ?","آپ کے گاہک کون ہیں؟"],
+  location: ["您的业务位于哪里？","¿Dónde se encuentra tu negocio?","Où se situe votre entreprise ?","آپ کا کاروبار کہاں ہے؟"],
+  website: ["有网站吗？","¿Tienes página web?","Avez-vous un site web ?","کیا آپ کی ویب سائٹ ہے؟"],
+  publicContact: ["可以展示哪些公开联系方式？例如电话、WhatsApp 或 Instagram。","¿Qué teléfono, WhatsApp o Instagram podemos mostrar al público?","Quel numéro, WhatsApp ou compte Instagram peut-on afficher publiquement ?","کون سا فون نمبر، واٹس ایپ یا انسٹاگرام عوام کو دکھا سکتے ہیں؟"],
+  brandPersonality: ["您希望品牌呈现什么风格？","¿Qué personalidad tiene tu marca?","Quelle personnalité souhaitez-vous donner à votre marque ?","آپ اپنے برانڈ کا انداز کیسا چاہتے ہیں؟"],
+  marketingGoals: ["您的营销目标是什么？","¿Cuáles son tus objetivos de marketing?","Quels sont vos objectifs marketing ?","آپ کے مارکیٹنگ کے مقاصد کیا ہیں؟"],
+  brandColors: ["有品牌颜色吗？可跳过。","¿Qué colores usa tu marca? Puedes omitirlo.","Quelles sont les couleurs de votre marque ? Vous pouvez passer.","برانڈ کے رنگ کون سے ہیں؟ چاہیں تو چھوڑ دیں۔"],
+  preferredLanguage: ["广告首选哪种语言？","¿Qué idioma prefieres para los anuncios?","Quelle langue préférez-vous pour vos publicités ?","اشتہارات کے لیے کون سی زبان پسند ہے؟"],
+};
+
+export function questionText(field: FieldSpec, language: Language) {
+  if (language === "en" || language === "ar") return field.prompt[language];
+  const index = { zh: 0, es: 1, fr: 2, ur: 3 }[language];
+  if (field.key === "productName" && field.prompt.en.includes("perfume")) {
+    return ["这款香水叫什么？还没有名称也没关系。","¿Cómo se llama el perfume? Si no tiene nombre, dímelo.","Comment s’appelle le parfum ? Dites-moi s’il n’a pas de nom.","اس پرفیوم کا نام کیا ہے؟ نام نہیں ہے تو بتا دیں۔"][index];
+  }
+  return questions[field.key]?.[index] ?? field.prompt.en;
+}
+
 export function ask(field: FieldSpec, language: Language): ChatMessage {
-  return message("agent", field.prompt[language], field.key);
+  return message("agent", questionText(field, language), field.key);
 }
 
 export async function interpretCampaignPrompt(input: {

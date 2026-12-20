@@ -1,3 +1,4 @@
+import { companyRegistration } from "./registration-fixture.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { startLocalHttpTestServer } from "./local-http-test-server.mjs";
@@ -53,7 +54,7 @@ const sessions = new Map();
 async function registerOrLogin(email, password, name) {
   if (sessions.has(email)) return sessions.get(email);
   const registered = await api("POST", "/api/auth/register", {
-    body: { name, email, password, language: "en" },
+    body: { ...companyRegistration, name, email, password, language: "en" },
   });
   if (registered.status >= 200 && registered.status < 300 && registered.data.token) {
     sessions.set(email, registered.data);

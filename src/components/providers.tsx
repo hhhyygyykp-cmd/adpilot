@@ -2,7 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
 import { api } from "@/lib/api-client";
-import { getDict, interpolate } from "@/lib/i18n";
+import { getDict, interpolate, isRTL } from "@/lib/i18n";
 import type { Dict } from "@/lib/i18n";
 import type { Customer, Language } from "@/lib/types";
 
@@ -11,6 +11,7 @@ type SessionValue = {
   language: Language;
   dict: Dict;
   loading: boolean;
+  sessionFailed: boolean;
   refresh: () => Promise<void>;
   setLanguage: (language: Language) => Promise<void>;
   t: (path: string, vars?: Record<string, string>) => string;
@@ -37,10 +38,12 @@ export function Providers({
 }) {
   const [customer, setCustomer] = useState<Customer | null>(null);
   const [language, setLang] = useState<Language>(initialLanguage);
+  const [sessionFailed, setSessionFailed] = useState(false);
   const [loading, setLoading] = useState(true);
 
   const refresh = useCallback(async () => {
     const data = await api<{ customer: Customer | null }>("/api/auth/me");
+    setSessionFailed(false);
     setCustomer(data.customer);
     if (data.customer?.preferredLanguage) setLang(data.customer.preferredLanguage);
     setLoading(false);
@@ -50,23 +53,28 @@ export function Providers({
     const controller = new AbortController();
     void Promise.resolve().then(() => {
       if (!controller.signal.aborted) return refresh();
-    }).catch(() => setLoading(false));
+    }).catch(() => {
+      if (!controller.signal.aborted) {
+        setSessionFailed(true);
+        setLoading(false);
+      }
+    });
     return () => controller.abort();
   }, [refresh]);
 
   useEffect(() => {
     document.documentElement.lang = language;
-    document.documentElement.dir = language === "ar" ? "rtl" : "ltr";
+    document.documentElement.dir = isRTL(language) ? "rtl" : "ltr";
   }, [language]);
 
   const setLanguage = useCallback(async (next: Language) => {
-    setLang(next);
     await api("/api/account/language", {
       method: "POST",
       body: JSON.stringify({ language: next }),
     });
-    await refresh();
-  }, [refresh]);
+    setLang(next);
+    setCustomer((current) => current ? { ...current, preferredLanguage: next } : null);
+  }, []);
 
   const dict = getDict(language);
   const t = useCallback(
@@ -75,8 +83,8 @@ export function Providers({
   );
 
   const value = useMemo(
-    () => ({ customer, language, dict, loading, refresh, setLanguage, t }),
-    [customer, language, dict, loading, refresh, setLanguage, t],
+    () => ({ customer, language, dict, loading, sessionFailed, refresh, setLanguage, t }),
+    [customer, language, dict, loading, sessionFailed, refresh, setLanguage, t],
   );
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;

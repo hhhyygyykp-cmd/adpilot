@@ -15,6 +15,10 @@ final class AppModel: ObservableObject {
     @Published private(set) var assistantNavigationID = UUID()
     @Published var busy = false
     @Published var errorMessage: String?
+    @Published var showAdmin = false
+    @Published private(set) var adminLoading = false
+    @Published private(set) var adminLoadFailed = false
+    @Published private(set) var queueLoadFailed = false
     @Published var adminOverview: AdminOverview?
     @Published var adminCustomers: [AdminCustomer] = []
     @Published var adminCampaigns: [AdminCampaign] = []
@@ -89,13 +93,19 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func register(name: String, email: String, password: String, language: String) async {
-        await auth("POST", "/api/auth/register", [
-            "name": name,
-            "email": email,
-            "password": password,
-            "language": language,
-        ])
+    func register(name: String, email: String, password: String, language: String, accountType: String,
+                  phone: String, licenseNumber: String, license: Data?) async {
+        var body: [String: Any] = [
+            "name": name, "email": email, "password": password,
+            "language": language, "accountType": accountType
+        ]
+        if accountType == "company" {
+            guard let license else { return }
+            body["phone"] = phone
+            body["licenseNumber"] = licenseNumber
+            body["licenseFile"] = license.base64EncodedString()
+        }
+        await auth("POST", "/api/auth/register", body)
     }
 
     func login(email: String, password: String) async {
@@ -289,7 +299,7 @@ final class AppModel: ObservableObject {
     func ensurePersonalWorkspace(unnamed: Bool = false) async throws -> String {
         let payload: PersonalWorkspacePayload = try await api.send("POST", "/api/account/personal-workspace", body: unnamed ? ["unnamed": true] : [:])
         guard let id = payload.workspaceID else {
-            throw APIError.message("Personal workspace is unavailable.")
+            throw APIError.message(Copy.text("Couldn’t open your workspace. Try again.", "تعذّر فتح مساحة عملك. حاول مرة أخرى.", language: language))
         }
         return id
     }
@@ -571,18 +581,24 @@ final class AppModel: ObservableObject {
     }
 
     func loadAdminDashboard() async {
-        guard customer?.isAdmin == true else { return }
+        guard let owner = customer, owner.isAdmin, !adminLoading else { return }
+        adminLoading = true
+        adminLoadFailed = false
+        defer { adminLoading = false }
         await loadAgencyQueue()
+        guard customer?.id == owner.id else { return }
         do {
-            adminOverview = try await api.send("GET", "/api/admin/overview")
+            let overview: AdminOverview = try await api.send("GET", "/api/admin/overview")
             let customers: AdminCustomersPayload = try await api.send("GET", "/api/admin/customers")
-            adminCustomers = customers.customers
             let campaigns: AdminCampaignsPayload = try await api.send("GET", "/api/admin/campaigns")
-            adminCampaigns = campaigns.campaigns
             let promotions: AdminPromotionsPayload = try await api.send("GET", "/api/admin/instagram/promotions")
+            guard customer?.id == owner.id, customer?.isAdmin == true else { return }
+            adminOverview = overview
+            adminCustomers = customers.customers
+            adminCampaigns = campaigns.campaigns
             adminPromotions = promotions.promotions
         } catch {
-            errorMessage = error.localizedDescription
+            if customer?.id == owner.id && !Task.isCancelled { adminLoadFailed = true }
         }
     }
 
@@ -676,15 +692,17 @@ final class AppModel: ObservableObject {
     }
 
     func loadAgencyQueue() async {
-        guard customer?.isAdmin == true else { return }
+        guard let owner = customer, owner.isAdmin else { return }
         do {
             let instagram: AgencyInstagramPayload = try await api.send("GET", "/api/admin/instagram")
-            agencyInstagram = instagram.instagram
             let payload: QueuePayload = try await api.send("GET", "/api/admin/instagram/publications")
+            guard customer?.id == owner.id, customer?.isAdmin == true else { return }
+            agencyInstagram = instagram.instagram
             queue = payload.publications
             queueDestination = payload.destination
+            queueLoadFailed = false
         } catch {
-            errorMessage = error.localizedDescription
+            if customer?.id == owner.id && !Task.isCancelled { queueLoadFailed = true }
         }
     }
 
@@ -802,8 +820,12 @@ final class AppModel: ObservableObject {
     }
 
     func loadCustomerInstagram(_ businessId: String) async {
+        let owner = customer?.id
+        customerInstagram = nil
+        customerAnalysis = nil
         do {
             let payload: CustomerInstagramPayload = try await api.send("GET", "/api/businesses/\(businessId)/instagram")
+            guard !Task.isCancelled, customer?.id == owner else { return }
             customerInstagram = payload.instagram
             customerAnalysis = payload.analysis
         } catch is CancellationError {
@@ -1017,6 +1039,13 @@ final class AppModel: ObservableObject {
         api.csrf = nil
         Keychain.session = nil
         customer = nil
+        showAdmin = false
+        adminOverview = nil
+        adminCustomers = []
+        adminCampaigns = []
+        adminPromotions = []
+        adminLoadFailed = false
+        queueLoadFailed = false
         businesses = []
         campaigns = []
         campaign = nil

@@ -11,7 +11,7 @@ struct AdPilotApp: App {
         WindowGroup {
             RootView(restoring: restoring)
                 .environmentObject(model)
-                .environment(\.layoutDirection, model.language == "ar" ? .rightToLeft : .leftToRight)
+                .environment(\.layoutDirection, Copy.rtl(model.language) ? .rightToLeft : .leftToRight)
                 .environment(\.locale, Locale(identifier: model.language))
                 .tint(AppColor.primary)
                 .background(AppColor.background)
@@ -104,19 +104,20 @@ struct MainTabs: View {
             AssistantTab().tag(3).tabItem { Label(Copy.text("Assistant", "المساعد", language: model.language), systemImage: "sparkles") }
             AdsDashboardView().tag(1).tabItem { Label(Copy.text("My Ads", "إعلاناتي", language: model.language), systemImage: "square.grid.2x2") }
             ReelsView().tag(2).tabItem { Label(Copy.text("Reels", "ريلز", language: model.language), systemImage: "play.rectangle") }
-            if model.customer?.isAdmin == true {
-                AdminDashboardView().tag(5).tabItem {
-                    Label(Copy.text("Admin", "الإدارة", language: model.language), systemImage: "checkmark.shield")
-                }
-            }
             AccountView().tag(4).tabItem { Label(Copy.text("Profile", "الملف", language: model.language), systemImage: "person") }
         }
         .toolbarBackground(AppColor.background, for: .tabBar)
         .toolbarBackground(.visible, for: .tabBar)
         .toolbarColorScheme(colorScheme, for: .tabBar)
+        .sheet(isPresented: $model.showAdmin) {
+            if model.customer?.isAdmin == true {
+                AdminDashboardView()
+                    .interactiveDismissDisabled(model.busy)
+            }
+        }
         .sheet(isPresented: $model.showCampaignDetail) {
             CampaignDetailView()
-                .environment(\.layoutDirection, model.language == "ar" ? .rightToLeft : .leftToRight)
+                .environment(\.layoutDirection, Copy.rtl(model.language) ? .rightToLeft : .leftToRight)
                 .environment(\.locale, Locale(identifier: model.language))
                 .interactiveDismissDisabled(model.busy)
         }

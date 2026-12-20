@@ -1,3 +1,4 @@
+import { companyRegistration } from "./registration-fixture.mjs";
 import assert from 'node:assert/strict';
 const base = process.env.ADPILOT_TEST_URL;
 if (!base || !['127.0.0.1', 'localhost', '::1'].includes(new URL(base).hostname)) throw new Error('Use an isolated local server');
@@ -7,7 +8,7 @@ async function api(path, method='GET', body) {
  const res=await fetch(base+path,{method,headers,body:body?JSON.stringify(body):undefined});
  const data=await res.json(); assert.ok(res.ok,`${path} ${res.status}: ${JSON.stringify(data)}`); return data;
 }
-({token,csrf}=await api('/api/auth/register','POST',{name:'Test Owner',email:`business-${Date.now()}@local.test`,password:'testpassword123',language:'en'}));
+({token,csrf}=await api('/api/auth/register','POST',{...companyRegistration,name:'Test Owner',email:`business-${Date.now()}@local.test`,password:'testpassword123',language:'en'}));
 const b=(await api('/api/businesses','POST',{})).business;
 const path=`/api/businesses/${b.id}/conversation`;
 let result=(await api(path,'POST',{text:'Our business is called Moon Coffee. We sell espresso and pastries. We are based in Dubai. We serve students.'})).business;

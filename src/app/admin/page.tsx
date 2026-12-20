@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { PageState } from "@/components/page-state";
 import { Shell } from "@/components/shell";
 import { useSession } from "@/components/providers";
 import { api } from "@/lib/api-client";
@@ -18,7 +19,7 @@ export default function AdminPage() {
 
   useEffect(() => {
     api<Overview>("/api/admin/overview")
-      .then(setData)
+      .then((overview) => { setData(overview); setError(""); })
       .catch((err: unknown) =>
         setError(err instanceof Error ? err.message : t("common.error")),
       );
@@ -27,7 +28,7 @@ export default function AdminPage() {
   return (
     <Shell admin>
       <h1 className="serif text-4xl">{t("admin.title")}</h1>
-      {error ? <p className="mt-6 text-[var(--danger)]">{error}</p> : null}
+      {!data && <PageState error={!!error} />}
       {data ? (
         <>
           <div className="mt-8 grid gap-4 sm:grid-cols-3">

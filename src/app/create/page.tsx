@@ -1,4 +1,7 @@
 "use client";
+
+import { localize } from "@/lib/i18n";
+import { PageState } from "@/components/page-state";
 import { confirmGeneration } from "@/lib/confirm-generation";
 
 import Image from "next/image";
@@ -7,6 +10,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import { CampaignStartForm } from "@/components/campaign-start-form";
 import { BriefCard } from "@/components/brief-card";
+import { StudioLinks } from "@/components/studio-links";
 import { VideoStudio } from "@/components/video-studio";
 import { FalStudio } from "@/components/fal-studio";
 import { ChatThread } from "@/components/chat-thread";
@@ -29,6 +33,7 @@ function CreateAd() {
   const [generating, setGenerating] = useState(false);
 
   useEffect(() => {
+    if (!customer) return;
     api<{ businesses: Business[] }>("/api/businesses")
       .then(async (data) => {
         if (!customer) return;
@@ -58,43 +63,34 @@ function CreateAd() {
   const active = businesses.find((item) => item.isActive) ?? businesses[0];
   const assistantId = active?.id ?? workspace;
   const loadError = loadFailure?.id === id ? loadFailure.message : "";
-  const loading = Boolean(id && !campaign && !loadError);
+  const loading = id ? !campaign && !loadError : !assistantId && !error;
   const studio = "/create?studio=video" + (campaign ? "&id="+campaign.id : "");
-  if (params.get("studio")==="video" && !loading && customer && (campaign || assistantId || businesses.length || error)) {
+  if (params.get("studio")==="video" && !loading && !loadError && customer && (campaign || assistantId)) {
     const source = params.get("source")||campaign?.productPhotoAssetId||campaign?.referenceAssetIds?.[0]||campaign?.creatives.find(c=>c.kind==="image")?.id;
     const finishedAd = campaign?.creatives.some(c => c.kind === "image" && c.id === source);
-    return <Shell><VideoStudio key={JSON.stringify([customer.id, id, source, params.get("workspace")])} source={source}
+    return <Shell><VideoStudio key={JSON.stringify([customer.id, id, source, params.get("workspace"), params.get("view")])}
+      initialLibrary={params.get("view") === "library"} source={source}
       workspace={campaign?.businessId || params.get("workspace") || assistantId || ""}
       initialTitle={finishedAd ? "" : campaign?.productName??""} initialOffer={finishedAd ? "" : campaign?.offer??""} campaignId={campaign?.id??""}/></Shell>
   }
 
   return (
     <Shell>
-      <p className="text-xs uppercase tracking-[0.22em] text-[var(--gold)]">{t("create.title")}</p>
-      <Link className="mt-4 inline-block text-[var(--gold)]" href={studio}>{language==="ar"?"استوديو الفيديو":"Video Studio"}</Link>
+      <h1 className="serif text-4xl">{campaign?.productName || t("create.title")}</h1>
+      <StudioLinks assistantId={!campaign && !loading && !loadError ? assistantId || undefined : undefined} video={studio} />
       <p className="mt-2 text-sm text-[var(--muted)]">{t("create.refreshSafe")}</p>
       <p className="mt-2 text-xs text-[var(--muted)]">{t("create.openaiNotice")}</p>
-      {error || loadError ? <p className="mt-4 text-sm text-[var(--danger)]">{error || loadError}</p> : null}
-      {loading ? <p className="mt-8 text-[var(--muted)]">{t("common.loading")}</p> : null}
-      {!loading && !campaign ? (
-        assistantId ? (
+      {campaign && error ? <p role="alert" className="mt-4 text-sm text-[var(--danger)]">{error}</p> : null}
+      {(loading || loadError || (!assistantId && !campaign && error)) ? <PageState error={!!loadError || (!loading && !!error)} /> : null}
+      {!loading && !campaign && !loadError && assistantId ? (
           <>
-          <Link className="mt-4 inline-block text-[var(--gold)]" href={`/business/${assistantId}`}>{language==="ar"?"تحدث مع المساعد":"Chat with the assistant"}</Link>
           <CampaignStartForm
             key={assistantId}
             businessId={assistantId}
             onStart={(created) => router.replace(`/create?id=${created.id}`)}
-            className="panel mt-8 rounded-3xl p-6"
+            className="panel mt-5 rounded-3xl p-4 md:p-6"
           />
           </>
-        ) : (
-          <div className="mt-8">
-            <p>{t("create.needBusiness")}</p>
-            <Link href="/business" className="mt-4 inline-block text-[var(--gold)]">
-              {t("home.addBusiness")}
-            </Link>
-          </div>
-        )
       ) : null}
       {campaign?.productPhotoAssetId ? (
         <div className="mt-4 flex items-center gap-3 text-sm text-[var(--muted)]">
@@ -104,8 +100,8 @@ function CreateAd() {
       ) : null}
       {campaign ? (
         <div className="mt-8 grid items-start gap-6 lg:grid-cols-2">
-          <div className="lg:sticky lg:top-24">
-          {campaign.mediaQuote.wantsVideo && <Link href={studio} className="mb-4 block text-[var(--gold)]">{language==="ar"?"إنشاء فيديو من هذا الموجز":"Create video from this brief"}</Link>}
+          <div className="lg:sticky lg:top-36">
+          {campaign.mediaQuote.wantsVideo && <Link href={studio} className="mb-4 block text-[var(--gold)]">{localize(language, "Create video from this brief", "إنشاء فيديو من هذا الموجز")}</Link>}
           <ChatThread
             messages={campaign.conversation}
             disabled={campaign.status === "confirmed"}

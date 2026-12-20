@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct AppToast: View {
+    @Environment(\.locale) private var locale
     let message: String
     var onDismiss: () -> Void
 
@@ -17,7 +18,7 @@ struct AppToast: View {
                 Image(systemName: "xmark")
                     .frame(minWidth: 44, minHeight: 44)
             }
-            .accessibilityLabel("Dismiss")
+            .accessibilityLabel(locale.language.languageCode?.identifier == "ar" ? "إغلاق" : "Dismiss")
         }
         .padding(.leading, AppSpacing.md)
         .padding(.vertical, AppSpacing.xs)

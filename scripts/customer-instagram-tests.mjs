@@ -1,3 +1,4 @@
+import { companyRegistration } from "./registration-fixture.mjs";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { startLocalHttpTestServer } from "./local-http-test-server.mjs";
@@ -57,7 +58,7 @@ async function api(method, path, { token, csrf, body } = {}) {
 
 async function register(email, password, name) {
   const registered = await api("POST", "/api/auth/register", {
-    body: { name, email, password, language: "en" },
+    body: { ...companyRegistration, name, email, password, language: "en" },
   });
   if (registered.status >= 200 && registered.status < 300 && registered.data.token) return registered.data;
   const loggedIn = await api("POST", "/api/auth/login", { body: { email, password } });

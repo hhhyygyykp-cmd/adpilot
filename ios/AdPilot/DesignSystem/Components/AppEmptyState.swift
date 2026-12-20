@@ -9,17 +9,21 @@ struct AppEmptyState: View {
     var body: some View {
         VStack(spacing: AppSpacing.md) {
             Image(systemName: systemImage)
-                .appFont(.screenTitle)
-                .foregroundStyle(AppColor.accent)
+                .font(.title2.weight(.medium))
+                .frame(width: 64, height: 64)
+                .background(AppColor.primary.opacity(0.10), in: Circle())
+                .foregroundStyle(AppColor.primary)
                 .accessibilityHidden(true)
             Text(message)
                 .appFont(.secondary)
                 .foregroundStyle(AppColor.mutedForeground)
                 .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
             if let actionTitle, let action {
                 AppButton(actionTitle, action: action)
             }
         }
+        .frame(maxWidth: 480)
         .frame(maxWidth: .infinity)
         .padding(AppSpacing.xl)
         .accessibilityElement(children: .contain)

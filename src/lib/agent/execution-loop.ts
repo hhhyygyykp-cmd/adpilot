@@ -111,7 +111,7 @@ type LoopInput = {
   instructions: string;
   messages: unknown[];
   ctx: ToolContext;
-  language: "en" | "ar";
+  language: import("../types").Language;
   previousRequests: string[];
   subjectContext: string[];
   history: HistoryTurn[];
@@ -347,7 +347,7 @@ async function executeDeclaredTool(
     const calendar = dailyCalendar(data.calendar, ctx.customerText, {
       verifiedOffer: pending.next.verifiedOffer, productAssetIds: pending.next.productAssetIds,
       format: pending.next.format ?? "both", objective: pending.next.objective || ctx.snapshot.marketingGoals,
-      noOffers: pending.next.noOffers === true, language,
+      noOffers: pending.next.noOffers === true, language: language === "ar" ? "ar" : "en",
     }, products, text(record(data.calendar)?.title) || (arabic ? "خطة الشهر" : "Monthly plan"), ctx.snapshot);
     if (!calendar) return { ...base, ok: false, data: { saved: false, error: "calendar_incomplete" } };
     const campaignId = await campaignFor(ctx);

@@ -1,5 +1,8 @@
 "use client";
 
+import { localize } from "@/lib/i18n";
+import { PageState } from "@/components/page-state";
+
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
@@ -43,7 +46,7 @@ export default function BusinessDetailPage() {
   if (!business) {
     return (
       <Shell>
-        <p>{error || t("common.loading")}</p>
+        <PageState error={!!error} />
       </Shell>
     );
   }
@@ -55,7 +58,7 @@ export default function BusinessDetailPage() {
   return (
     <Shell>
       <p className="text-xs uppercase tracking-[0.22em] text-[var(--gold)]">{t("business.onboarding")}</p>
-      <Link href={`/create?studio=video&workspace=${id}`} className="mt-4 inline-block text-[var(--gold)]">{language==="ar"?"إنشاء فيديو":"Create Video"}</Link>
+      <Link href={`/create?studio=video&workspace=${id}`} className="mt-4 inline-block text-[var(--gold)]">{localize(language, "Create Video", "إنشاء فيديو")}</Link>
       <h1 className="serif mt-2 text-4xl">{business.name || t("business.add")}</h1>
       {error ? <p className="mt-4 text-sm text-[var(--danger)]">{error}</p> : null}
       {chatting ? (
@@ -167,7 +170,7 @@ export default function BusinessDetailPage() {
         ) : null}
         </div>
         <div className="mt-6">
-          {business.onboardingState.marketingDraftId && <Link className="mb-3 block text-sm text-[var(--gold)]" href={`/create?studio=video&id=${business.onboardingState.marketingDraftId}`}>{language==="ar"?"إنشاء فيديو من الموجز":"Create video from brief"}</Link>}
+          {business.onboardingState.marketingDraftId && <Link className="mb-3 block text-sm text-[var(--gold)]" href={`/create?studio=video&id=${business.onboardingState.marketingDraftId}`}>{localize(language, "Create video from brief", "إنشاء فيديو من الموجز")}</Link>}
           {business.onboardingState.marketingDraftId ? (
             <Link href={`/create?id=${business.onboardingState.marketingDraftId}`} className="mb-3 inline-block text-sm text-[var(--gold)]">
               {t("brief.reviewDraft")}

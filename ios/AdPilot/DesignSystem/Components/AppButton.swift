@@ -20,6 +20,7 @@ enum AppButtonImageEdge {
 }
 
 struct AppButton: View {
+    @Environment(\.locale) private var locale
     let title: String
     var role: AppButtonRole = .primary
     var size: AppButtonSize = .large
@@ -58,6 +59,7 @@ struct AppButton: View {
                 Text(title)
                     .appFont(.button)
                     .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
                 if isLoading {
                     ProgressView()
                         .controlSize(.small)
@@ -66,17 +68,19 @@ struct AppButton: View {
                     Image(systemName: systemImage)
                 }
             }
-            .frame(maxWidth: .infinity, minHeight: 44)
+            .padding(.vertical, size == .large ? 10 : 6)
+            .frame(maxWidth: .infinity, minHeight: size == .large ? 50 : 44)
         }
         .buttonStyle(AppButtonStyle(role: role, size: size))
         .disabled(!isEnabled || isLoading)
         .accessibilityLabel(title)
-        .accessibilityValue(isLoading ? Text("Loading") : Text(""))
+        .accessibilityValue(isLoading ? Text(locale.language.languageCode?.identifier == "ar" ? "جارٍ التحميل" : "Loading") : Text(""))
     }
 }
 
 private struct AppButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.colorScheme) private var scheme
     let role: AppButtonRole
     let size: AppButtonSize
 
@@ -103,7 +107,7 @@ private struct AppButtonStyle: ButtonStyle {
     private var foreground: Color {
         guard isEnabled else { return AppColor.mutedForeground }
         switch role {
-        case .primary: return AppColor.primaryForeground
+        case .primary: return scheme == .dark ? AppColor.midnight : .white
         case .destructive: return AppColor.background
         case .secondary, .outline, .ghost: return AppColor.foreground
         }
@@ -111,7 +115,7 @@ private struct AppButtonStyle: ButtonStyle {
 
     private var background: Color {
         switch role {
-        case .primary: return isEnabled ? AppColor.violet : AppColor.card
+        case .primary: return isEnabled ? AppColor.primary : AppColor.secondary
         case .secondary: return AppColor.secondary
         case .destructive: return AppColor.destructive
         case .outline, .ghost: return .clear

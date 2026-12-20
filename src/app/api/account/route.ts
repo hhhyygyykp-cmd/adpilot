@@ -21,6 +21,10 @@ export async function PATCH(request: Request) {
   if (body.accountType !== undefined && !accountType) {
     return errorJson("Account type must be individual or company");
   }
+  if (accountType === "company" && auth.customer.accountType !== "company") {
+    const rows = await sql("select 1 from company_registrations where customer_id = $1", [auth.customer.id]);
+    if (!rows.length) return errorJson("Company registration requires a license", 403);
+  }
   const name = body.name?.trim();
   const language = isLanguage(body.language) ? body.language : null;
   if (name && (name.length < 2 || name.length > 80)) return errorJson("Enter your name");

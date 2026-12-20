@@ -1,5 +1,7 @@
 "use client";
 
+import { PageState } from "@/components/page-state";
+
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -11,7 +13,7 @@ import type { Business } from "@/lib/types";
 export default function BusinessPage() {
   const { t } = useSession();
   const router = useRouter();
-  const [businesses, setBusinesses] = useState<Business[]>([]);
+  const [businesses, setBusinesses] = useState<Business[] | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -30,6 +32,7 @@ export default function BusinessPage() {
 
   async function add() {
     setBusy(true);
+    setError("");
     try {
       const data = await api<{ business: Business }>("/api/businesses", { method: "POST" });
       router.push(`/business/${data.business.id}`);
@@ -41,25 +44,31 @@ export default function BusinessPage() {
   }
 
   async function activate(id: string) {
-    await api(`/api/businesses/${id}/activate`, { method: "POST" });
-    await load();
+    setBusy(true);
+    setError("");
+    try {
+      await api(`/api/businesses/${id}/activate`, { method: "POST" });
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t("common.error"));
+    } finally { setBusy(false); }
   }
 
   return (
     <Shell>
-      <div className="flex items-center justify-between gap-4">
+      <div className="flex flex-wrap items-center justify-between gap-4">
         <h1 className="serif text-4xl">{t("business.title")}</h1>
         <button
           type="button"
           onClick={add}
-          disabled={busy}
+          disabled={busy || !businesses}
           className="rounded-full bg-[var(--gold)] px-5 py-2 text-sm text-[var(--ink)]"
         >
           {t("business.add")}
         </button>
       </div>
-      {error ? <p className="mt-4 text-sm text-[var(--danger)]">{error}</p> : null}
-      {businesses.length === 0 ? (
+      {businesses && error ? <p role="alert" className="mt-4 text-sm text-[var(--danger)]">{error}</p> : null}
+      {!businesses ? <PageState error={!!error} /> : businesses.length === 0 ? (
         <p className="mt-8 text-[var(--muted)]">{t("business.empty")}</p>
       ) : (
         <ul className="mt-8 grid gap-4">
@@ -79,6 +88,7 @@ export default function BusinessPage() {
                 ) : (
                   <button
                     type="button"
+                    disabled={busy}
                     onClick={() => activate(business.id)}
                     className="text-xs uppercase tracking-[0.14em] text-[var(--gold)]"
                   >

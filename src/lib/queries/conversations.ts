@@ -55,7 +55,7 @@ export async function readAssistantConversation(business: Business, id: string) 
   return row ? mapConversation(row) : null;
 }
 
-export async function createAssistantConversation(business: Business, language: "en" | "ar", campaignId?: string) {
+export async function createAssistantConversation(business: Business, language: import("../types").Language, campaignId?: string) {
   if (campaignId) {
     const [existing] = await sql<Row>(
       `select ${columns} from assistant_conversations where ${inWorkspace} and campaign_id = $3
@@ -70,7 +70,7 @@ export async function createAssistantConversation(business: Business, language: 
      left join campaigns c on c.customer_id = $1 and c.business_id = $2 and c.id = $5::uuid
      where $5::uuid is null or c.id is not null
      returning ${columns}`, [
-      ...scope(business), newId(), language === "ar" ? "محادثة جديدة" : "New conversation", campaignId ?? null,
+      ...scope(business), newId(), ({ ar: "محادثة جديدة", en: "New conversation", zh: "新对话", es: "Nueva conversación", fr: "Nouvelle conversation", ur: "نئی گفتگو" })[language], campaignId ?? null,
     ]);
   return row ? mapConversation(row) : null;
 }

@@ -31,6 +31,7 @@ import {
   isSkip,
   message,
   nextMissing,
+  questionText,
 } from "../conversation/engine";
 
 type BusinessRow = {
@@ -157,10 +158,14 @@ export async function startBusiness(
   );
   const first = Number(existing[0]?.n ?? 0) === 0;
   const id = newId();
-  const intro =
-    language === "ar"
-      ? "أخبرني عن عملك بكلماتك: ما اسمه، وماذا تقدم؟ يمكنني أيضاً مساعدتك بأفكار التسويق."
-      : "Tell me about your business in your own words: what is it called and what do you offer? I can also help with marketing ideas.";
+  const intro = {
+    ar: "أخبرني عن عملك بكلماتك: ما اسمه، وماذا تقدم؟ يمكنني أيضاً مساعدتك بأفكار التسويق.",
+    en: "Tell me about your business in your own words: what is it called and what do you offer? I can also help with marketing ideas.",
+    zh: "请介绍一下您的业务。商家名称是什么，提供哪些产品或服务？",
+    es: "Cuéntame sobre tu negocio. ¿Cómo se llama y qué ofreces?",
+    fr: "Parlez-moi de votre entreprise. Comment s’appelle-t-elle et que proposez-vous ?",
+    ur: "اپنے کاروبار کے بارے میں بتائیں۔ اس کا نام کیا ہے اور آپ کیا پیش کرتے ہیں؟",
+  }[language];
   const state: BusinessOnboardingState = {
     messages: [message("agent", intro, "name")],
     awaiting: "name",
@@ -281,8 +286,12 @@ function applyBusinessAnswer(business: Business, fieldKey: string, text: string)
     }
     case "preferredLanguage": {
       const lower = text.toLowerCase();
-      if (lower.includes("ar") || lower.includes("عر")) next.preferredLanguage = "ar";
-      else next.preferredLanguage = "en";
+      if (/中文|汉语|普通话|chinese|chinois|chino|صيني|چینی|^zh$/.test(lower)) next.preferredLanguage = "zh";
+      else if (/español|spanish|espagnol|إسبان|اسپین|^es$/.test(lower)) next.preferredLanguage = "es";
+      else if (/français|french|francés|فرنس|^fr$/.test(lower)) next.preferredLanguage = "fr";
+      else if (/اردو|أوردو|اوردو|urdu|^ur$/.test(lower)) next.preferredLanguage = "ur";
+      else if (/arab|عر|^ar$/.test(lower)) next.preferredLanguage = "ar";
+      else if (/english|anglais|inglés|انجلي|إنجلي|انگریزی|^en$/.test(lower)) next.preferredLanguage = "en";
       break;
     }
     default:
@@ -324,7 +333,10 @@ export async function replyAsBusinessAgent(input: {
     ? campaignState(activeCampaign, await hasPaidGenerationApproval(input.business.customerId))
     : null;
   const choosingNewInput = Boolean(input.selectedPhotoAssetId || input.selectedCatalogProductId);
-  const replyLanguage: Language = /\p{Script=Arabic}/u.test(query) ? "ar" : /[a-z]/i.test(query) ? "en" : input.language;
+  const replyLanguage: Language = /\p{Script=Han}/u.test(query) ? "zh"
+    : /[ٹڈڑںھےپچگژ]/u.test(query) || (input.language === "ur" && /\p{Script=Arabic}/u.test(query)) ? "ur"
+    : /\p{Script=Arabic}/u.test(query) ? "ar"
+    : input.language === "ar" && /[a-z]/i.test(query) ? "en" : input.language;
   const shouldResume = /^(?:كم[ّ]?ل|تابع|اكمل|أكمل|continue|resume)[.؟! ]*$/iu.test(query);
   const naming = /^(?:اسمها|اسمه|اسمهم|المارك[ةه]|اسم المنتج|(?:the )?(?:brand|name) is)\s+/iu.test(query);
   const progress = asksForCampaignProgress(query);
@@ -814,7 +826,7 @@ export async function continueBusinessOnboarding(input: {
     return persistBusiness(next, true);
   }
 
-  messages.push(message("agent", nextField.prompt[input.language], nextField.key));
+  messages.push(message("agent", questionText(nextField, input.language), nextField.key));
   next.onboardingState = { ...next.onboardingState, messages, awaiting: nextField.key };
   next.onboardingComplete = false;
   return persistBusiness(next, false);

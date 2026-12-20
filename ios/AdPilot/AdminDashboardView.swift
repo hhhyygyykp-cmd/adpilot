@@ -2,6 +2,8 @@ import SwiftUI
 
 struct AdminDashboardView: View {
     @EnvironmentObject private var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var section = AdminSection.overview
     @State private var captions: [String: String] = [:]
     @State private var reviewItem: QueueItem?
@@ -18,20 +20,34 @@ struct AdminDashboardView: View {
                     }
                 }
                 .pickerStyle(.menu)
+                .frame(minHeight: 44)
                 .padding(.horizontal, AppSpacing.lg)
                 .padding(.top, AppSpacing.sm)
                 ScrollView {
                     VStack(alignment: .leading, spacing: AppSpacing.lg) {
-                        switch section {
-                        case .overview: overview
-                        case .queue: queue(model.queue.filter { $0.permalink == nil && $0.status != "published" && $0.status != "withdrawn" })
-                        case .scheduled: queue(model.queue.filter { $0.status == "scheduled" })
-                        case .history: history
-                        case .customers: customers
-                        case .ads: ads
-                        case .jobs: GenerationJobsView().id(jobsRefresh)
-                        case .promotions: promotions
-                        case .instagram: instagram
+                        if let issue = model.errorMessage, !issue.isEmpty {
+                            AppToast(message: issue) { model.errorMessage = nil }
+                        }
+                        let queueSection = [AdminSection.queue, .scheduled, .history, .instagram].contains(section)
+                        if section == .jobs {
+                            GenerationJobsView().id(jobsRefresh)
+                        } else if model.adminLoading {
+                            AppSkeleton()
+                        } else if (queueSection ? model.queueLoadFailed : model.adminLoadFailed) {
+                            AppEmptyState(systemImage: "arrow.clockwise", message: copy("Couldn’t refresh this section.", "تعذّر تحديث هذا القسم."),
+                                          actionTitle: copy("Try again", "حاول مجددًا")) { Task { await model.loadAdminDashboard() } }
+                        } else {
+                            switch section {
+                            case .overview: overview
+                            case .queue: queue(model.queue.filter { $0.permalink == nil && $0.status != "published" && $0.status != "withdrawn" })
+                            case .scheduled: queue(model.queue.filter { $0.status == "scheduled" })
+                            case .history: history
+                            case .customers: customers
+                            case .ads: ads
+                            case .jobs: EmptyView()
+                            case .promotions: promotions
+                            case .instagram: instagram
+                            }
                         }
                     }
                     .padding(AppSpacing.lg)
@@ -39,6 +55,11 @@ struct AdminDashboardView: View {
             }
             .background(AppColor.background)
             .navigationTitle(copy("Admin", "الإدارة"))
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(copy("Done", "تم")) { dismiss() }.disabled(model.busy)
+                }
+            }
             .task { await model.loadAdminDashboard() }
             .refreshable {
                 if section == .jobs { jobsRefresh += 1 }
@@ -58,11 +79,15 @@ struct AdminDashboardView: View {
             Text(copy("Approval saves the decision. Confirm publication to post on Instagram and in AD Pilot.", "الاعتماد يحفظ قرارك. أكّد النشر لعرض الإعلان على إنستغرام وداخل AD Pilot."))
                 .appFont(.caption)
                 .foregroundStyle(AppColor.mutedForeground)
-            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: AppSpacing.sm) {
-                metric(copy("Customers", "العملاء"), model.adminOverview?.counts.customers ?? 0)
-                metric(copy("Advertisements", "الإعلانات"), model.adminOverview?.counts.campaigns ?? 0)
-                metric(copy("Pending", "بانتظار"), model.adminOverview?.counts.pendingPublications ?? 0)
-                metric(copy("Promotions", "الترويج"), model.adminOverview?.counts.promotionRequests ?? 0)
+            if let counts = model.adminOverview?.counts {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: typeSize.isAccessibilitySize ? 1 : 2), spacing: AppSpacing.sm) {
+                    metric(copy("Customers", "العملاء"), counts.customers)
+                    metric(copy("Advertisements", "الإعلانات"), counts.campaigns)
+                    metric(copy("Pending", "بانتظار"), counts.pendingPublications)
+                    metric(copy("Promotions", "الترويج"), counts.promotionRequests)
+                }
+            } else if !model.adminLoadFailed {
+                AppSkeleton(rows: 2)
             }
         }
     }
@@ -158,6 +183,9 @@ struct AdminDashboardView: View {
     private var customers: some View {
         VStack(alignment: .leading, spacing: AppSpacing.md) {
             SpendingEditor(customerID: nil)
+            if model.adminCustomers.isEmpty {
+                AppEmptyState(systemImage: "person.2", message: copy("No customers yet.", "لا يوجد عملاء بعد."))
+            }
             ForEach(model.adminCustomers) { customer in
                 VStack(alignment: .leading, spacing: AppSpacing.sm) {
                     Text(customer.name).appFont(.section)
@@ -175,8 +203,20 @@ struct AdminDashboardView: View {
         }
     }
 
+    private func campaignStatus(_ status: String) -> String {
+        switch status {
+        case "drafting": return copy("Draft", "مسودة")
+        case "brief_ready": return copy("Brief ready", "الموجز جاهز")
+        case "confirmed": return copy("Brief approved", "الموجز معتمد")
+        default: return status.replacingOccurrences(of: "_", with: " ")
+        }
+    }
+
     private var ads: some View {
         LazyVStack(alignment: .leading, spacing: AppSpacing.md) {
+            if model.adminCampaigns.isEmpty {
+                AppEmptyState(systemImage: "rectangle.stack", message: copy("No ads yet.", "لا توجد إعلانات بعد."))
+            }
             ForEach(model.adminCampaigns) { campaign in
                 VStack(alignment: .leading, spacing: AppSpacing.sm) {
                     if let creativeId = campaign.creativeId {
@@ -191,7 +231,7 @@ struct AdminDashboardView: View {
                     Text("\(campaign.businessName) · \(campaign.customerEmail)")
                         .appFont(.caption)
                         .foregroundStyle(AppColor.mutedForeground)
-                    AppBadge(title: campaign.status.replacingOccurrences(of: "_", with: " "), tone: .neutral)
+                    AppBadge(title: campaignStatus(campaign.status), tone: .neutral)
                 }
                 .padding(AppSpacing.md)
                 .frame(maxWidth: .infinity, alignment: .leading)

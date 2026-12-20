@@ -6,7 +6,7 @@ import { emptyFacts } from "./extract";
 export type InterpretInput = {
   prompt: string;
   business: Business | null;
-  language: "en" | "ar";
+  language: import("../types").Language;
 };
 
 export interface LlmProvider {

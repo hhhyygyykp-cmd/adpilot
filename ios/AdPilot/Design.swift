@@ -39,9 +39,16 @@ struct BrandLockup: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: AppSpacing.xs) {
-            Text("AD Pilot")
-                .font(AppFont.screenTitle.font(arabic: false))
-                .foregroundStyle(AppColor.foreground)
+            HStack(spacing: AppSpacing.sm) {
+                Image(systemName: "paperplane.fill")
+                    .font(.title3).foregroundStyle(AppColor.primary)
+                    .frame(width: 42, height: 42)
+                    .background(AppColor.primary.opacity(0.12), in: RoundedRectangle(cornerRadius: 13))
+                    .accessibilityHidden(true)
+                Text("AD Pilot")
+                    .font(AppFont.screenTitle.font(arabic: false))
+            }
+            .foregroundStyle(AppColor.foreground)
             Text(Copy.text("Your AI advertising agency", "وكالتك الإعلانية بالذكاء الاصطناعي", language: language))
                 .appFont(.secondary)
                 .foregroundStyle(AppColor.mutedForeground)
@@ -55,10 +62,16 @@ struct StudioSectionHeading<Trailing: View>: View {
     @ViewBuilder let trailing: () -> Trailing
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text(title).appFont(.section).accessibilityAddTraits(.isHeader)
-            Spacer(minLength: AppSpacing.xs)
-            trailing()
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(title).appFont(.section).accessibilityAddTraits(.isHeader).fixedSize()
+                Spacer(minLength: AppSpacing.xs)
+                trailing().fixedSize()
+            }
+            VStack(alignment: .leading, spacing: 0) {
+                Text(title).appFont(.section).accessibilityAddTraits(.isHeader)
+                trailing()
+            }
         }
         .foregroundStyle(AppColor.foreground)
         .frame(minHeight: 32, alignment: .leading)
@@ -124,7 +137,57 @@ struct WorkspaceRow: View {
 }
 
 enum Copy {
+    static let languages = ["en", "ar", "zh", "es", "fr", "ur"]
+    static let names = ["en": "English", "ar": "العربية", "zh": "简体中文", "es": "Español", "fr": "Français", "ur": "اردو"]
+    static var deviceLanguage: String {
+        Locale.preferredLanguages.compactMap { $0.split(separator: "-").first.map(String.init) }
+            .first(where: languages.contains) ?? "en"
+    }
+    static func rtl(_ language: String) -> Bool { language == "ar" || language == "ur" }
+    private static let phrases: [String: [String: String]] = {
+        guard let url = Bundle.main.url(forResource: "locales", withExtension: "json"),
+              let data = try? Data(contentsOf: url) else { return [:] }
+        return (try? JSONDecoder().decode([String: [String: String]].self, from: data)) ?? [:]
+    }()
+    static func error(_ value: String, language: String) -> String {
+        phrases[language]?[value] ?? value
+    }
     static func text(_ en: String, _ ar: String, language: String) -> String {
-        language == "ar" ? ar : en
+        if language == "ar" { return ar }
+        if language == "en" { return en }
+        return phrases[language]?[en] ?? en
+    }
+}
+
+struct StudioShortcut: View {
+    let icon: String
+    let title: String
+    let detail: String
+    var tint: Color = AppColor.primary
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: AppSpacing.xs) {
+            HStack {
+                Image(systemName: icon)
+                    .font(.title3.weight(.medium))
+                    .foregroundStyle(tint)
+                    .frame(width: 38, height: 38)
+                    .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
+                Spacer()
+                Image(systemName: "chevron.forward").font(.caption.weight(.semibold))
+                    .foregroundStyle(AppColor.mutedForeground)
+            }.accessibilityHidden(true)
+            Text(title).appFont(.fieldLabel, weight: .semibold)
+                .foregroundStyle(AppColor.foreground)
+            Text(detail).appFont(.caption).foregroundStyle(AppColor.mutedForeground)
+        }
+        .multilineTextAlignment(.leading)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(AppSpacing.md)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(AppColor.card, in: RoundedRectangle(cornerRadius: AppRadius.card))
+        .overlay(RoundedRectangle(cornerRadius: AppRadius.card).stroke(AppColor.border))
+        .contentShape(Rectangle())
+        .accessibilityElement(children: .combine)
     }
 }

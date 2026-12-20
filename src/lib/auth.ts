@@ -4,7 +4,7 @@ import { cookies } from "next/headers";
 import { isAdminEmail } from "./admin";
 import { audit } from "./audit";
 import { hashPassword, newId, randomToken, safeEqual, sha256, verifyPassword } from "./crypto";
-import { sql } from "./db";
+import { sql, transaction } from "./db";
 import {
   cookieOptions,
   CSRF_COOKIE,
@@ -57,16 +57,23 @@ export async function createCustomer(input: {
   name: string;
   language: Language;
   accountType: AccountType;
+  sealed?: string;
 }) {
+  if ((input.accountType === "company") !== !!input.sealed) throw new Error("Invalid registration details");
   const id = newId();
   const passwordHash = await hashPassword(input.password);
-  const rows = await sql<CustomerRow>(
-    `insert into customers (id, email, password_hash, name, preferred_language, account_type)
-     values ($1, $2, $3, $4, $5, $6)
-     returning id, email, name, preferred_language, account_type, paid_generation_approved, created_at`,
-    [id, input.email.toLowerCase(), passwordHash, input.name, input.language, input.accountType],
-  );
-  return mapCustomer(rows[0]);
+  return transaction(async query => {
+    const rows = await query<CustomerRow>(
+      `insert into customers (id, email, password_hash, name, preferred_language, account_type)
+       values ($1, $2, $3, $4, $5, $6)
+       returning id, email, name, preferred_language, account_type, paid_generation_approved, created_at`,
+      [id, input.email.toLowerCase(), passwordHash, input.name, input.language, input.accountType],
+    );
+    if (input.sealed) {
+      await query("insert into company_registrations (customer_id, sealed_details) values ($1, $2)", [id, input.sealed]);
+    }
+    return mapCustomer(rows[0]);
+  });
 }
 
 export async function getCustomer(id: string) {

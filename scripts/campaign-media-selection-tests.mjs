@@ -1,3 +1,4 @@
+import { companyRegistration } from "./registration-fixture.mjs";
 import assert from 'node:assert/strict';
 import sharp from 'sharp';
 const BASE = process.env.ADPILOT_TEST_URL;
@@ -10,7 +11,7 @@ async function request(path,method='GET',body) {
  const data=await res.json(); return {status:res.status,data};
 }
 async function ok(path,method,body) { const r=await request(path,method,body); assert.ok(r.status>=200 && r.status<300, `${path} ${r.status} ${JSON.stringify(r.data)}`); return r.data; }
-const a=await ok('/api/auth/register','POST',{name:'Test',email:`asset-${Date.now()}@local.test`,password:'testpassword123',language:'en'}); ({token,csrf}=a);
+const a=await ok('/api/auth/register','POST',{...companyRegistration,name:'Test',email:`asset-${Date.now()}@local.test`,password:'testpassword123',language:'en'}); ({token,csrf}=a);
 const business=(await ok('/api/businesses','POST',{})).business;
 await ok(`/api/businesses/${business.id}/conversation`,'POST',{text:'Clothing Store'});
 await ok(`/api/businesses/${business.id}`,'PATCH',{productsServices:'hoodies',description:'Soft hoodies',marketingGoals:'Promote hoodies'});
