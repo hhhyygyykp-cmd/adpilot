@@ -1,3 +1,4 @@
+import { photoDirection, PHOTO_ONLY } from "./print-copy";
 import { adSubjectKinds, likenessSubjectKinds, type AdSubjectKind, type CreativeBrief } from "../agent/brief";
 import { canvasFor, type AdFormatName } from "./spec";
 
@@ -20,7 +21,7 @@ export function textImageQuote(brief: CreativeBrief | null, env: NodeJS.ProcessE
 }
 
 const likenessGuidance: Partial<Record<AdSubjectKind, string>> = {
-  vehicle: "Show an illustrative vehicle of the described type in an aspirational setting. No license plates, badges, logos or invented trim details.",
+  vehicle: "Photograph the specified model and year from a low three-quarter angle. Keep its grille, lights, proportions, paint and factory emblem location faithful. No license plates, guessed trim or aftermarket accessories.",
   real_estate: "Show an illustrative property scene of the described type. No street names, addresses, signage or invented amenities.",
   food: "Show appetizing illustrative food of the described type. No branded packaging or invented menu items.",
   product: "Show an illustrative product of the described type. No invented labels, packaging text or brand marks.",
@@ -29,11 +30,12 @@ const likenessGuidance: Partial<Record<AdSubjectKind, string>> = {
 
 export function textImagePrompt(subject: NonNullable<CreativeBrief["subject"]>, direction: string): string {
   return [
-    "Create one polished commercial campaign image to advertise " + subject.name + " (" + subject.kind.replace("_", " ") + ").",
+    "Photograph this subject in a realistic setting. Its identification is visual context only: " + subject.name + " (" + subject.kind.replace("_", " ") + ").",
     likenessGuidance[subject.kind] ?? "Use visual storytelling suited to the brief.",
     "Do not invent packaging, product photos, app screens, logos, endorsements, offers or claims.",
-    "No letters or text. Reserve a calm uninterrupted third of the composition for separately rendered typography.",
-    "Art direction: " + direction.trim().slice(0, 650),
+    "No letters or text in the surroundings. Leave one third of the frame as smooth, uninterrupted negative space.",
+    "Lighting and staging: " + photoDirection(direction).slice(0, 650),
+    PHOTO_ONLY,
   ].join("\n");
 }
 
@@ -65,9 +67,11 @@ export function referenceImagePrompt(direction: string, productNames: string[] =
     "Create one commercial photograph by editing the supplied product photo. Preserve its exact product identity, shape, label, logo, packaging and readable existing text.",
     "Show one instance only. Exclude unrelated products, props that could be mistaken for the product, added lettering and new product claims.",
     ]),
-    "Reserve a calm uninterrupted region to the side or above the entire product for later typesetting. Leave at least one-third of the frame available with even tone and no product or reflections in that area.",
+    "Reserve a calm uninterrupted region to the side or above the entire product with even light. Leave at least one-third of the frame available with even tone and no product or reflections in that area.",
     "Keep the full product visible with margins. Use natural contact shadows and reflections where appropriate.",
-    "Art direction (apply only where compatible with the requirements above): " + direction.trim().slice(0, 1400),
+    "Art direction (apply only where compatible with the requirements above): " + photoDirection(direction).slice(0, 1400),
+    PHOTO_ONLY,
+    "Keep every existing physical mark, emblem and label on the supplied items intact. Never recreate a second copy elsewhere.",
   ].join("\n");
 }
 

@@ -1,4 +1,5 @@
 import "server-only";
+import { photoDirection, subjectTitle, words } from "../creative/print-copy";
 
 import { newId } from "../crypto";
 import { isoTimestamp } from "../db-recovery";
@@ -412,11 +413,19 @@ export async function generateReferencePreview(input: {
   const currentText = request.action === "render" ? campaign.marketingPlan?.referenceRenderCopy : null;
   const copy = { ...savedCopy, headline: currentText?.headline ?? savedCopy.headline,
     supportingCopy: currentText?.supportingCopy ?? savedCopy.supportingCopy };
+  if (textMode && (!currentText || currentText.headline === savedCopy.headline)) copy.headline = subjectTitle(copy.headline, brief.subject!.name);
   const requestedLook = request.action === "render" ? request.look ?? currentText?.look : undefined;
   const look = requestedLook === "auto" ? undefined : requestedLook;
   if (look !== undefined && !referenceLooks.includes(look)) return { status: "not_started", note: "Choose an available typography style." };
   const direction = referenceDirection({ ...brief, mood: brief.mood || business.brandPersonality }, business.brandColors, look);
   const elements = { ...(currentText?.elements ?? direction.elements) };
+  // A standalone hook still needs a subject. Use the existing support
+  // control, so the customer can remove or edit it on a saved layout.
+  if (textMode && !currentText && !elements.support
+      && !words(brief.subject!.name).some(token => words(copy.headline).includes(token))) {
+    copy.supportingCopy = brief.subject!.name;
+    elements.support = true;
+  }
   if (request.action === "render" && request.elements !== undefined) {
     if (!request.elements || typeof request.elements !== "object" || Array.isArray(request.elements)
         || Object.entries(request.elements).some(([key, value]) => !Object.hasOwn(elements, key) || typeof value !== "boolean")) {
@@ -458,9 +467,10 @@ export async function generateReferencePreview(input: {
   let rawSaved = false;
   let providerStatus: number | null = null;
   const format = canvasFormatForBrief(brief);
-  const plannedDirection = [brief.artDirection, brief.composition, brief.lighting, brief.environment, brief.cameraDirection].filter(Boolean).join(" ");
+  const plannedDirection = [brief.artDirection, brief.composition, brief.lighting, brief.environment, brief.cameraDirection].filter(Boolean).join("; ");
   const productNames = assetIds.length > 1 ? (campaign.productName ?? "").split(" / ").filter(Boolean) : [];
-  const art = [direction.negativeSpace, plannedDirection || campaign.originalPrompt].join(" ");
+  const art = [direction.negativeSpace, photoDirection(plannedDirection,
+    [savedCopy.headline, copy.headline, savedCopy.supportingCopy ?? "", copy.cta])].join(" ");
   let prompt = textMode ? textImagePrompt(brief.subject!, art) : referenceImagePrompt(art, productNames);
   try {
     const [brand, photos] = await Promise.all([
@@ -529,7 +539,7 @@ export async function generateReferencePreview(input: {
     }
     const rendered = await renderSceneTypography({
       scene, logo: !textMode || norm(brief.subject!.name) === norm(business.name) ? brand.logo : null,
-      brandName: textMode ? brief.subject?.name : undefined, styles,
+      subjectName: brief.subject?.name || campaign.productName || undefined, reference: !textMode, styles,
       spec: {
         format, headline: elements.headline ? copy.headline : "",
         supportingCopy: elements.support ? copy.supportingCopy || "" : "", cta: elements.cta ? copy.cta : "",

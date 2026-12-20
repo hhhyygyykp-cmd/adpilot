@@ -18,7 +18,7 @@ function stage(rel) {
 }
 delete process.env.ADPILOT_CREATIVE_ENGINE;
 delete process.env.ADPILOT_CREATIVE_TIER;
-for (const rel of ["types.ts", "agent/brief.ts", "media/fal-models.ts", "media/fal-key.ts", "media/quote.ts", "media/image-layout.ts", "conversation/extract.ts", "creative/flag.ts", "creative/cost.ts", "creative/spec.ts", "creative/providers.ts", "creative/reference-cost.ts", "creative/reference-image.ts"]) {
+for (const rel of ["types.ts", "agent/brief.ts", "media/fal-models.ts", "media/fal-key.ts", "media/quote.ts", "media/image-layout.ts", "conversation/extract.ts", "creative/flag.ts", "creative/cost.ts", "creative/spec.ts", "creative/providers.ts", "creative/reference-cost.ts", "creative/print-copy.ts", "creative/reference-image.ts"]) {
   stage(rel);
 }
 const { extractFormat } = await import(pathToFileURL(path.join(scratch, "conversation/extract.ts")).href);

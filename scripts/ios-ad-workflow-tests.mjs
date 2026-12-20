@@ -260,7 +260,7 @@ test("a car sale ad goes from conversation to quote, approval, generation and th
   let server;
   let log = "";
   try {
-    for (const entry of ["src", "migrations", "scripts/fixtures", "assets", "package.json", "next.config.ts", "tsconfig.json"]) {
+    for (const entry of ["src", "migrations", "scripts/fixtures", "scripts/inspect-lettering.mjs", "assets", "package.json", "next.config.ts", "tsconfig.json"]) {
       await cp(path.join(repo, entry), path.join(dir, entry), { recursive: true });
     }
     await symlink(path.join(repo, "node_modules"), path.join(dir, "node_modules"), "dir");

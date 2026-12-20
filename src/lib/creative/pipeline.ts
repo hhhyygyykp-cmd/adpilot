@@ -1,3 +1,5 @@
+import { PHOTO_ONLY, printCopy } from "./print-copy";
+import { inspectLettering } from "./lettering";
 import type { CreativeBrief } from "../agent/brief";
 import { quoteCreativeEnvelope } from "./cost";
 import { directCreative } from "./director";
@@ -120,7 +122,7 @@ export async function runCreativeProduction(input: {
     const sendReferences = !exact && choice.provider.capabilities.some((item) => item === "multi_reference" || item === "reference_edit" || item === "image_to_image");
     const call: SceneCall = {
       modelId: choice.provider.id,
-      prompt: spec.generationPrompt,
+      prompt: spec.generationPrompt + "\n" + PHOTO_ONLY,
       imageSize: imageSize as SceneCall["imageSize"],
       imageUrls: sendReferences ? input.productDataUris : [],
       costUsd: once,
@@ -140,7 +142,9 @@ export async function runCreativeProduction(input: {
     spent += once;
     let rendered;
     try {
-      rendered = await renderProduction({ spec, scene, products: sendReferences ? [] : input.products, logo: input.logo, accent: input.accent });
+      const scan = await inspectLettering(scene, [spec.headline, spec.supportingCopy, spec.cta].join(" "), input.productName, sendReferences);
+      const { headline, supportingCopy, cta } = printCopy(spec, scan.printed);
+      rendered = await renderProduction({ spec: { ...spec, headline, supportingCopy, cta }, scene, products: sendReferences ? [] : input.products, logo: input.logo, accent: input.accent });
     } catch (error) {
       lastNote = error instanceof Error ? error.message : "The layout could not be rendered.";
       continue;

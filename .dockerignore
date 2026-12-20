@@ -14,6 +14,7 @@
 !migrations/*.sql
 !scripts/
 !scripts/migrate.mjs
+!scripts/inspect-lettering.mjs
 !scripts/railway.sh
 !scripts/railway-ca.mjs
 **/.env*

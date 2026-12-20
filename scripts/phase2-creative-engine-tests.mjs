@@ -429,3 +429,56 @@ test("reference art direction changes fonts, placement and copy roles with creat
   assert.equal(lifestyle.styles.headline.position, "bottom");
   assert.match(lifestyle.negativeSpace, /lower/);
 });
+
+test("one visual brief per category, with customer copy kept out of photography", async () => {
+  const { adSubjectKinds } = await import("../src/lib/agent/brief.ts");
+  const { textImagePrompt, referenceImagePrompt } = await import("../src/lib/creative/reference-image.ts");
+  const { referenceDirection } = await import("../src/lib/creative/reference-direction.ts");
+  const looks = new Set();
+  for (const kind of adSubjectKinds) {
+    const subject = { kind, name: "Example" };
+    const direction = referenceDirection({ subject, objective: "Find a buyer", language: "ar" }, {});
+    looks.add(direction.look);
+    const prompt = textImagePrompt(subject, direction.negativeSpace + " Warm lighting. Headline: BEST DEAL. اكتب السعر ١٠٠.");
+    assert.match(prompt, /unlettered photograph/);
+    assert.match(prompt, /Warm lighting/);
+    assert.doesNotMatch(prompt, /BEST DEAL|١٠٠|for a headline/);
+    assert.equal(direction.elements.cta, true);
+  }
+  assert.equal(looks.size, 5);
+  const prompt = referenceImagePrompt("Natural light. Overlay caption: TRY IT.", ["A", "B"]);
+  assert.match(prompt, /existing physical mark/);
+  assert.doesNotMatch(prompt, /TRY IT/);
+});
+
+test("one title across product, brand, support, offer and CTA without losing distinct facts", async () => {
+  const { subjectTitle, printCopy } = await import("../src/lib/creative/print-copy.ts");
+  const title = subjectTitle("Your next drive: BMW 318i", "BMW 318i, 2020");
+  assert.equal(title, "BMW 318i, 2020");
+  const car = printCopy({ headline: title, supportingCopy: "BMW 318I", businessName: "BMW", offer: "AED 65,000", cta: "Book a viewing" });
+  assert.deepEqual(car, { headline: title, supportingCopy: "", businessName: "", offer: "AED 65,000", cta: "Book a viewing" });
+  const arabic = printCopy({ headline: "قهوة الصباح", supportingCopy: "قَهْوَةُ الصَّبَاح!", businessName: "محمصة البلد", cta: "اطلب الآن" });
+  assert.equal(arabic.supportingCopy, "");
+  assert.equal(arabic.businessName, "محمصة البلد");
+  assert.equal(printCopy({ headline: "Model 12", offer: "$12", supportingCopy: "", cta: "" }).offer, "$12");
+  assert.equal(printCopy({ headline: "Studio 12", supportingCopy: "Studio 1", cta: "Contact us" }).supportingCopy, "Studio 1");
+});
+
+test("offline scan prevents stacking a second title on an existing ad and protects crowded art", async () => {
+  const { renderSceneTypography } = await import("../src/lib/creative/scene-typography.ts");
+  const { renderText } = await import("../src/lib/media/compose-still.ts");
+  const subjectName = "BMW 318i";
+  const title = await renderText(subjectName, 800, 150, 88, "#101010", true);
+  const scene = count => sharp({ create: { width: 1080, height: 1350, channels: 3, background: "#f1f4fa" } })
+    .composite(Array.from({ length: count }, (_, i) => ({ input: title.buffer, top: 110 + i * 200, left: 160 }))).png().toBuffer();
+  const spec = { format: "feed", headline: "Your next drive: BMW 318i", supportingCopy: "", cta: "Contact us", layout: [] };
+  const single = await renderSceneTypography({ scene: await scene(1), subjectName, spec });
+  assert.deepEqual(single.placements.map(p => p.role), ["cta"]);
+  assert.ok(single.placements[0].contrast >= 4.5);
+  const mixed = await renderSceneTypography({ scene: await scene(1), subjectName, spec: { ...spec, cta: "احجز الآن" } });
+  assert.deepEqual(mixed.placements.map(p => p.role), ["cta"]);
+  const repeated = await scene(2);
+  await assert.rejects(renderSceneTypography({ scene: repeated, subjectName, spec }), /Repeated subject text/);
+  const blank = await renderSceneTypography({ scene: await scene(0), subjectName, spec });
+  assert.deepEqual(blank.placements.map(p => p.role), ["headline", "cta"]);
+});

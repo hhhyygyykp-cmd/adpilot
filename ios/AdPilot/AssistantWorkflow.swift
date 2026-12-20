@@ -607,7 +607,20 @@ struct AssistantWorkflow: View {
         await act("generate", ["referencePreview": render])
     }
 
+    private var letteringWarning: String? {
+        if campaign.generationNote.hasPrefix("Repeated subject text") {
+            return copy("The image already repeats the subject. No extra text was added. Review the original.",
+                        "اسم المنتج مكرّر داخل الصورة. لم نضف نصاً آخر. راجع الصورة الأصلية.")
+        }
+        if campaign.generationNote.hasPrefix("Could not check the image") {
+            return copy("Text check unavailable. You can reapply the layout without generating a new image.",
+                        "تعذّر فحص النص. يمكنك إعادة تطبيق التنسيق دون توليد صورة جديدة.")
+        }
+        return nil
+    }
+
     private var generationStatusText: String {
+        if let letteringWarning { return letteringWarning }
         if campaign.generationStatus == "review_required" {
             if displayedPreview?.provider == "sunburst-text-preview" {
                 return copy("Review the saved image. You can edit its text before approving.", "راجع الصورة المحفوظة. يمكنك تعديل النص قبل اعتمادها.")
@@ -707,7 +720,7 @@ struct AssistantWorkflow: View {
                 updatedPreview = rendered
             } else if let request = body["referencePreview"] as? [String: Any], request["action"] as? String == "render" {
                 let report = campaign.generationNote
-                error = copy(report.isEmpty ? "The revision could not be applied." : report,
+                error = letteringWarning ?? copy(report.isEmpty ? "The revision could not be applied." : report,
                              "تعذر تطبيق التعديل. جرّب نصاً أقصر أو اختر تنسيقاً مختلفاً.")
             }
         } catch {

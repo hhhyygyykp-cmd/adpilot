@@ -124,15 +124,15 @@ export function MediaCard({
           >
             {t("media.referencePreview")} · {quote.referenceEdit.label} · $${quote.referenceEdit.usd.toFixed(3)}
           </button>
-          {(campaign.paidImageCount ?? 0) > 0 ? (
-            <button type="button" disabled={busy}
-              onClick={() => void onGenerate({ referencePreview: { action: "render" } })}
-              className="rounded-full border border-[var(--line)] px-5 py-2.5 text-sm disabled:opacity-40"
-            >
-              {t("media.refreshReferenceLayout")}
-            </button>
-          ) : null}
         </div>
+      ) : null}
+      {onGenerate && campaign.hasSavedReference && !campaign.marketingPlan?.campaignPreferences?.pendingVisualRevision ? (
+        <button type="button" disabled={busy || campaign.generationStatus === "generating"}
+          onClick={() => void onGenerate({ referencePreview: { action: "render" } })}
+          className="mt-4 rounded-full border border-[var(--line)] px-5 py-2.5 text-sm disabled:opacity-40"
+        >
+          {t("media.refreshReferenceLayout")}
+        </button>
       ) : null}
       {onGenerate && usesProductPhoto ? (
         <button type="button" disabled={busy}

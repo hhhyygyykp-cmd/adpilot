@@ -11,7 +11,13 @@ type Direction = {
   negativeSpace: string;
 };
 
-type BriefDirection = Pick<CreativeBrief, "objective" | "mood" | "artDirection" | "composition" | "language" | "palette">;
+type BriefDirection = Pick<CreativeBrief, "objective" | "mood" | "artDirection" | "composition" | "language" | "palette" | "subject">;
+
+const categoryLook: Record<NonNullable<CreativeBrief["subject"]>["kind"], ReferenceLook> = {
+  vehicle: "minimal", real_estate: "editorial", food: "lifestyle", service: "lifestyle",
+  app: "minimal", digital_product: "minimal", person: "editorial", product: "commercial",
+  brand: "luxury", business: "editorial", event: "commercial",
+};
 
 const looks = {
   luxury: { family: "editorial", size: 94, weight: "regular", position: "top", inks: ["#edd2a3", "#261914"] },
@@ -32,7 +38,7 @@ export function referenceDirection(brief: BriefDirection, brand: BrandColors, ov
     : /\b(?:luxur\w*|premium|refined|elegant)\b|فخم|فخامة|راقي|أنيق/iu.test(direction) ? "luxury"
     : /\b(?:editorial|architectur\w*|magazine|gallery)\b|تحريري|مجلة/iu.test(direction) ? "editorial"
     : /\b(?:lifestyle|everyday|routine|in use|outdoor)\b|يومي|روتين|في الاستخدام/iu.test(direction) ? "lifestyle"
-    : action ? "commercial" : "editorial"
+    : brief.subject ? categoryLook[brief.subject.kind] : action ? "commercial" : "editorial"
   );
   const picked = looks[look];
   const readingEdge = brief.language === "ar" ? "right" : "left";
@@ -46,11 +52,11 @@ export function referenceDirection(brief: BriefDirection, brand: BrandColors, ov
       support: { family: "sans", weight: "regular", size: 34, align, colors },
       cta: { family: "sans", weight: "bold", size: action ? 42 : 34, align, colors },
     },
-    elements: { headline: true, support: explain, cta: action },
+    elements: { headline: true, support: explain, cta: action || Boolean(brief.subject) },
     negativeSpace: picked.position === "bottom"
-      ? "Keep a clean lower-side area for the headline and place the subject beside it."
+      ? "Keep a clean lower-side area with even light and place the subject beside it."
       : picked.position === "middle"
-      ? "Leave a calm vertical column beside the subject for an editorial headline."
-      : "Leave a calm area above or diagonally beside the subject for a headline.",
+      ? "Leave a calm vertical column beside the subject with consistent brightness."
+      : "Leave a calm area above or diagonally beside the subject with consistent brightness.",
   };
 }

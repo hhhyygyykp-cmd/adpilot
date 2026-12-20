@@ -1,3 +1,4 @@
+import { printCopy } from "../creative/print-copy";
 import path from "node:path";
 import sharp from "sharp";
 import { ensureBundledFonts } from "./fontconfig";
@@ -35,6 +36,7 @@ export async function isPanelSource(photo: Buffer): Promise<boolean> {
 }
 
 export async function composePanelAd(input: AdLayout): Promise<Buffer> {
+  input = { ...input, ...printCopy(input) };
   const ink = "#14110e";
   const paper = "#faf2e4";
   const accent = adAccent(input.accentColor);
@@ -76,6 +78,7 @@ export function fitProductPhoto(photo: Buffer, width: number, height: number) {
 }
 
 export async function composeProductPhotoAd(input: AdLayout): Promise<Buffer> {
+  input = { ...input, ...printCopy(input) };
   const ink = "#171411";
   const paper = "#faf2e4";
   const rtl = isArabic(input.headline);
@@ -118,6 +121,7 @@ export async function composeProductPhotoAd(input: AdLayout): Promise<Buffer> {
 
 /** Composite real text using bundled fonts; image models are not reliable typesetters. */
 export async function composeStillAd(input: AdLayout): Promise<Buffer> {
+  input = { ...input, ...printCopy(input) };
   const photo = await sharp(input.photo).rotate().resize(WIDTH, HEIGHT, { fit: "cover", position: "attention" }).toBuffer();
   const accent = adAccent(input.accentColor);
   const rtl = isArabic(input.headline);

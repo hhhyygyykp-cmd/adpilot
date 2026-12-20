@@ -1,3 +1,5 @@
+import { inspectLettering } from "./lettering";
+import { printCopy, words } from "./print-copy";
 import sharp, { type OverlayOptions } from "sharp";
 import { isArabic, renderText } from "../media/compose-still";
 import type { ReferenceTypography } from "../types";
@@ -5,7 +7,7 @@ import type { CreativeProductionSpec, LayoutRegion } from "./spec";
 import { canvasFor } from "./spec";
 
 type Box = { x: number; y: number; width: number; height: number };
-type CopyRole = "headline" | "support" | "cta" | "brand";
+type CopyRole = "headline" | "support" | "cta";
 type Placement = Box & {
   role: CopyRole;
   color: string;
@@ -92,7 +94,7 @@ async function sceneMap(scene: Buffer) {
   return { width, height, luma, foreground, bounds: bottom < top ? null : { left, right, top, bottom } };
 }
 
-function cropSample(box: Box, map: Awaited<ReturnType<typeof sceneMap>>, canvas: { width: number; height: number }) {
+function cropSample(box: Box, map: Awaited<ReturnType<typeof sceneMap>>, canvas: { width: number; height: number }, adjacentBackdrop = false) {
   const left = Math.floor(box.x * map.width / canvas.width);
   const top = Math.floor(box.y * map.height / canvas.height);
   const right = Math.min(map.width, Math.ceil((box.x + box.width) * map.width / canvas.width));
@@ -103,13 +105,14 @@ function cropSample(box: Box, map: Awaited<ReturnType<typeof sceneMap>>, canvas:
   for (let y = top; y < bottom; y += 1) {
     for (let x = left; x < right; x += 1) {
       const index = y * map.width + x;
-      if (map.foreground[index]) return null;
+      if (map.foreground[index] && !adjacentBackdrop) return null;
       const value = map.luma[index];
       low = Math.min(low, value);
       high = Math.max(high, value);
       total += value;
     }
   }
+  if (adjacentBackdrop && high - low > 0.065) return null;
   return { low, high, average: total / ((right - left) * (bottom - top)) };
 }
 
@@ -125,13 +128,14 @@ export async function renderSceneTypography(input: {
   styles?: ReferenceTypography;
   protectedRegions?: Box[];
   logo?: Buffer | null;
-  brandName?: string;
+  subjectName?: string;
+  reference?: boolean;
 }): Promise<{ buffer: Buffer; placements: Placement[]; productBounds: Box }> {
   const { spec } = input;
   const canvas = canvasFor(spec.format);
   const scene = await sharp(input.scene).rotate().resize(canvas.width, canvas.height, { fit: "cover" }).png().toBuffer();
   const map = await sceneMap(scene);
-  if (!map.bounds && !input.brandName) throw new Error("The subject boundary could not be located. This image needs layout review.");
+  if (!map.bounds && input.reference) throw new Error("The subject boundary could not be located. This image needs layout review.");
   const { left, top, right, bottom } = map.bounds ?? { left: 0, top: 0, right: -1, bottom: -1 };
   const productBounds = {
     x: Math.floor(left * canvas.width / map.width), y: Math.floor(top * canvas.height / map.height),
@@ -141,18 +145,31 @@ export async function renderSceneTypography(input: {
   const margin = Math.round(canvas.width * 0.059);
   const layers: OverlayOptions[] = [];
   const placed: Placement[] = [];
-  const reserved = input.protectedRegions ?? [];
+  const scan = await inspectLettering(scene, [spec.headline, spec.supportingCopy, spec.cta].join(" "),
+    input.subjectName ?? spec.headline, Boolean(input.reference));
+  const reserved = [...(input.protectedRegions ?? []), ...scan.marks];
+  const copy = printCopy(spec, scan.printed);
+  // If the photograph already carries the subject as a large title, do
+  // not add another hook containing the same model in different words.
+  const subject = words(input.subjectName ?? "");
+  const shown = new Set(words(scan.printed));
+  const label = scan.marks.filter(mark => shown.has(mark.text) && subject.includes(mark.text));
+  const existingTitle = label.length ? {
+    x: Math.min(...label.map(mark => mark.x)),
+    y: Math.min(...label.map(mark => mark.y)),
+    width: Math.max(...label.map(mark => mark.x + mark.width)) - Math.min(...label.map(mark => mark.x)),
+    height: Math.max(...label.map(mark => mark.y + mark.height)) - Math.min(...label.map(mark => mark.y)),
+  } : undefined;
+  const repeated = subject.filter(token => shown.has(token) && words(copy.headline).includes(token));
+  if (repeated.length >= Math.min(2, subject.length) && repeated.length) copy.headline = "";
   const entries = [
-    ["headline", spec.headline], ["support", spec.supportingCopy], ["cta", spec.cta],
-    ["brand", input.logo ? "" : input.brandName ?? ""],
+    ["headline", copy.headline], ["support", copy.supportingCopy], ["cta", copy.cta],
   ] as const;
   const measureHeight = Math.round(canvas.height * 0.28);
   for (const [role, text] of entries) {
     if (!text.trim()) continue;
     const hint = spec.layout.find((region) => region.role === role);
-    const style: ReferenceTypography["headline"] = role === "brand"
-      ? { family: "sans", weight: "bold", size: 31 }
-      : input.styles?.[role];
+    const style = input.styles?.[role];
     const align = style?.align && ["left", "right", "center"].includes(style.align)
       ? style.align : hint?.align ?? (isArabic(text) ? "right" : "left");
     const family = style?.family === "sans" || style?.family === "editorial"
@@ -167,11 +184,11 @@ export async function renderSceneTypography(input: {
       (value) => typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value),
     );
     const inks = colors.map((color) => ({ color, luma: luminance(...([1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16)) as [number, number, number])) }));
-    const headline = placed.find((region) => region.role === "headline");
+    const headline = placed.find((region) => region.role === "headline") ?? existingTitle;
     const anchorY = style?.position ? { top: 0.12, middle: 0.42, bottom: 0.74 }[style.position] : undefined;
-    const targetY = role === "brand" ? margin
-      : typeof anchorY === "number" ? Math.round(canvas.height * anchorY)
-      : role !== "headline" && headline ? headline.y + headline.height + 32 : hint?.y ?? Math.round(canvas.height * 0.13);
+    const previous = placed.at(-1) ?? existingTitle;
+    const targetY = typeof anchorY === "number" ? Math.round(canvas.height * anchorY)
+      : previous ? previous.y + previous.height + 32 : hint?.y ?? Math.round(canvas.height * 0.13);
     let best: { placement: Placement; lineWidth: number; score: number } | undefined;
     for (const scale of [1, 0.87, 0.76]) {
       const size = Math.round(preferredSize * scale);
@@ -195,8 +212,16 @@ export async function renderSceneTypography(input: {
           for (let y = margin; y <= maxY; y += 24) candidates.push(y);
           for (const y of candidates) {
             const box = { x, y, width: sample.width, height: sample.height };
+            if (previous && placed.length && !style?.position && y < previous.y + previous.height) continue;
             if ([...placed, ...reserved].some((other) => intersects(box, other, 20))) continue;
-            const tone = cropSample(box, map, canvas);
+            // An object at one edge can bias the full-row foreground estimate.
+            // Only relax it for a uniform strip directly below a detected title
+            // in the upper third of an illustrative scene, never a reference photo.
+            const adjacent = !input.reference && existingTitle && !copy.headline
+              && existingTitle.y + existingTitle.height < canvas.height * 0.36
+              && y >= existingTitle.y + existingTitle.height + 20 && y <= targetY + 32
+              && x >= existingTitle.x && x + box.width <= existingTitle.x + existingTitle.width;
+            const tone = cropSample(box, map, canvas) ?? (adjacent && cropSample(box, map, canvas, true));
             if (!tone) continue;
             for (const ink of inks) {
               const ratio = contrast(ink.luma, tone.low, tone.high);
