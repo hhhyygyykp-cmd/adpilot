@@ -1,5 +1,7 @@
 import "server-only";
 
+import { formImagePlan } from "../creative/reference-image";
+import { realProductRequired } from "../media/brand-assets";
 import { planStrategies } from "../agent/strategies";
 import { proposeConcepts, conceptIntro, emptyConceptSet, isConceptSet } from "../agent/concepts";
 import { relevantHistory } from "../agent/context";
@@ -158,6 +160,14 @@ function mapCampaign(row: CampaignRow): Campaign {
     createdAt: isoTimestamp(row.created_at) ?? new Date(0).toISOString(),
     updatedAt: isoTimestamp(row.updated_at) ?? new Date(0).toISOString(),
   };
+  if (!plan.creativeBrief && campaign.creativeSource === "generated" && !referenceAssetIds.length &&
+      campaign.formatPreference === "image" && !realProductRequired(campaign.existingPhotosNote, campaign.mustAppear, false)) {
+    const form = formImagePlan(campaign.originalPrompt, campaign.productName);
+    if (form) {
+      campaign.mediaQuote.textImage = form.quote;
+      campaign.mediaQuote.imageBlocker = form.quote.available ? undefined : "provider_unavailable";
+    }
+  }
   if (campaign.status === "confirmed" && row.business_name && row.caption_language) {
     campaign.suggestedCaption = draftInstagramCaption(campaign, {
       name: row.business_name,
@@ -281,7 +291,7 @@ async function loadCampaign(customerId: string, id: string): Promise<Campaign> {
     [id, customerId],
   );
   const campaign = mapCampaign(rows[0]);
-  campaign.creatives = await listCreatives(customerId, id);
+  attachArtwork(campaign, await listCreatives(customerId, id));
   const publications = await listPublicationsForCustomer(customerId, [id]);
   campaign.publications = await maybeRefreshInsights(publications.get(id) ?? []);
   return campaign;
@@ -414,6 +424,16 @@ const SAVED_VIDEO = `(exists (
          and f.kind = 'video' and f.status = 'completed' and f.request_id is not null
      )) as has_saved_video`;
 
+// Earlier builds saved a decorative placeholder as a finished ad. Preserve
+// its file and history while allowing the owner to complete the same brief.
+function attachArtwork(campaign: Campaign, items: Campaign["creatives"]) {
+  campaign.creatives = items.filter(item => item.provider !== "local");
+  if (!campaign.creatives.length && items.length && campaign.generationStatus === "ready") {
+    campaign.generationStatus = "not_started";
+    campaign.generationNote = "";
+  }
+}
+
 export async function listCampaigns(customerId: string): Promise<Campaign[]> {
   const rows = await sql<CampaignRow>(
     `select ${CAMPAIGN_LIST_COLUMNS}, b.name as business_name, ${SAVED_VIDEO}
@@ -431,7 +451,7 @@ export async function listCampaigns(customerId: string): Promise<Campaign[]> {
   ]);
   for (const campaign of campaigns) {
     campaign.publications = publications.get(campaign.id) ?? [];
-    campaign.creatives = creatives.get(campaign.id) ?? [];
+    attachArtwork(campaign, creatives.get(campaign.id) ?? []);
   }
   return campaigns;
 }
@@ -446,7 +466,7 @@ export async function getCampaign(customerId: string, id: string) {
            and (f.settings->>'assetId' = c.product_photo_asset_id::text
              or f.settings->'assetIds' = c.marketing_plan->'creativeBrief'->'productAssetIds'
              or (f.settings->>'imageMode' = 'text' and c.product_photo_asset_id is null
-               and c.marketing_plan->'creativeBrief'->'productAssetIds' = '[]'::jsonb))
+               and coalesce(c.marketing_plan->'creativeBrief'->'productAssetIds', '[]'::jsonb) = '[]'::jsonb))
            and f.settings ? 'rawStorageKey'
        ) as has_saved_reference
      from campaigns c
@@ -457,7 +477,7 @@ export async function getCampaign(customerId: string, id: string) {
   );
   if (!rows[0]) return null;
   const campaign = mapCampaign(rows[0]);
-  campaign.creatives = await listCreatives(customerId, id);
+  attachArtwork(campaign, await listCreatives(customerId, id));
   // A finished Reel only needs the creative rows. Importing a missing fal file or
   // refreshing Instagram here can run past the phone proxy and come back as HTML.
   if (process.env.ADPILOT_LOCAL_TEST_MODE !== "full-live" && campaign.generationStatus === "generating" && (await importMissingFalVideo(campaign))) {

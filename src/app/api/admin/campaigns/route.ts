@@ -22,7 +22,7 @@ export async function GET(request: Request) {
             cu.email as customer_email, b.name as business_name, c.updated_at,
             (
               select cc.id from campaign_creatives cc
-              where cc.campaign_id = c.id and cc.customer_id = c.customer_id and cc.kind = 'image'
+              where cc.campaign_id = c.id and cc.customer_id = c.customer_id and cc.kind = 'image' and cc.provider <> 'local'
               order by cc.created_at desc, cc.id desc
               limit 1
             ) as creative_id

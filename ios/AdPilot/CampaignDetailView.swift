@@ -34,8 +34,15 @@ struct CampaignDetailView: View {
                             if editingBrief {
                                 correctBrief(campaign)
                             } else {
-                                if let calendar = campaign.contentCalendar { calendarPreview(calendar) }
-                                if campaign.status == "brief_ready" {
+                                let textWorkflow = campaign.creativeSource == "generated" && campaign.referenceAssetIds.isEmpty &&
+                                    campaign.mediaQuote?.textImage != nil && campaign.creatives.allSatisfy { $0.provider == "local" }
+                                if !textWorkflow, let calendar = campaign.contentCalendar { calendarPreview(calendar) }
+                                if textWorkflow && (campaign.status == "brief_ready" || campaign.status == "confirmed") {
+                                    AssistantWorkflow(campaign: Binding(
+                                        get: { model.campaign ?? campaign },
+                                        set: { model.campaign = $0 }
+                                    ), showsTitle: false) { editingBrief = true }
+                                } else if campaign.status == "brief_ready" {
                                     concepts(campaign)
                                     AdContactPicker(workspace: campaign.businessId, choice: $contact)
                                     if model.localTestMode == "live" || model.localTestMode == "full-live" {
@@ -300,6 +307,9 @@ struct CampaignDetailView: View {
             if campaign.creativeSource == "photo" && campaign.productPhotoAssetId == nil {
                 Text(copy("The original photo for this ad is not selected. Create a new ad and choose the correct photo.", "لم تُحدد الصورة الأصلية لهذا الإعلان. أنشئ إعلاناً جديداً واختر الصورة الصحيحة."))
                     .appFont(.secondary)
+            } else if campaign.creativeSource == "generated", campaign.referenceAssetIds.isEmpty,
+                      let quote = campaign.mediaQuote, !quote.keyConfigured, !quote.wantsVideo {
+                Text(copy("Add a product photo or review the subject with the assistant.", "أضف صورة المنتج أو راجع موضوع الإعلان مع المساعد."))
             } else if let quote = campaign.mediaQuote {
                 if let set = campaign.conceptSet,
                    let selected = set.concepts.first(where: { $0.id == (set.selectedId ?? set.recommendedId) }) {
@@ -309,7 +319,7 @@ struct CampaignDetailView: View {
                 if quote.chargesStill != false, let still = quote.still { Text(still.label + " · " + amount(still.usd)).appFont(.caption) }
                 if let video = quote.video { Text(video.label + " · " + amount(video.usd)).appFont(.caption) }
                 if quote.waitingForKey && quote.totalUsd > 0 {
-                    Text(copy("The generation service is not configured. You can create a local preview.", "خدمة الإنشاء غير مهيأة. يمكنك إنشاء معاينة محلية."))
+                    Text(copy("The generation service is unavailable.", "خدمة التوليد غير متاحة حالياً."))
                         .appFont(.caption).foregroundStyle(AppColor.mutedForeground)
                 }
                 AppButton(campaign.creatives.isEmpty ? copy("Generate ad", "إنشاء الإعلان") : copy("Refresh ad media", "تحديث وسائط الإعلان"), isLoading: model.busy, isEnabled: (campaign.status == "confirmed" || contact.valid(for: campaign.businessId)) && campaign.generationStatus != "generating" && !(campaign.conceptSet?.concepts.isEmpty ?? true)) {

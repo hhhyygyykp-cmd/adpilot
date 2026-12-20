@@ -5,6 +5,7 @@ import Link from "next/link";
 import type { Campaign, CampaignCreative } from "@/lib/types";
 import { REFERENCE_PREVIEW_PROVIDER } from "@/lib/creative/reference-image";
 import { PublicationPanel } from "./publication-panel";
+import { localize } from "@/lib/i18n";
 import { useSession } from "./providers";
 
 export function MediaCard({
@@ -26,13 +27,17 @@ export function MediaCard({
   onWithdraw?: (publicationId: string) => Promise<void>;
   busy?: boolean;
 }) {
-  const { t, customer } = useSession();
+  const { t, customer, language } = useSession();
   const paidApproved = Boolean(customer);
   const [authorized, setAuthorized] = useState(false);
-  const images = campaign.creatives.filter((item) => item.kind === "image");
+  const images = campaign.creatives.filter((item) => item.kind === "image" && item.provider !== "local");
   const videos = campaign.creatives.filter((item) => item.kind === "video");
   const quote = campaign.mediaQuote;
-  const usesProductPhoto = Boolean(campaign.productPhotoAssetId);
+  const usesProductPhoto = Boolean(campaign.productPhotoAssetId || campaign.referenceAssetIds?.length);
+  const textImage = usesProductPhoto ? undefined : quote.textImage;
+  const needsImage = !usesProductPhoto && campaign.formatPreference !== "video" && !quote.canRecoverVideo &&
+    !quote.chargesStill && !quote.wantsVideo;
+  const canRequestImage = !campaign.hasSavedReference || campaign.marketingPlan?.campaignPreferences?.pendingVisualRevision;
   if (campaign.status !== "confirmed") return null;
   const total = `$${quote.totalUsd.toFixed(3)}`;
   const canBuyStill = quote.chargesStill && quote.still.remaining > 0;
@@ -63,6 +68,13 @@ export function MediaCard({
       ) : null}
       {usesProductPhoto ? (
         <p className="mt-3 text-sm text-[var(--muted)]">{t("media.photoNote")}</p>
+      ) : textImage || needsImage ? (
+        <div className="mt-3 space-y-2 text-sm">
+          {textImage?.available ? <>
+            <p>{textImage.label} · {localize(language,"Maximum","الحد الأقصى")} ${textImage.usd.toFixed(2)}</p>
+            {textImage.illustrative && <p>{localize(language,"Generated illustration. Upload your own photo for an exact match.","صورة توضيحية. ارفع صورتك الأصلية للمطابقة الدقيقة.")}</p>}
+          </> : <p>{localize(language,"Add a product photo or review the subject with the assistant.","أضف صورة المنتج أو راجع موضوع الإعلان مع المساعد.")}</p>}
+        </div>
       ) : (
         <div className="mt-3 rounded-2xl border border-[var(--line)] p-4 text-sm leading-6">
           <p className="text-xs uppercase tracking-[0.16em] text-[var(--gold)]">{t("media.estimate")}</p>
@@ -86,7 +98,7 @@ export function MediaCard({
           {quote.waitingForKey ? <p className="mt-2 text-[var(--gold-deep)]">{t("media.waitingKey")}</p> : null}
         </div>
       )}
-      {campaign.generationNote ? (
+      {campaign.generationNote && !campaign.generationNote.startsWith("Local preview still") ? (
         <p className="mt-3 text-sm leading-6 text-[var(--muted)]">{campaign.generationNote}</p>
       ) : !usesProductPhoto ? (
         <p className="mt-3 text-sm text-[var(--muted)]">{t("media.freeNote")}</p>
@@ -141,6 +153,17 @@ export function MediaCard({
         >
           {busy ? t("media.workingPhoto") : t("media.generateFromPhoto")}
         </button>
+      ) : textImage || needsImage ? (
+        onGenerate && textImage?.available && canRequestImage && (
+          <button type="button"
+            disabled={busy || !paidApproved || campaign.generationStatus === "generating" || !quote.still.remaining}
+            onClick={() => void onGenerate({authorizePaid:true,referencePreview:{
+              action:"generate", imageMode:"text", model:textImage.model, usd:textImage.usd,
+              assetIds:[], campaignRevision:campaign.updatedAt,
+            }})}
+            className="mt-4 rounded-full bg-[var(--gold)] px-5 py-2.5 text-sm font-medium text-[var(--ink)] disabled:opacity-40"
+          >{busy ? t("media.workingPaid") : localize(language,"Review image quote","راجع تكلفة الصورة")}</button>
+        )
       ) : onGenerate ? (
         <div className="mt-4 space-y-3">
           {!paidApproved ? <p className="text-sm text-[var(--gold)]">{t("media.paidApprovalRequired")}</p> : null}
@@ -178,14 +201,14 @@ export function MediaCard({
               {t("media.newImage")} · ${quote.still.usd.toFixed(3)}
             </button>
           ) : null}
-          {quote.waitingForKey ? (
+          {quote.canRecoverVideo ? (
             <button
               type="button"
               disabled={busy}
               onClick={() => onGenerate({ authorizePaid: false, video: false })}
               className="ml-3 rounded-full border border-[var(--line)] px-5 py-2.5 text-sm disabled:opacity-40"
             >
-              {busy ? t("media.working") : images.length ? t("media.againFree") : t("media.generateFree")}
+              {busy ? t("media.workingPaid") : t("media.again")}
             </button>
           ) : null}
         </div>

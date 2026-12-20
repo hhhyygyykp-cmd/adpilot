@@ -31,6 +31,15 @@ export async function POST(request: Request, ctx: { params: Promise<{ id: string
   if (["workflow", "image", "full-live"].includes(testMode ?? "") && !reference) {
     return errorJson("Only the Assistant image workflow is enabled in this test.", 403);
   }
+  // A legacy client may request a free still when fal is disabled. Never
+  // save a placeholder or silently upgrade this to a paid OpenAI request.
+  if (!reference && !authorizePaid && !body?.quoteOnly && !campaign.productPhotoAssetId &&
+      !campaign.referenceAssetIds?.length && !campaign.mediaQuote.canRecoverVideo &&
+      campaign.formatPreference !== "video" && !body?.regenerateStill) {
+    return errorJson(auth.customer.preferredLanguage === "ar"
+      ? "راجع سعر الصورة ووافق عليه أو اختر صورة للمنتج. لم يتم توليد صورة."
+      : "Review and approve the image price or choose a product photo. No image was generated.", 409);
+  }
   const paidPreview = reference?.action === "generate";
   const price = paidPreview
     ? (reference.imageMode === "text" ? campaign.mediaQuote.textImage : campaign.mediaQuote.referenceEdit)?.usd

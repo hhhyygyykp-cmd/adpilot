@@ -30,14 +30,14 @@ export function campaignState(campaign: Campaign, paidGenerationApproved: boolea
   const video = !still && !media.imageBlocker && media.wantsVideo && media.chargesVideo && media.video
     ? { usd: media.totalUsd, available: media.keyConfigured } : null;
   const quote = still ?? video;
-  const preview = campaign.creatives[0];
+  const preview = campaign.creatives.find(item => item.provider !== "local");
   const base = {
     id: campaign.id,
     revision: campaign.updatedAt,
     headline: brief?.headline ?? null,
     subject: brief?.subject?.name ?? campaign.productName ?? null,
     quoteUsd: quote?.usd ?? null,
-    illustrative: !photoAttached && Boolean(brief?.subject && likenessSubjectKinds.includes(brief.subject.kind)),
+    illustrative: !photoAttached && Boolean(media.textImage?.illustrative || (brief?.subject && likenessSubjectKinds.includes(brief.subject.kind))),
     photoAttached,
     lastGenerationFailed: campaign.generationStatus === "failed",
     pendingVisualRevision: campaign.marketingPlan?.campaignPreferences?.pendingVisualRevision === true,

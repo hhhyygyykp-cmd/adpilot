@@ -15,16 +15,41 @@ export function textImageQuote(brief: CreativeBrief | null, env: NodeJS.ProcessE
   if (env.ADPILOT_SUNBURST_TEXT_IMAGES !== "1" || brief?.verification !== "catalog_context"
       || !subject?.name || !adSubjectKinds.includes(subject.kind) || brief.productIds.length || brief.productAssetIds.length
       || !brief.headline || !brief.artDirection || !brief.cta || brief.format !== "image") return null;
+  return textPrice(subject.kind, env);
+}
+
+function textPrice(kind: AdSubjectKind, env: NodeJS.ProcessEnv) {
   return { provider: "openai", model: OPENAI_REFERENCE_IMAGE_MODEL, label: "OpenAI Sunburst",
     usd: sunburstTextReservationMicros / 1_000_000, available: Boolean(env.OPENAI_API_KEY?.trim()),
-    illustrative: likenessSubjectKinds.includes(subject.kind) } as const;
+    illustrative: likenessSubjectKinds.includes(kind) } as const;
+}
+
+// The standalone Create form has no catalog verification. Only use the
+// customer's explicit title and description, never infer a product from the workspace.
+export function formImagePlan(
+  prompt: string,
+  productName: string | null,
+  env: NodeJS.ProcessEnv = process.env,
+) {
+  if (env.ADPILOT_SUNBURST_TEXT_IMAGES !== "1" ||
+      !/^Requested format:[ \t]*image[ \t]*$/im.test(prompt)) return null;
+  const title = prompt.match(/^Ad title:[ \t]*(.+)$/im)?.[1]?.trim();
+  const description = prompt.match(/^Ad brief:[ \t]*(.+)$/im)?.[1]?.trim();
+  if (!title || !description || !productName?.trim() || !/\p{L}/u.test(productName) ||
+      productName.length > 100 || /https?:|[<>\r\n]/iu.test(productName)) return null;
+  const normalized = (value: string) => value.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu," ").trim();
+  const name = productName.trim();
+  if (![title, description].some(value => (" " + normalized(value) + " ").includes(" " + normalized(name) + " "))) return null;
+  const kind: AdSubjectKind = /\b(?:vehicle|car|sedan|suv|motorcycle|truck)\b|سيار[ةه]|مركبة/iu.test(name + " " + description)
+    ? "vehicle" : "product";
+  return { subject: { name, kind }, artDirection: description, quote: textPrice(kind, env) };
 }
 
 const likenessGuidance: Partial<Record<AdSubjectKind, string>> = {
   vehicle: "Photograph the specified model and year from a low three-quarter angle. Keep its grille, lights, proportions, paint and factory emblem location faithful. No license plates, guessed trim or aftermarket accessories.",
   real_estate: "Show an illustrative property scene of the described type. No street names, addresses, signage or invented amenities.",
   food: "Show appetizing illustrative food of the described type. No branded packaging or invented menu items.",
-  product: "Show an illustrative product of the described type. No invented labels, packaging text or brand marks.",
+  product: "Show the specified product as the main subject. Match its model and year. If it is a vehicle, preserve its factory body shape, grille and lights. No invented labels, packaging text or brand marks.",
   person: "Do not depict a recognizable real person; use a tasteful scene that represents their work.",
 };
 

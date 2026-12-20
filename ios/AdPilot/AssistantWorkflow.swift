@@ -142,7 +142,8 @@ struct AssistantWorkflow: View {
 
     private var displayedPreview: Creative? {
         let id = updatedPreview ?? savedPreviewID
-        return id.flatMap { asset in campaign.creatives.first { $0.id == asset } } ?? campaign.creatives.first
+        let artwork = campaign.creatives.filter { $0.provider != "local" }
+        return id.flatMap { asset in artwork.first { $0.id == asset } } ?? artwork.first
     }
 
     private var reviewReady: Bool {
@@ -261,7 +262,7 @@ struct AssistantWorkflow: View {
             if generatingImage || campaign.generationStatus == "generating" {
                 ProgressView(copy("Generating your ad image. It will appear here when it’s ready.", "جارٍ توليد صورة الإعلان. ستظهر هنا عند اكتمالها."))
             }
-            if displayedPreview == nil && !campaign.generationNote.isEmpty {
+            if displayedPreview == nil && !campaign.generationNote.isEmpty && !campaign.generationNote.hasPrefix("Local preview still") {
                 Text(generationStatusText).appFont(.caption).foregroundStyle(AppColor.mutedForeground)
             }
             if let preview = displayedPreview {
@@ -354,7 +355,7 @@ struct AssistantWorkflow: View {
     private func generationQuote(_ quote: MediaQuote) -> some View {
         let textMode = campaign.referenceAssetIds.isEmpty
         let paidApproved = model.customer != nil
-            if let reference = textMode ? quote.textImage : quote.referenceEdit, campaign.creatives.isEmpty || campaign.pendingVisualRevision {
+            if let reference = textMode ? quote.textImage : quote.referenceEdit, campaign.creatives.allSatisfy({ $0.provider == "local" }) || campaign.pendingVisualRevision {
             let canReserve = !isFullLive || (model.localTestRemainingUSD ?? 0) >= reference.usd
             Text(copy("Image quote", "تكلفة الصورة")).appFont(.secondary, weight: .bold)
             Text(reference.label + " · " + copy("Up to ", "حتى ") + amount(reference.usd)).appFont(.secondary)

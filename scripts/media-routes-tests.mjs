@@ -94,3 +94,56 @@ test("studio routes require a matching one-use quote; rejected and ambiguous sub
   assert.equal(check.budget.heldUsd,uncertain.maximumCost);
   assert.equal(check.budget.spentUsd,Number((first.maximumCost+second.maximumCost).toFixed(6)));
 });
+
+test("Create from text never saves the black local card and sends the named model only after approval", {timeout:120000}, async t => {
+  const server = await startLocalHttpTestServer({mockTextImages:true});
+  t.after(() => server.stop());
+  const headers = {"content-type":"application/json"};
+  async function call(path,body,status=200) {
+    const res = await fetch(server.origin+path,{headers,method:body?"POST":"GET",body:JSON.stringify(body)});
+    const data = await res.json();
+    assert.equal(res.status,status,path+" "+(data.error??""));
+    return data;
+  }
+  const user = await call("/api/auth/register",{name:"Test",accountType:"individual",language:"ar",
+    email:"vehicle@local.test",password:"offline-only-test"},201);
+  Object.assign(headers,{authorization:"Bearer "+user.token,"x-csrf-token":user.csrf});
+  const {id:businessId}=await call("/api/account/personal-workspace",{unnamed:true},201);
+  const prompt="Ad title: BMW 318i, 2020\nAd brief: White BMW 318i, 2020 for sale\nRequested format: image\nCreative: create an image for this ad.";
+  const {campaign} = await call("/api/campaigns",{businessId,prompt},201);
+  const path="/api/campaigns/"+campaign.id;
+  await call(path+"/concept",{useRecommended:true});
+  await call(path+"/confirm",{adContact:{method:"none",value:"",remember:false}});
+  await call(path+"/generate",{authorizePaid:false,video:false},409);
+  const current=(await call(path)).campaign;
+  assert.equal(current.creatives.length,0);
+  assert.notEqual(current.generationStatus,"ready");
+  const quote=current.mediaQuote.textImage;
+  assert.ok(quote?.available && quote.illustrative);
+  const referencePreview={action:"generate",imageMode:"text",model:quote.model,usd:quote.usd,assetIds:[],campaignRevision:current.updatedAt};
+  const offer=await call(path+"/generate",{quoteOnly:true,referencePreview});
+  assert.equal(offer.maximumCost,0.25);
+  assert.deepEqual(await server.mockImages(),[]);
+  const approval={authorizePaid:true,maximumCost:offer.maximumCost,quoteId:offer.quoteId,referencePreview};
+  await call(path+"/generate",approval,402);
+  assert.deepEqual(await server.mockImages(),[]);
+  const admin=await call("/api/auth/login",{email:"demo@adpilot.local",password:"DemoPass123"});
+  const funded=await fetch(server.origin+"/api/admin/spending",{
+    method:"PATCH", headers:{"content-type":"application/json",authorization:"Bearer "+admin.token,"x-csrf-token":admin.csrf},
+    body:JSON.stringify({reason:"offline test",customerId:user.customer.id,limitUsd:0.25}),
+  });
+  assert.equal(funded.status,200);
+  const result=await call(path+"/generate",approval);
+  assert.equal(result.generation.status,"review_required", result.generation.note);
+  assert.equal(result.campaign.creatives[0]?.provider,"sunburst-text-preview",result.generation.note);
+  assert.equal(result.campaign.hasSavedReference,true);
+  await call(path+"/generate",approval,409);
+  const images=await server.mockImages();
+  assert.equal(images.length,1);
+  assert.match(images[0].prompt,/BMW 318i,? 2020/i);
+  assert.doesNotMatch(images[0].prompt,/AdPilot|hoodie/i);
+  const other=await call("/api/campaigns",{businessId,prompt:"Ad title: عطر الورد\nAd brief: زجاجة عطر الورد فوق الرخام\nRequested format: image"},201);
+  assert.equal(other.campaign.mediaQuote.textImage?.usd,0.25);
+  assert.equal(other.campaign.creatives.length,0);
+  assert.equal((await server.mockImages()).length,1);
+});

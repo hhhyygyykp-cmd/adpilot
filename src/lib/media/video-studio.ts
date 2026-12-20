@@ -40,7 +40,7 @@ export async function studioState(customer: string, personal: boolean) {
     union all
     select a.id,c.business_id,coalesce(nullif(c.product_name,''),a.original_name),'creative',a.created_at
       from campaign_creatives a join campaigns c on c.id=a.campaign_id and c.customer_id=a.customer_id
-      where a.customer_id=$1 and a.kind='image'
+      where a.customer_id=$1 and a.kind='image' and a.provider <> 'local'
     ) items order by created_at desc limit 250`,
     [customer],
   );
@@ -86,7 +86,7 @@ export async function sourceKeys(customer: string, s: VideoSpec) {
         `select storage_key, original_name as label, 'asset' as kind from business_assets
       where customer_id=$1 and business_id=$2 and id=$3 and kind='product_photo'
       union all select a.storage_key, c.product_name as label, 'creative' as kind from campaign_creatives a join campaigns c on c.id=a.campaign_id and c.customer_id=a.customer_id
-      where a.customer_id=$1 and c.business_id=$2 and a.id=$3 and a.kind='image'`,
+      where a.customer_id=$1 and c.business_id=$2 and a.id=$3 and a.kind='image' and a.provider <> 'local'`,
         [customer, s.businessId, id],
       );
       if (!file)

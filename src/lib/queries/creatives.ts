@@ -9,7 +9,7 @@ import { norm, safeProposedCopy } from "../agent/marketing-contract";
 import { advertisingThisBusiness } from "../agent/context";
 import { loadBrandMedia, loadOwnedImages, realProductRequired, type BrandMedia } from "../media/brand-assets";
 import { creativeDirectorMode, creativeEngineEnabled, creativeTier, visualReviewEnabled } from "../creative/flag";
-import { editReferenceImage, generateSunburstImage, referenceImagePrompt, referenceImageQuote, textImagePrompt, textImageQuote, REFERENCE_PREVIEW_PROVIDER, TEXT_PREVIEW_PROVIDER } from "../creative/reference-image";
+import { formImagePlan, editReferenceImage, generateSunburstImage, referenceImagePrompt, referenceImageQuote, textImagePrompt, textImageQuote, REFERENCE_PREVIEW_PROVIDER, TEXT_PREVIEW_PROVIDER } from "../creative/reference-image";
 import { referenceDirection, referenceLooks } from "../creative/reference-direction";
 import { renderSceneTypography } from "../creative/scene-typography";
 import { rateLimit as videoLimit } from "../rate-limit";
@@ -21,13 +21,12 @@ import { createOpenAiDirector } from "../creative/openai-director";
 import { runCreativeProduction } from "../creative/pipeline";
 import { createOpenAiVisualReviewer } from "../creative/visual-review";
 import { DEFAULT_CREATIVE_TEXT_MODEL } from "../agent/runtime";
-import { composeProductPhotoAd, composeStillAd } from "../media/compose-still";
+import { composeProductPhotoAd } from "../media/compose-still";
 import { composeVideoAd } from "../media/compose-video";
 import { downloadFalFile, falGenerateVideo } from "../media/fal";
 import { findCompletedFalVideos } from "../media/fal-recover";
 import { publicFalError } from "../media/fal-key";
 import { sniff } from "../media/sniff";
-import { localPreviewStill } from "../media/local-still";
 import { savedInstagramCreativeNotes } from "../instagram/customer";
 import { buildImagePrompt, buildVideoPrompt } from "../media/prompt";
 import type { GeneratedMedia } from "../media/provider";
@@ -189,7 +188,7 @@ export async function findSavedAdPreviews(customerId: string, businessId: string
      from campaign_creatives cc join campaigns c on c.id = cc.campaign_id and c.customer_id = cc.customer_id
      where c.customer_id = $1 and c.business_id = $2 and c.status = 'confirmed'
        and ($3::uuid is null or c.id = $3::uuid)
-       and cc.kind = 'image' and cc.mime_type in ('image/jpeg', 'image/png', 'image/webp')
+       and cc.kind = 'image' and cc.provider <> 'local' and cc.mime_type in ('image/jpeg', 'image/png', 'image/webp')
      order by cc.created_at desc, cc.id desc limit 48`,
     [customerId, businessId, campaignId ?? null],
   );
@@ -338,25 +337,9 @@ export async function generateCampaignMedia(input: {
       await finish(campaign, "not_started", note);
       return { status: "not_started", note };
     }
-    const preview = await composeStillAd({ photo: localPreviewStill(), logo: brand.logo, businessName: input.business.name, accentColor: input.business.brandColors.accent || input.business.brandColors.primary, ...selectedCopy(campaign, input.business) });
-    const image: GeneratedMedia = {
-      buffer: preview,
-      mimeType: "image/jpeg",
-      provider: "local",
-      kind: "image",
-    };
-    await storeCreative({
-      campaign,
-      media: image,
-      prompt,
-      filename: `${campaign.productName || "ad"}.jpg`,
-      note: "Local preview still. The brief stayed on AdPilot and was not sent to an outside image service.",
-    });
-    const note = wantsVideo
-      ? "Local preview still stored. Paid video waits for FAL_KEY and your authorization. Nothing was labeled as video."
-      : "Local preview still stored. The brief was not sent to an outside image service. Paid fal stills run only after you authorize.";
-    await finish(campaign, "ready", note);
-    return { status: "ready", note };
+    const note = "Review the image quote or select a product photo. No image was generated.";
+    await finish(campaign, "not_started", note);
+    return { status: "not_started", note };
   } catch (error) {
     const message = publicFalError(error, "Generation failed");
     const existing = await listCreatives(campaign.customerId, campaign.id);
@@ -384,12 +367,18 @@ export async function generateReferencePreview(input: {
 }): Promise<{ status: GenerationStatus; note: string }> {
   const { campaign, business, request } = input;
   const assetIds = campaign.referenceAssetIds ?? (campaign.productPhotoAssetId ? [campaign.productPhotoAssetId] : []);
+  const form = !assetIds.length && campaign.mediaQuote.textImage && !campaign.marketingPlan?.creativeBrief
+    ? formImagePlan(campaign.originalPrompt, campaign.productName) : null;
   const brief = briefFromCampaign(campaign);
+  if (form) {
+    brief.subject = form.subject;
+    brief.artDirection = form.artDirection;
+  }
   if (request.action === "render" && campaign.marketingPlan?.campaignPreferences?.pendingVisualRevision) {
     return { status: "not_started", note: "Approve the revised image quote before editing its layout." };
   }
   const textMode = assetIds.length === 0;
-  const quote = textMode ? textImageQuote(brief) : referenceImageQuote(process.env, assetIds.length);
+  const quote = textMode ? (form?.quote ?? textImageQuote(brief)) : referenceImageQuote(process.env, assetIds.length);
   if (!quote || !campaignWantsStill(campaign)) {
     return { status: "not_started", note: "Choose a supported ad subject or attach the original product photo." };
   }

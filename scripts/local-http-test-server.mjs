@@ -46,7 +46,7 @@ async function releaseLock() {
 }
 
 /** Isolated local AdPilot for HTTP tests. No provider keys and no production database. */
-export async function startLocalHttpTestServer({mockMedia = false, mockStudio = false, mockAssistant = false, openAIOnly = false, manualInstagram = false, seed} = {}) {
+export async function startLocalHttpTestServer({mockTextImages = false, mockMedia = false, mockStudio = false, mockAssistant = false, openAIOnly = false, manualInstagram = false, seed} = {}) {
   await acquireLock();
   const dir = await mkdtemp(path.join(tmpdir(), "adpilot-http-test."));
   let server;
@@ -57,6 +57,24 @@ export async function startLocalHttpTestServer({mockMedia = false, mockStudio = 
     await symlink(path.join(repo, "node_modules"), path.join(dir, "node_modules"), "dir");
     if (mockAssistant) {
       await cp(path.join(repo, "scripts/fixtures/hosted-assistant.mjs"), path.join(dir, "hosted-assistant.mjs"));
+    }
+    if (mockTextImages) {
+      for (const file of ["scripts/inspect-lettering.mjs","scripts/fixtures/ios-workflow-text-ad.mjs","scripts/fixtures/ios-provider-requests.mjs"]) {
+        await cp(path.join(repo,file),path.join(dir,file));
+      }
+      await writeFile(path.join(dir,"mock-images.mjs"),`
+        import { appendFile } from "node:fs/promises";
+        import { workflowGeneratedImage } from "./scripts/fixtures/ios-workflow-text-ad.mjs";
+        const original = globalThis.fetch;
+        globalThis.fetch = async (input, init) => {
+          const url = new URL(input.url ?? input);
+          if (url.hostname === "127.0.0.1" || url.hostname === "localhost") return original(input,init);
+          if (url.href !== "https://api.openai.com/v1/images/generations" || init?.method !== "POST")
+            throw Error("Unexpected external call");
+          await appendFile("mock-images.log", init.body + "\\n");
+          return workflowGeneratedImage(init);
+        };
+      `);
     }
     if (mockMedia) {
       await writeFile(path.join(dir,"provider-credit.json"), "10");
@@ -112,6 +130,8 @@ export async function startLocalHttpTestServer({mockMedia = false, mockStudio = 
         ...(mockAssistant ? {
           NODE_OPTIONS: "--import=./hosted-assistant.mjs", OPENAI_API_KEY: "offline-fixture", ADPILOT_OPENAI_ONLY: "1",
         } : {}),
+        ...(mockTextImages ? {NODE_OPTIONS:"--import=./mock-images.mjs",OPENAI_API_KEY:"offline-only",
+          ADPILOT_SUNBURST_TEXT_IMAGES:"1",ADPILOT_OPENAI_ONLY:"1"} : {}),
         ...(mockMedia && mockStudio ? {ADPILOT_VIDEO_ENABLED:"1",ADPILOT_VIDEO_FAL_KEY:"mock:offline"} : {}),
         ...(mockMedia ? {NODE_OPTIONS:"--import=./offline-media.mjs",FAL_KEY:"offline:fixture"} : {}),
         NODE_ENV: "development",
@@ -132,6 +152,14 @@ export async function startLocalHttpTestServer({mockMedia = false, mockStudio = 
     }
     return {
       origin,
+      async mockImages() {
+        if (!mockTextImages) throw Error("Mock images disabled");
+        const log = await readFile(path.join(dir,"mock-images.log"),"utf8").catch(e => {
+          if (e.code === "ENOENT") return "";
+          throw e;
+        });
+        return log.trim().split("\n").filter(Boolean).map(line => JSON.parse(line));
+      },
       async setMockVideoCredit(amount) {
         if (!mockMedia || !mockStudio) throw Error("Mock video disabled");
         await writeFile(path.join(dir,"provider-credit.json"), JSON.stringify(amount));
