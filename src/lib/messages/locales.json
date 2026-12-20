@@ -71,6 +71,13 @@
     "Too many accounts created from this network. Try again later.": "تجاوزت هذه الشبكة حد التسجيل. حاول لاحقًا."
   },
   "zh": {
+    "Reload workspace": "重新加载工作区",
+    "Select an available model": "选择可用的模型",
+    "Basic needs a photo. Choose one or switch models.": "基础视频需要照片。请选择照片或切换模型。",
+    "Choose a photo or switch to Text only": "选择照片或切换为仅文本",
+    "Check the contact number or website": "检查联系电话或网站",
+    "Choose a contact method or No contact details": "选择联系方式或不显示联系方式",
+    "Shorten the narration": "请缩短旁白",
     "Monthly plan": "月度计划",
     "Plan month": "计划月份",
     "Draft only. No payment, generation or publishing.": "仅保存草稿，不会扣款、生成或发布。",
@@ -1091,6 +1098,13 @@
     "— means no recorded quote or no settled charge yet.": "即未注册的提款或未收费的费用。"
   },
   "es": {
+    "Reload workspace": "Recargar el espacio de trabajo",
+    "Select an available model": "Elige un modelo disponible",
+    "Basic needs a photo. Choose one or switch models.": "Basic necesita una foto. Elige una o cambia de modelo.",
+    "Choose a photo or switch to Text only": "Elige una foto o cambia a Solo texto",
+    "Check the contact number or website": "Revisa el número o la web",
+    "Choose a contact method or No contact details": "Elige un contacto o Sin datos de contacto",
+    "Shorten the narration": "Acorta la narración",
     "Monthly plan": "Plan mensual",
     "Plan month": "Mes del plan",
     "Draft only. No payment, generation or publishing.": "Solo borrador. Sin pagos, generación ni publicación.",
@@ -2111,6 +2125,13 @@
     "— means no recorded quote or no settled charge yet.": "- significa que no hay cuota registrada ni cargas fijadas aún."
   },
   "fr": {
+    "Reload workspace": "Recharger l’espace de travail",
+    "Select an available model": "Choisissez un modèle disponible",
+    "Basic needs a photo. Choose one or switch models.": "Basic nécessite une photo. Choisissez-en une ou changez de modèle.",
+    "Choose a photo or switch to Text only": "Choisissez une photo ou passez en mode texte seul",
+    "Check the contact number or website": "Vérifiez le numéro ou le site web",
+    "Choose a contact method or No contact details": "Choisissez un moyen de contact ou Sans coordonnées",
+    "Shorten the narration": "Raccourcissez la narration",
     "Monthly plan": "Plan mensuel",
     "Plan month": "Mois du plan",
     "Draft only. No payment, generation or publishing.": "Brouillon uniquement. Aucun paiement, aucune création ni publication.",
@@ -3131,6 +3152,13 @@
     "— means no recorded quote or no settled charge yet.": "- signifie qu'il n'y a pas de quota enregistrée ou de frais non réglés encore."
   },
   "ur": {
+    "Reload workspace": "ورک اسپیس دوبارہ لوڈ کریں",
+    "Select an available model": "دستیاب ماڈل منتخب کریں",
+    "Basic needs a photo. Choose one or switch models.": "بنیادی ویڈیو کے لیے تصویر منتخب کریں یا ماڈل بدلیں۔",
+    "Choose a photo or switch to Text only": "تصویر منتخب کریں یا صرف متن پر جائیں",
+    "Check the contact number or website": "رابطہ نمبر یا ویب سائٹ چیک کریں",
+    "Choose a contact method or No contact details": "رابطے کا طریقہ منتخب کریں یا تفصیل کے بغیر آگے بڑھیں",
+    "Shorten the narration": "تبصرہ مختصر کریں",
     "Monthly plan": "ماہانہ منصوبہ",
     "Plan month": "منصوبے کا مہینہ",
     "Draft only. No payment, generation or publishing.": "صرف مسودہ ہے۔ ادائیگی، تخلیق یا اشاعت نہیں ہوگی۔",

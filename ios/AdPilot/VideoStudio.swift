@@ -70,6 +70,23 @@ struct VideoAction: View {
   }
 }
 
+// One validation path for the action label, preview, and submission.
+// A paid text-only draft needs neither a product photo nor a written prompt.
+enum VideoRequirement: Hashable {
+  case workspace, model, photos, contact, narration
+
+  static func missing(workspace: String, basic: Bool, paidEnabled: Bool,
+                      usePhotos: Bool, photoCount: Int, contact: AdContactDraft,
+                      narration: String, duration: Int) -> Self? {
+    if workspace.isEmpty { return .workspace }
+    if !basic && !paidEnabled { return .model }
+    if (basic || usePhotos) && photoCount == 0 { return .photos }
+    if !contact.valid(for: workspace) { return .contact }
+    if narration.utf16.count > duration * 18 { return .narration }
+    return nil
+  }
+}
+
 private struct VideoStudio: View {
   @EnvironmentObject private var model: AppModel
   @Environment(\.dismiss) private var dismiss
@@ -80,8 +97,28 @@ private struct VideoStudio: View {
   @State private var references: [String] = []
   @State private var usePhotos = false
   private var imageMode: Bool { tier == "basic" || usePhotos }
-  private var hasInput: Bool {
-    !imageMode || !references.isEmpty
+  private func missing(_ state: VideoMenu) -> VideoRequirement? {
+    VideoRequirement.missing(workspace: workspace, basic: tier == "basic",
+      paidEnabled: state.paidEnabled, usePhotos: usePhotos, photoCount: references.count,
+      contact: contact, narration: scripted ? voiceover : "", duration: duration)
+  }
+
+  private func nextStep(_ requirement: VideoRequirement) -> String {
+    switch requirement {
+    case .workspace: return copy("Reload workspace", "إعادة تحميل مساحة العمل")
+    case .model: return copy("Select an available model", "اختر نموذجاً متاحاً")
+    case .photos:
+      return tier == "basic"
+        ? copy("Basic needs a photo. Choose one or switch models.", "يتطلب Basic صورة. اختر صورة أو غيّر النموذج.")
+        : copy("Choose a photo or switch to Text only", "اختر صورة أو غيّر المصدر إلى النص فقط")
+    case .contact:
+      if contact.workspace == workspace && !contact.method.isEmpty {
+        return copy("Check the contact number or website", "راجع رقم التواصل أو رابط الموقع")
+      }
+      return copy("Choose a contact method or No contact details", "اختر وسيلة التواصل أو «بدون معلومات تواصل»")
+    case .narration:
+      return copy("Shorten the narration", "اختصر نص التعليق") + " · \(voiceover.utf16.count)/\(duration * 18)"
+    }
   }
   private struct Draft: Decodable {
     let prompt, reviewKey: String
@@ -160,34 +197,9 @@ private struct VideoStudio: View {
   }
   var body: some View {
     NavigationStack {
-      List {
-        if let draft {
-          reviewControls(draft)
-        } else if let menu {
-          if showLibrary {
-            if !error.isEmpty { Text(error).foregroundStyle(AppColor.destructive) }
-            if menu.jobs.isEmpty {
-              AppEmptyState(systemImage: "film",
-                            message: copy("Your videos will appear here.", "ستظهر فيديوهاتك هنا."),
-                            actionTitle: copy("Create a video", "أنشئ فيديو")) { showLibrary = false }
-                .listRowBackground(Color.clear)
-            }
-            ForEach(menu.jobs) { job in StudioResult(job: job) }
-          } else if let option = menu.options.first(where: { $0.id == tier }) {
-            controls(menu, option)
-          }
-        } else if error.isEmpty {
-          ProgressView()
-        }
-        if menu == nil && !error.isEmpty {
-          AppEmptyState(systemImage: "film", message: error,
-                        actionTitle: copy("Try again", "حاول مجددًا")) {
-            error = ""
-            Task { await refresh() }
-          }
-        }
+      ScrollViewReader { reader in
+        studioList(reader)
       }
-      .id(showLibrary)
       .safeAreaInset(edge: .top, spacing: 0) {
         if draft == nil, let menu {
           Picker(copy("Video Studio", "استوديو الفيديو"), selection: $showLibrary) {
@@ -251,7 +263,38 @@ private struct VideoStudio: View {
       }
     }
   }
-  @ViewBuilder private func controls(_ state: VideoMenu, _ option: VideoMenu.Option) -> some View {
+  private func studioList(_ reader: ScrollViewProxy) -> some View {
+    List {
+      if let draft {
+        reviewControls(draft)
+      } else if let menu {
+        if showLibrary {
+          if !error.isEmpty { Text(error).foregroundStyle(AppColor.destructive) }
+          if menu.jobs.isEmpty {
+            AppEmptyState(systemImage: "film",
+                          message: copy("Your videos will appear here.", "ستظهر فيديوهاتك هنا."),
+                          actionTitle: copy("Create a video", "أنشئ فيديو")) { showLibrary = false }
+              .listRowBackground(Color.clear)
+          }
+          ForEach(menu.jobs) { job in StudioResult(job: job) }
+        } else if let option = menu.options.first(where: { $0.id == tier }) {
+          controls(menu, option, reader)
+        }
+      } else if error.isEmpty {
+        ProgressView()
+      }
+      if menu == nil && !error.isEmpty {
+        AppEmptyState(systemImage: "film", message: error,
+                      actionTitle: copy("Try again", "حاول مجددًا")) {
+          error = ""
+          Task { await refresh() }
+        }
+      }
+    }
+    .id(showLibrary)
+  }
+
+  @ViewBuilder private func controls(_ state: VideoMenu, _ option: VideoMenu.Option, _ reader: ScrollViewProxy) -> some View {
     Group {
       Section(copy("Video style", "أسلوب الفيديو")) {
         if state.businesses.count > 1 {
@@ -267,7 +310,7 @@ private struct VideoStudio: View {
         }
         Picker(copy("Model", "النموذج"), selection: $tier) {
           ForEach(state.options) { Text($0.label).tag($0.id) }
-        }.onChange(of: tier) { _, id in
+        }.id(VideoRequirement.model).onChange(of: tier) { _, id in
           if let o = state.options.first(where: { $0.id == id }) {
             duration = o.durations.first ?? duration
             resolution = o.resolutions.last ?? "720p"
@@ -328,7 +371,6 @@ private struct VideoStudio: View {
         }
         adTextField(copy("Headline", "عنوان الإعلان"), text: $headline)
         adTextField(copy("Price or offer", "السعر أو العرض"), text: $offer)
-        AdContactPicker(workspace: workspace, choice: $contact)
       }
       Section(copy("Picture and sound", "الصورة والصوت")) {
         Picker(copy("Length", "المدة"), selection: $duration) {
@@ -343,17 +385,30 @@ private struct VideoStudio: View {
         soundControls(option)
       }
       Section {
+        AdContactPicker(workspace: workspace, choice: $contact)
+          .id(VideoRequirement.contact)
+        if let requirement = missing(state) {
+          Button {
+            if requirement == .workspace {
+              Task { await refresh() }
+            } else {
+              withAnimation { reader.scrollTo(requirement, anchor: .center) }
+            }
+          } label: {
+            Label(nextStep(requirement), systemImage: "exclamationmark.circle")
+              .multilineTextAlignment(.leading).frame(minHeight: 44)
+          }.buttonStyle(.borderless)
+        }
         if directed && state.takes != nil {
           Button(copy("Preview scene plan · free", "معاينة تسلسل المشاهد مجانًا")) { Task { await prepare(preview: true) } }
-            .disabled(!contact.valid(for: workspace) || !hasInput || busy || (tier != "basic" && !state.paidEnabled))
+            .disabled(busy || missing(state) != nil)
             .alert(copy("Scene plan", "تسلسل المشاهد"), isPresented: Binding(get: { !previewText.isEmpty }, set: { if !$0 { previewText = "" } })) { Button(copy("Done", "تم")) { previewText = "" } } message: { Text(previewText) }
         }
         AppButton(
           tier == "basic"
             ? copy("Create video · Free", "إنشاء فيديو · مجاناً")
             : copy("Prepare and review prompt", "إعداد البرومبت ومراجعته"), isLoading: busy,
-          isEnabled: !workspace.isEmpty && !busy && (tier == "basic" || state.paidEnabled)
-            && contact.valid(for: workspace) && hasInput && (!scripted || voiceover.utf16.count <= duration * 18)
+          isEnabled: !busy && missing(state) == nil
         ) {
           Task { await prepare() }
         }
@@ -401,6 +456,7 @@ private struct VideoStudio: View {
         ? copy("Optional AI narration and subtitles", "نص التعليق المولّد والترجمة (اختياري)")
         : copy("Optional captions for this recording", "نص التسجيل للعرض على الشاشة (اختياري)"),
         text: $voiceover, axis: .vertical)
+        .id(VideoRequirement.narration)
       Text("\(voiceover.utf16.count)/\(duration * 18)").appFont(.caption)
         .foregroundStyle(voiceover.utf16.count > duration * 18 ? AppColor.destructive : AppColor.mutedForeground)
     }
@@ -412,7 +468,8 @@ private struct VideoStudio: View {
       .sorted { $0.id == suggestedSource && $1.id != suggestedSource }
     PhotosPicker(selection: $upload, matching: .images) {
       Label(copy("Upload a product photo", "رفع صورة المنتج"), systemImage: "photo.badge.plus")
-    }.disabled(workspace.isEmpty || busy)
+    }.id(VideoRequirement.photos)
+      .disabled(workspace.isEmpty || busy)
       .onChange(of: upload) { _, item in
         if let item { Task { await add(item, limit: maxPhotos) } }
       }
@@ -585,7 +642,7 @@ private struct VideoStudio: View {
     approvedOpening = ""
   }
   private func prepare(preview: Bool = false) async {
-    guard !busy, hasInput, contact.valid(for: workspace) else { return }
+    guard !busy, let state = menu, missing(state) == nil else { return }
     var body: [String: Any] = [
       "style": style, "lockProduct": imageMode && tier != "basic" && lockProduct,
       "voiceover": scripted ? voiceover : "",
