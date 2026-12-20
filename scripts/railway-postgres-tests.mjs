@@ -39,7 +39,7 @@ async function fixture(db, current) {
     ]) await db.query(sql,[id]);
     if (current) {
       await db.query("update customers set media_allowance=3.25,media_paused=true");
-      await db.query("update media_spending_policy set ceiling=7");
+      await db.query("update media_spending_policy set ceiling=0,retired_ceiling=7");
       await db.query("insert into generation_quotes(id,customer_id,fingerprint,price,held,expires_at) values ($1,$1,'test',0.12,0.12,now())",[id]);
     }
     await db.query("insert into media_objects(storage_key,mime_type,byte_size,bytes) values ('k','image/png',7,$1)",[media]);
@@ -94,10 +94,11 @@ for (const current of [false,true]) test("encrypted restore, media, spending and
     assert.equal((await first("select password_hash from customers join sessions on sessions.customer_id=customers.id")).password_hash,"hash");
     assert.equal((await first("select token_ciphertext from agency_social_accounts")).token_ciphertext,"fixture");
     assert.equal((await first("select media_allowance from customers")).media_allowance,current ? "3.250000" : null);
-    assert.equal(Number((await first("select ceiling from media_spending_policy")).ceiling),current ? 7 : 10);
+    assert.equal((await first("select ceiling from media_spending_policy")).ceiling,current ? "0.000000" : null);
+    assert.equal(Number((await first("select retired_ceiling from media_spending_policy")).retired_ceiling),current ? 7 : 10);
     if (current) assert.equal((await first("select held from generation_quotes")).held,"0.120000");
     const starter = await first("insert into customers(id,email,password_hash,name) values (gen_random_uuid(),'new@example.invalid','hash','new') returning media_allowance");
-    assert.equal(starter.media_allowance,"0.250000");
+    assert.equal(starter.media_allowance,"0.000000");
     await db.query("insert into fal_generations(id,customer_id,kind,model_id,prompt,request_id,status,settings,updated_at) select gen_random_uuid(), customer_id,kind,'openai','test','other-request','queued',jsonb_build_object('provider','openai'),updated_at from fal_generations");
     const read = async sql => (await db.query(sql)).rows;
     const seen = [];

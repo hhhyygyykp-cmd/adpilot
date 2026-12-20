@@ -23,7 +23,11 @@ async function importRows(db, name, rows) {
   )).rows.map(c => c.column_name).sort();
   // Bound round trips on private tunnels. Keep binary files out of JSON and
   // validate their returned digest in the same transaction as the import.
-  const conflict = name === "media_spending_policy" ? " on conflict(id) do update set ceiling=excluded.ceiling" : "";
+  // Import the source policy before applying any later migrations.
+  const conflict = name === "media_spending_policy"
+    ? " on conflict(id) do update set ceiling=excluded.ceiling" +
+      (columns.includes("retired_ceiling") ? ",retired_ceiling=excluded.retired_ceiling" : "")
+    : "";
   const sql = "insert into " + name + " overriding system value select * from jsonb_populate_recordset(null::" +
     name + ", $1)" + conflict;
   let batch = [], size = 0;

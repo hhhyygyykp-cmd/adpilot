@@ -690,6 +690,9 @@ struct AssistantWorkflow: View {
     }
 
     private func balanceText(_ quote: GenerationApproval) -> String {
+        if quote.serverQuote?.budget.adminExempt == true {
+            return copy("Admin · No balance deducted","مدير · بدون خصم من الرصيد")
+        }
         let available = quote.serverQuote?.budget.availableUsd ?? 0
         return copy("Available ", "المتاح ") + amount(available) + copy(" · After ", " · بعد الحجز ") + amount(max(0,available-quote.usd))
     }

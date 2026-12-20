@@ -99,7 +99,7 @@ globalThis.mockQueue = {
 };
 test.before(async () => {
   await sql(
-    "insert into customers(id,email,password_hash,name) values($1,'video@local.test','test','Video')",
+    "insert into customers(id,email,password_hash,name,media_allowance) values($1,'video@local.test','test','Video',.25)",
     [cid],
   );
   await sql(
@@ -389,7 +389,7 @@ test("only linked product evidence, brand and relevant confirmed history enter p
   assert.equal(calls,0);
 });
 
-test("approved mock video survives client exit, settles once and respects allowance and global ceiling", async () => {
+test("approved mock video survives client exit, settles once and respects customer credit and emergency stop", async () => {
   process.env.ADPILOT_VIDEO_FAL_KEY = "fixture:only";
   process.env.ADPILOT_VIDEO_ENABLED = "1";
   await assert.rejects(buy(pro), { status: 402 });
@@ -411,11 +411,19 @@ test("approved mock video survives client exit, settles once and respects allowa
   );
   assert.equal((await budget(cid)).availableUsd, 0.04);
   await sql("update customers set media_allowance=20 where id=$1", [cid]);
-  await sql("update media_spending_policy set ceiling=.25");
+  await sql("update media_spending_policy set ceiling=0");
   await assert.rejects(buy(eco), { status: 402 });
-  await sql("update media_spending_policy set ceiling=10");
+  await sql("update media_spending_policy set ceiling=null");
 });
-test("lost provider response never causes a second submission or releases a possible charge", async () => {
+test("zero-credit admin video never retries a lost response and tracks possible provider charges", async t => {
+  await sql("update customers set media_allowance=0 where id=$1",[cid]);
+  process.env.ADMIN_EMAILS="video@local.test";
+  t.after(async()=>{
+    delete process.env.ADMIN_EMAILS;
+    await sql("update customers set media_allowance=20 where id=$1",[cid]);
+  });
+  const prior = await budget(cid);
+  assert.equal(prior.availableUsd,0);
   ambiguous = true;
   const id = await buy(eco);
   await runVideoWorker();
@@ -427,6 +435,7 @@ test("lost provider response never causes a second submission or releases a poss
     "uncertain",
   );
   assert.equal((await budget(cid)).heldUsd, 0.21);
+  assert.equal((await budget(cid)).customerTotalUsd,prior.customerTotalUsd);
 });
 test("audio survives finishing and duration is not trimmed to five seconds", async () => {
   const src = path.join(dir, "audio.mp4");
@@ -643,11 +652,11 @@ test("separate take needs two signed quotes, reserves both, recovers and never r
   }
   try{
     const before=await budget(cid);
-    await sql("update media_spending_policy set ceiling=$1",[before.global.spentUsd+before.global.heldUsd+.4]);
+    await sql("update customers set media_allowance=$1 where id=$2",[before.customerTotalUsd+.4,cid]);
     await assert.rejects((await pair()).run,{status:402});
     assert.equal((await budget(cid)).heldUsd,before.heldUsd);
     assert.equal(submitted.length,0);
-    await sql("update media_spending_policy set ceiling=10");
+    await sql("update customers set media_allowance=$1 where id=$2",[before.limitUsd,cid]);
     const first=await pair(), {id}=await first.run();
     await assert.rejects(first.run,{status:409});
     await assert.rejects((await pair()).run,{status:409});

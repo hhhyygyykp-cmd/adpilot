@@ -17,7 +17,7 @@ import {
   videoSpec,
   type VideoSpec,
 } from "./video-options";
-import { budget, lockPolicy } from "./spending";
+import { budget, lockPolicy, reservationCovered } from "./spending";
 import { sourceKeys, videoKey } from "./video-studio";
 
 type Claim = {
@@ -175,24 +175,21 @@ async function work(j: Claim) {
         images.push("data:image/jpeg;base64," + image.toString("base64"));
       }
       const payload = videoInput(s, images, j.spec.direction);
-      // Recheck any admin pause or ceiling reduction while this purchase was queued.
+      // Recheck any emergency stop or customer balance change while this purchase was queued.
       const allowed = await transaction(async (q) => {
         await lockPolicy(q);
         const b = await budget(j.customer_id, q);
-        const [reserved] = await q(
-          `select 1 from fal_generations f join video_studio_jobs v on v.generation_id=f.id
-          where f.id=$1 and f.customer_id=$2 and f.cost_usd=$3 and f.model_id=$4
+        const [reserved] = await q<{admin_exempt:boolean}>(
+          `select g.admin_exempt from fal_generations f join video_studio_jobs v on v.generation_id=f.id
+          join generation_quotes g on g.id=f.quote_id and g.customer_id=f.customer_id
+          where g.approved_at is not null
+          and f.id=$1 and f.customer_id=$2 and f.cost_usd=$3 and f.model_id=$4
           and f.status='queued' and f.request_id is null and v.lease=$5 and v.status='submitting'`,
           [j.id, j.customer_id, s.usd, s.model, j.lease],
         );
-        return (
-          reserved &&
-          !b.paused &&
-          Number((b.global.spentUsd + b.global.heldUsd).toFixed(6)) <=
-            b.global.limitUsd &&
-          (b.limitUsd === null ||
-            Number((b.spentUsd + b.heldUsd).toFixed(6)) <= b.limitUsd)
-        );
+        // Honor already-funded jobs from before the upgrade. An exempt
+        // job requires the owner to still be an administrator at dispatch.
+        return reserved && reservationCovered(b, reserved.admin_exempt);
       });
       if (!allowed) return fail(j);
       sent = true;

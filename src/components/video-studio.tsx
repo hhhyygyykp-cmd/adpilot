@@ -239,7 +239,7 @@ export function VideoStudio({
         maximumCost: number;
         openingCost: number;
         mainCost: number;
-        budget: { availableUsd: number };
+        budget: { availableUsd: number; adminExempt?: boolean; paused?: boolean };
       }>(path, {
         method: "POST",
         body: JSON.stringify({ ...body, quoteOnly: true }),
@@ -247,7 +247,8 @@ export function VideoStudio({
       const { openingCost, mainCost, maximumCost, quoteId } = pair;
       if (!openingCost || !mainCost || !quoteId.includes("."))
         throw Error(t("Two quotes required.", "يلزم عرضا سعر."));
-      if (pair.budget.availableUsd < maximumCost)
+      if (pair.budget.paused) throw Error(t("Paid generation is paused","التوليد المدفوع متوقف"));
+      if (!pair.budget.adminExempt && pair.budget.availableUsd < maximumCost)
         throw Error(
           t("Insufficient balance", "الرصيد غير كافٍ") +
             " · $" +
@@ -255,6 +256,7 @@ export function VideoStudio({
         );
       if (
         !window.confirm(
+          (pair.budget.adminExempt ? t("Admin · No balance deducted","مدير · بدون خصم من الرصيد") + "\n" : "") +
           t(
             "Approve TWO independent generations? No automatic retries.",
             "توافق على طلبي توليد مستقلين دون إعادة تلقائية؟",

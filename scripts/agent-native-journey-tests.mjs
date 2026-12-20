@@ -43,8 +43,8 @@ test("native Luna preserves old history and completes 100 consecutive turns desp
         text: ideas[index % ideas.length].repeat(5) })),
     ].map((item) => ({ ...item, id: randomUUID(), at: "2026-12-13T09:00:00.000Z" }));
     try {
-      await query(`insert into customers (id,email,name,password_hash,preferred_language,account_type,paid_generation_approved)
-        values ($1,$2,'Cafe owner',$3,'en','company',true)`, [customer, email, await hashPassword(password)]);
+      await query(`insert into customers (id,email,name,password_hash,preferred_language,account_type,paid_generation_approved,media_allowance)
+        values ($1,$2,'Cafe owner',$3,'en','company',true,1)`, [customer, email, await hashPassword(password)]);
       await query(`insert into businesses (id,customer_id,name,category,is_active,onboarding_complete,assistant_preferences)
         values ($1,$2,'Mill Lane','Cafe',true,true,'{"noOffers":true}')`, [business, customer]);
       await query("insert into assistant_conversations (id,customer_id,business_id,title,messages) values ($1,$2,$3,'Cafe work',$4::jsonb)",

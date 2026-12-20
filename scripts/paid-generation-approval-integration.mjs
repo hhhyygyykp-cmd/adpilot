@@ -40,10 +40,10 @@ const manage = (body,session=admin) => request(spending,{method:"PATCH",session,
 assert.equal((await manage({customerId,limitUsd:1},customer)).status,403);
 assert.equal((await request(spending,{session:customer})).status,403);
 const initial = await request(spending+"?customerId="+customerId,{session:admin});
-assert.equal(initial.data.limitUsd,.25);
-assert.equal(initial.data.global.limitUsd,10);
+assert.equal(initial.data.limitUsd,0);
+assert.equal(initial.data.global.limitUsd,null);
 assert.equal((await manage({limitUsd:10.01})).status,400);
-assert.equal((await manage({limitUsd:9})).data.global.limitUsd,9);
+assert.equal((await manage({limitUsd:9})).status,400);
 assert.equal((await manage({customerId,limitUsd:1.5})).data.remainingUsd,1.5);
 assert.equal((await manage({customerId,paused:true})).data.availableUsd,0);
 const workspace = await request("/api/account/personal-workspace",{session:customer,method:"POST",body:{unnamed:true}});

@@ -28,16 +28,21 @@ export async function GET(request: Request) {
 export async function PATCH(request: Request) {
   const auth = await requireAdmin(request);
   if ("error" in auth && auth.error) return auth.error;
-  const data = await readJson<{customerId?:string; limitUsd?:number; paused?:boolean; reason?:string; jobId?:string; charged?:boolean}>(request);
+  const data = await readJson<{customerId?:string; limitUsd?:number; paused?:boolean; globalPaused?:boolean; reason?:string; jobId?:string; charged?:boolean}>(request);
   const reason = typeof data?.reason === "string" ? data.reason.trim() : "";
   if (!data || !reason || reason.length > 240) return errorJson("Provide a reason (1–240 characters).");
-  const {customerId:id,limitUsd,paused,jobId,charged} = data;
+  const {customerId:id,limitUsd,paused,globalPaused,jobId,charged} = data;
   if (id !== undefined && (typeof id !== "string" || !isUuid(id))) return errorJson("Invalid customer");
   try {
     await transaction(async q => {
       await lockPolicy(q);
       let event:string, amount:number;
-      if (id && typeof jobId === "string" && isUuid(jobId) && typeof charged === "boolean") {
+      if (globalPaused !== undefined) {
+        if (typeof globalPaused !== "boolean" || [id,limitUsd,paused,jobId,charged].some(value => value !== undefined))
+          throw new SpendingError("Invalid global pause operation",400);
+        await q("update media_spending_policy set ceiling=$1 where id=1",[globalPaused ? 0 : null]);
+        event=globalPaused?"global_paused":"global_resumed"; amount=0;
+      } else if (id && typeof jobId === "string" && isUuid(jobId) && typeof charged === "boolean") {
         const [job] = await q<{cost_usd:string}>(`update fal_generations set
           status=case when $3 then 'completed' else 'failed' end,
           cost_usd=case when $3 then cost_usd else 0 end,
@@ -52,16 +57,11 @@ export async function PATCH(request: Request) {
         await budget(id,q);
         await q("update customers set media_paused=$2 where id=$1",[id,paused]);
         event=paused?"paused":"resumed"; amount=0;
-      } else if (validMoney(limitUsd) && paused === undefined && (id || limitUsd <= 10)) {
+      } else if (id && validMoney(limitUsd) && paused === undefined) {
         amount=limitUsd;
-        if (id) {
-          await budget(id,q);
-          await q("update customers set media_allowance=$2 where id=$1",[id,amount]);
-          event="customer_limit";
-        } else {
-          await q("update media_spending_policy set ceiling=$1 where id=1",[amount]);
-          event="global_limit";
-        }
+        await budget(id,q);
+        await q("update customers set media_allowance=$2 where id=$1",[id,amount]);
+        event="customer_limit";
       } else throw new SpendingError("Invalid limit or operation",400);
       await q(`insert into media_spending_ledger(actor_id,customer_id,job_id,event,amount,reason)
         values ($1,$2,$3,$4,$5,$6)`,[auth.customer.id,id ?? null,jobId ?? null,event,amount,reason]);

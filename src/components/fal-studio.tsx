@@ -20,7 +20,7 @@ type Job = {
   error: string | null;
 };
 
-type Budget = { limitUsd: number | null; spentUsd: number; remainingUsd: number | null };
+type Budget = { adminExempt?: boolean; limitUsd: number | null; spentUsd: number; remainingUsd: number | null };
 type Payload = { available?: boolean; job?: Job; jobs?: Job[]; budget: Budget };
 
 const paths: Record<Kind, string> = {
@@ -130,7 +130,8 @@ function Generator({ kind, initialPrompt, approved }: { kind: Kind; initialPromp
         {budget ? (
           <p className="text-xs text-[var(--muted)]">
             {t("studio.budget")} ${budget.spentUsd.toFixed(3)}
-            {budget.limitUsd !== null && budget.remainingUsd !== null
+            {budget.adminExempt ? " · " + localize(language,"Admin · No balance deducted","مدير · بدون خصم من الرصيد")
+              : budget.limitUsd !== null && budget.remainingUsd !== null
               ? ` / $${budget.limitUsd.toFixed(2)} · $${budget.remainingUsd.toFixed(3)} ${t("studio.remaining")}`
               : null}
           </p>

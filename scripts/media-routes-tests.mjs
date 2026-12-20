@@ -6,10 +6,10 @@ import { startLocalHttpTestServer } from "./local-http-test-server.mjs";
 test("studio routes require a matching one-use quote; rejected and ambiguous submissions settle differently", {timeout:120000}, async t => {
   const server = await startLocalHttpTestServer({mockMedia:true,mockStudio:true});
   t.after(() => server.stop());
-  async function post(path,body,session,status=200) {
+  async function post(path,body,session,status=200,method="POST") {
     const headers={"content-type":"application/json"};
     if(session) Object.assign(headers,{authorization:"Bearer "+session.token,"x-csrf-token":session.csrf});
-    const response=await fetch(server.origin+path,{method:"POST",headers,body:JSON.stringify(body)});
+    const response=await fetch(server.origin+path,{method,headers,body:JSON.stringify(body)});
     const result=await response.json();
     assert.equal(response.status,status,path+" "+(result.error??""));
     return result;
@@ -22,7 +22,23 @@ test("studio routes require a matching one-use quote; rejected and ambiguous sub
     assert.ok(offer.maximumCost>0);
     return {...review,prompt,quoteId:offer.quoteId,maximumCost:offer.maximumCost,authorizePaid:true};
   }
+  const admin=await post("/api/auth/login",{email:"demo@adpilot.local",password:"DemoPass123"},null);
+  const manage=(changes,user=admin,status=200)=>post("/api/admin/spending",{reason:"test",...changes},user,status,"PATCH");
+  await manage({globalPaused:false},owner,403);
+  await manage({limitUsd:5},admin,400);
+  await manage({globalPaused:false,customerId:owner.customer.id},admin,400);
+  assert.equal((await manage({globalPaused:true})).global.paused,true);
+  const adminOffer=await post(image,{prompt:"admin",quoteOnly:true},admin);
+  assert.equal(adminOffer.budget.adminExempt,true);
+  const signed={prompt:"admin",quoteId:adminOffer.quoteId,maximumCost:adminOffer.maximumCost,authorizePaid:true};
+  await post(image,signed,admin,402);
+  assert.equal((await manage({globalPaused:false})).global.paused,false);
+  const exempt=await post(image,signed,admin);
+  assert.equal(exempt.budget.remainingUsd,0);
+  assert.equal(exempt.budget.spentUsd,signed.maximumCost);
   const first=await approve(image,"one");
+  await post(image,first,owner,402);
+  await manage({customerId:owner.customer.id,limitUsd:.25});
   await post(image,{prompt:"one",authorizePaid:true},owner,409);
   await post(image,{...first,prompt:"two"},owner,409);
   await post(logo,first,owner,409);

@@ -223,16 +223,16 @@ test("admin jobs distinguish quotes, settled costs, pending holds and unavailabl
   assert.equal(JSON.stringify(jobs).includes("private text"),false);
 });
 
-test("spending limit input is decimal, precise and capped only for the global policy", async () => {
+test("spending limit input is decimal and precise for individual customer balances", async () => {
   const { parseSpendingLimit } = await import("../src/lib/admin/spending-limit.ts");
-  for (const invalid of ["", " ", "1.", "-1", "10.01", "10.000001", "0.0000001", "1e1", "Infinity", "NaN", "0x10", "abc", "1,000", "١٠٫١"]) {
-    assert.equal(parseSpendingLimit(invalid,true),null,invalid);
+  for (const invalid of ["", " ", "1.", "-1", "0.0000001", "1e1", "Infinity", "NaN", "0x10", "abc", "1,000"]) {
+    assert.equal(parseSpendingLimit(invalid),null,invalid);
   }
-  for (const [raw,n] of [["0",0],["10",10],["10.000000",10],[".25",0.25],["٠٫٢٥",0.25],["0.000001",0.000001]]) {
-    assert.equal(parseSpendingLimit(raw,true),n);
+  for (const [raw,n] of [["0",0],["10",10],["10.000000",10],["١٠٫١",10.1],[".25",0.25],["٠٫٢٥",0.25],["0.000001",0.000001]]) {
+    assert.equal(parseSpendingLimit(raw),n);
   }
-  assert.equal(parseSpendingLimit("12.25",false),12.25);
-  assert.equal(parseSpendingLimit("1000000000",false),null);
+  assert.equal(parseSpendingLimit("12.25"),12.25);
+  assert.equal(parseSpendingLimit("1000000000"),null);
 });
 
 test("saved campaign previews remain restricted to the owner and verified administrators", async () => {

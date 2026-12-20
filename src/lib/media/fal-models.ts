@@ -44,13 +44,11 @@ export function modelFor(kind: FalKind): string {
   return FAL_IMAGE_MODEL;
 }
 
-export function generationBudgetLimits(): { customerUsd: number | null; globalUsd: number | null } {
-  if (process.env.FAL_TEST_BUDGET_MODE?.trim() === "unlimited") {
-    return { customerUsd: null, globalUsd: null };
-  }
-  const customerUsd = readBudgetUsd(process.env.FAL_TEST_BUDGET_USD, 1, 100);
-  const globalUsd = readBudgetUsd(process.env.FAL_GLOBAL_BUDGET_USD, customerUsd, 500);
-  return { customerUsd, globalUsd };
+// Pre-025 accounts may have a finite deployment allowance. Never convert
+// a legacy unlimited test flag into unrestricted provider spending.
+export function legacyCustomerAllowance(): number {
+  if (process.env.FAL_TEST_BUDGET_MODE?.trim() === "unlimited") return 0;
+  return readBudgetUsd(process.env.FAL_TEST_BUDGET_USD, 1, 100);
 }
 
 function readBudgetUsd(raw: string | undefined, fallback: number, maximum: number): number {

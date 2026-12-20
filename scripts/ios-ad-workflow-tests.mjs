@@ -269,6 +269,9 @@ test("a car sale ad goes from conversation to quote, approval, generation and th
     const password = "Local-only123!";
     const { query, close } = await marketingValidationStore(path.join(dir, "db"));
     try {
+      // This isolated scenario exercises paid generation with funded fixtures,
+      // including registrations made by the native flow during the test.
+      await query("alter table customers alter column media_allowance set default 1");
       await query(`insert into customers (id, email, name, password_hash, preferred_language, account_type, paid_generation_approved)
         values ($1,$2,'Approved Seller',$3,'en','company',true)`, [oldOwner, approvedEmail, await hashPassword(password)]);
       await query("insert into businesses(id,customer_id,name) values($1,$2,'Shop')",[oldBiz,oldOwner]);

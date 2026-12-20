@@ -234,10 +234,12 @@ private struct VideoStudio: View {
       }
       .alert(item: $confirmation) { choice in
         let value = String(format: "$%.2f", choice.quote.maximumCost)
+        let note = choice.quote.budget.adminExempt == true
+          ? copy("Admin · No balance deducted","مدير · بدون خصم من الرصيد") + "\n" : ""
         return Alert(
           title: Text(copy("Approve up to ", "الموافقة على حد أقصى ") + value),
           message: Text(
-            choice.details ?? copy("One paid video. No automatic retry.", "فيديو مدفوع واحد دون إعادة تلقائية.")),
+            note + (choice.details ?? copy("One paid video. No automatic retry.", "فيديو مدفوع واحد دون إعادة تلقائية."))),
           primaryButton: .default(Text(copy("Approve", "موافقة"))) {
             var body = choice.body
             body["quoteId"] = choice.quote.quoteId
@@ -657,7 +659,10 @@ private struct VideoStudio: View {
       var request = body
       request["quoteOnly"] = true
       let quote: ServerMediaQuote = try await model.api.send("POST", path, body: request)
-      guard quote.budget.availableUsd >= quote.maximumCost else {
+      if quote.budget.paused == true {
+        throw APIError.message(copy("Paid generation is paused","التوليد المدفوع متوقف"))
+      }
+      guard quote.budget.covers(quote.maximumCost) else {
         throw APIError.message(
           copy("Insufficient balance", "الرصيد غير كافٍ") + " · "
             + String(format: "$%.2f", quote.maximumCost))

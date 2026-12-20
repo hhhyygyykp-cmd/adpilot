@@ -443,6 +443,7 @@ private struct SpendingEditor: View {
         var limitUsd: Double?
         var spentUsd, heldUsd: Double
         var remainingUsd: Double?
+        var paused: Bool? = nil
     }
     private struct Entry: Decodable, Identifiable {
         let id, event, reason, createdAt: String
@@ -454,6 +455,7 @@ private struct SpendingEditor: View {
     }
     private struct Report: Decodable {
         let global: Totals
+        let adminExempt: Bool?
         let limitUsd, remainingUsd: Double?
         let spentUsd, heldUsd: Double
         let paused: Bool
@@ -478,24 +480,40 @@ private struct SpendingEditor: View {
             VStack(alignment:.leading,spacing:12) {
                 if let report {
                     let totals = customerID == nil ? report.global : Totals(limitUsd:report.limitUsd,spentUsd:report.spentUsd,heldUsd:report.heldUsd,remainingUsd:report.remainingUsd)
-                    Text(label("Limit ", "السقف ") + usd(totals.limitUsd))
+                    let showBalance = customerID != nil && report.adminExempt != true
+                    if customerID == nil {
+                        Text(label("No shared spending limit","بدون سقف إنفاق مشترك"))
+                    } else if report.adminExempt == true {
+                        Text(label("Admin · No balance deducted","مدير · بدون خصم من الرصيد"))
+                    }
                     Text(label("Spent ", "المصروف ") + usd(totals.spentUsd))
                     Text(label("Held ", "المحجوز ") + usd(totals.heldUsd))
-                    Text(label("Remaining ", "المتبقي ") + usd(totals.remainingUsd))
-                    TextField(label("Reason for change", "سبب التعديل"),text:$reason)
-                    TextField(label("Lifetime limit (USD)", "السقف التراكمي بالدولار"),text:$amount).keyboardType(.decimalPad)
-                    let limit = spendingLimit(amount, global: customerID == nil)
-                    if !amount.isEmpty && limit == nil {
-                        Text(customerID == nil
-                             ? label("Enter a global limit of $0–$10 with up to 6 decimal places.", "أدخل سقفاً بين 0 و10 دولارات بما لا يزيد عن 6 منازل عشرية.")
-                             : label("Enter 0–999999999 USD with up to 6 decimal places.", "أدخل مبلغاً بين 0 و999999999 بما لا يزيد عن 6 منازل عشرية."))
-                            .font(.caption).foregroundStyle(AppColor.destructive)
+                    if report.global.paused == true {
+                        Text(label("Paid generation paused for everyone","التوليد المدفوع متوقف للجميع")).foregroundStyle(AppColor.destructive)
                     }
-                    Group {
+                    if showBalance {
+                        Text(label("Limit ", "السقف ") + usd(totals.limitUsd))
+                        Text(label("Remaining ", "المتبقي ") + usd(totals.remainingUsd))
+                    }
+                    TextField(label("Reason for change", "سبب التعديل"),text:$reason)
+                    if showBalance {
+                        let limit = spendingLimit(amount)
+                        TextField(label("Lifetime limit (USD)", "السقف التراكمي بالدولار"),text:$amount).keyboardType(.decimalPad)
+                        if !amount.isEmpty && limit == nil {
+                            Text(label("Enter 0–999999999 USD with up to 6 decimal places.", "أدخل مبلغاً بين 0 و999999999 بما لا يزيد عن 6 منازل عشرية."))
+                                .font(.caption).foregroundStyle(AppColor.destructive)
+                        }
                         Button(label("Set limit","حفظ السقف")) {
                             guard let limit else { return }
                             Task { await update(["limitUsd": limit]) }
-                        }.disabled(limit == nil)
+                        }.disabled(limit == nil || busy || reason.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
+                    }
+                    Group {
+                        if customerID == nil, let stopped = report.global.paused {
+                            Button(stopped ? label("Resume for everyone","استئناف للجميع") : label("Pause for everyone","إيقاف للجميع")) {
+                                Task { await update(["globalPaused":!stopped]) }
+                            }
+                        }
                         if customerID != nil {
                             Button(report.paused ? label("Resume","استئناف") : label("Pause generation","إيقاف التوليد")) {
                                 Task { await update(["paused":!report.paused]) }
@@ -672,7 +690,7 @@ private struct AdminImagePreview: View {
     }
 }
 
-private func spendingLimit(_ input: String, global: Bool) -> Double? {
+private func spendingLimit(_ input: String) -> Double? {
     var value = input.trimmingCharacters(in: .whitespacesAndNewlines)
         .replacingOccurrences(of: "٫", with: ".")
     for (digit, arabic) in "٠١٢٣٤٥٦٧٨٩".enumerated() {
@@ -682,6 +700,6 @@ private func spendingLimit(_ input: String, global: Bool) -> Double? {
         value = value.replacingOccurrences(of: ",", with: ".")
     }
     guard value.range(of: #"^(?:[0-9]+(?:\.[0-9]{1,6})?|\.[0-9]{1,6})$"#, options: .regularExpression) != nil,
-          let amount = Double(value), amount.isFinite, amount <= (global ? 10 : 999999999) else { return nil }
+          let amount = Double(value), amount.isFinite, amount <= 999999999 else { return nil }
     return amount
 }

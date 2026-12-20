@@ -1,8 +1,9 @@
 import "server-only";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash, randomUUID } from "node:crypto";
+import { isAdminEmail } from "../admin";
 import { sql, transaction } from "../db";
-import { generationBudgetLimits } from "./fal-models";
+import { legacyCustomerAllowance } from "./fal-models";
 
 type Query = typeof sql;
 type Approval = { quoteId?: string; maximumCost?: number; authorizePaid?: boolean; quoteOnly?: boolean };
@@ -33,30 +34,42 @@ export async function lockPolicy(q: Query) {
 
 // Count each job once. A quote holds only the part not yet assigned to a job.
 const totals = `with charges as (
-  select customer_id,cost_usd as amount,status='completed' as settled from fal_generations
-  where status in ('queued','in_progress','completed') or settings->>'chargeUncertain'='true'
-  union all select customer_id,held,false from generation_quotes where held>0
+  select f.customer_id,f.cost_usd as amount,f.status='completed' as settled,coalesce(g.admin_exempt,false) exempt
+  from fal_generations f left join generation_quotes g on f.quote_id=g.id and f.customer_id=g.customer_id
+  where f.status in ('queued','in_progress','completed') or f.settings->>'chargeUncertain'='true'
+  union all select customer_id,held,false,admin_exempt from generation_quotes where held>0
 ), usage as (
   select customer_id,coalesce(sum(amount) filter(where settled),0) as spent,
-  coalesce(sum(amount) filter(where not settled),0) as pending from charges group by customer_id
+  coalesce(sum(amount) filter(where not settled),0) as pending,
+  coalesce(sum(amount) filter(where not exempt),0) as customer_total
+  from charges group by customer_id
 )`;
 export async function budget(customerId: string, q: Query = sql) {
-  const [r] = await q<{lim:string|null; paused:boolean; spent:string; pending:string; cap:string; used:string; reserved:string}>(
-    totals + `select c.media_allowance lim,c.media_paused paused,coalesce(u.spent,0) spent,coalesce(u.pending,0) pending,
-    p.ceiling cap,(select coalesce(sum(spent),0) from usage) used,(select coalesce(sum(pending),0) from usage) reserved
+  const [r] = await q<{email:string; customer_total:string; lim:string|null; paused:boolean; spent:string; pending:string; stopped:boolean; used:string; reserved:string}>(
+    totals + `select c.email,coalesce(u.customer_total,0) customer_total,c.media_allowance lim,c.media_paused paused,coalesce(u.spent,0) spent,coalesce(u.pending,0) pending,
+    p.ceiling is not null stopped,(select coalesce(sum(spent),0) from usage) used,(select coalesce(sum(pending),0) from usage) reserved
     from customers c left join usage u on c.id=u.customer_id cross join media_spending_policy p where c.id=$1`,[customerId]);
   if (!r) throw new SpendingError("Unknown customer.",404);
-  const limitUsd = r.lim === null ? generationBudgetLimits().customerUsd : Number(r.lim);
+  const limitUsd = r.lim === null ? legacyCustomerAllowance() : Number(r.lim);
   const spentUsd = Number(r.spent), heldUsd = Number(r.pending);
-  const global = { limitUsd:Number(r.cap), spentUsd:Number(r.used), heldUsd:Number(r.reserved),
-    remainingUsd: Math.max(0,Number((Number(r.cap)-Number(r.used)-Number(r.reserved)).toFixed(6))) };
-  const remainingUsd = limitUsd === null ? null : Math.max(0,Number((limitUsd-spentUsd-heldUsd).toFixed(6)));
-  return {limitUsd,spentUsd,heldUsd,remainingUsd,paused:r.paused,global,
-    availableUsd:r.paused ? 0 : Math.min(remainingUsd ?? Infinity,global.remainingUsd)};
+  const global = { limitUsd:null, remainingUsd:null, paused:r.stopped,
+    spentUsd:Number(r.used), heldUsd:Number(r.reserved) };
+  // Include all provider costs in reports, but only debit billable quotes.
+  const adminExempt = isAdminEmail(r.email);
+  const customerTotalUsd = Number(r.customer_total);
+  const remainingUsd = Math.max(0,Number((limitUsd-customerTotalUsd).toFixed(6)));
+  return {limitUsd,spentUsd,heldUsd,remainingUsd,paused:r.paused,global,adminExempt,customerTotalUsd,
+    availableUsd:r.paused || global.paused ? 0 : remainingUsd};
+}
+
+// Reservations already count towards heldUsd, including the job itself.
+export function reservationCovered(view: Awaited<ReturnType<typeof budget>>, exempt = view.adminExempt) {
+  return !view.paused && !view.global.paused &&
+    (exempt ? view.adminExempt : view.customerTotalUsd <= view.limitUsd);
 }
 export async function customerBudget(customerId: string) {
-  const {limitUsd,spentUsd,heldUsd,remainingUsd,paused,availableUsd} = await budget(customerId);
-  return {limitUsd,spentUsd,heldUsd,remainingUsd,paused,availableUsd};
+  const {limitUsd,spentUsd,heldUsd,remainingUsd,paused,global,availableUsd,adminExempt} = await budget(customerId);
+  return {limitUsd,spentUsd,heldUsd,remainingUsd,paused:paused || global.paused,adminExempt,availableUsd};
 }
 export async function paidRequest(customerId: string, terms: unknown, price: number, approval: Approval,
   run: () => Promise<Response>): Promise<Response> {
@@ -68,8 +81,8 @@ export async function paidRequest(customerId: string, terms: unknown, price: num
     await sql("delete from generation_quotes where customer_id=$1 and approved_at is null and expires_at<now()",[customerId]);
     const id = randomUUID();
     const view = await customerBudget(customerId);
-    await sql(`insert into generation_quotes(id,customer_id,fingerprint,price,expires_at)
-      values ($1,$2,$3,$4,now()+interval '10 minutes')`,[id,customerId,hash,price]);
+    await sql(`insert into generation_quotes(id,customer_id,fingerprint,price,expires_at,admin_exempt)
+      values ($1,$2,$3,$4,now()+interval '10 minutes',$5)`,[id,customerId,hash,price,view.adminExempt]);
     return Response.json({quoteId:id,maximumCost:price,budget:view},{headers:{"cache-control":"private, no-store"}});
   }
   const id = approval.quoteId;
@@ -77,16 +90,15 @@ export async function paidRequest(customerId: string, terms: unknown, price: num
     approval.authorizePaid !== true || approval.maximumCost !== price) throw invalid();
   await transaction(async q => {
     await lockPolicy(q);
-    // Capture the legacy deployment allowance without changing the starter
-    // default or overwriting a limit already assigned by an administrator.
-    const legacy = generationBudgetLimits().customerUsd;
-    if (legacy !== null) await q("update customers set media_allowance=$2 where id=$1 and media_allowance is null",[customerId,legacy]);
+    // Freeze the pre-025 allowance without changing any assigned balance.
+    const legacy = legacyCustomerAllowance();
+    await q("update customers set media_allowance=$2 where id=$1 and media_allowance is null",[customerId,legacy]);
     const view = await budget(customerId,q);
     const rows = await q(`update generation_quotes set approved_at=now(),held=price
       where id=$1 and customer_id=$2 and fingerprint=$3 and price=$4 and approved_at is null
-      and expires_at>clock_timestamp() returning id`,[id,customerId,hash,price]);
+      and admin_exempt=$5 and expires_at>clock_timestamp() returning id`,[id,customerId,hash,price,view.adminExempt]);
     if (!rows.length) throw invalid();
-    if (view.availableUsd < price) throw new SpendingError("Insufficient media balance or spending paused.",402);
+    if (view.paused || view.global.paused || (!view.adminExempt && view.availableUsd < price)) throw new SpendingError("Insufficient media balance or spending paused.",402);
     await q(`insert into media_spending_ledger(customer_id,quote_id,event,amount) values ($1,$2,'hold',$3)`,[customerId,id,price]);
   });
   try {
@@ -108,11 +120,10 @@ export async function allocate<T>(customerId:string, cost:number, insert:(q: Que
   return transaction(async q => {
     await lockPolicy(q);
     const current = await budget(customerId,q);
-    if (current.paused || current.global.limitUsd < Number((current.global.spentUsd + current.global.heldUsd).toFixed(6))
-      || (current.limitUsd !== null && current.limitUsd < Number((current.spentUsd+current.heldUsd).toFixed(6))))
+    if (!reservationCovered(current))
       throw new SpendingError("Spending limit changed.",402);
     const rows = await q(`update generation_quotes set held=held-$2 where id=$1 and held>=$2
-      and approved_at is not null and closed_at is null returning id`,[approval.id,cost]);
+      and admin_exempt=$3 and approved_at is not null and closed_at is null returning id`,[approval.id,cost,current.adminExempt]);
     if (!rows.length) throw invalid();
     return insert(q,approval.id);
   });

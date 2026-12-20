@@ -73,7 +73,13 @@ struct CampaignGenerationFlow {
 }
 
 struct ServerMediaQuote: Decodable {
-    struct Balance: Decodable { let availableUsd: Double }
+    struct Balance: Decodable {
+        let availableUsd: Double
+        let adminExempt, paused: Bool?
+        func covers(_ price: Double) -> Bool {
+            paused != true && (adminExempt == true || availableUsd >= price)
+        }
+    }
     let quoteId: String
     let openingCost, mainCost: Double?
     let maximumCost: Double
@@ -87,7 +93,8 @@ extension APIClient {
         request["authorizePaid"] = false
         let offer:ServerMediaQuote = try await send("POST",path,body:request)
         guard price == offer.maximumCost else { throw APIError.message("The price changed. Review the new quote.") }
-        guard offer.budget.availableUsd >= price else { throw APIError.message("Insufficient media balance · الرصيد المتاح لا يكفي") }
+        if offer.budget.paused == true { throw APIError.message("Paid generation is paused · التوليد المدفوع متوقف") }
+        guard offer.budget.covers(price) else { throw APIError.message("Insufficient media balance · الرصيد المتاح لا يكفي") }
         return offer
     }
 }

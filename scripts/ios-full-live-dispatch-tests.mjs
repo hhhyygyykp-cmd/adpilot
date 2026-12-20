@@ -28,6 +28,9 @@ test("Full Live routes new conversations through guarded Luna and identify local
     const database = path.join(dir, "db");
     const { query, close } = await marketingValidationStore(database);
     try {
+      // This isolated scenario exercises paid generation with funded fixtures,
+      // including registrations made by the native flow during the test.
+      await query("alter table customers alter column media_allowance set default 1");
       await query(`insert into customers (id, email, name, password_hash, preferred_language, account_type, paid_generation_approved)
         values ($1,$2,'Fixture Customer',$3,'en','individual',true)`, [randomUUID(), mediaTester, await hashPassword(password)]);
     } finally {

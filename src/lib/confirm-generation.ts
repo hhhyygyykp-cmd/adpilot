@@ -2,12 +2,18 @@ import { isLanguage, localize } from "./i18n";
 import { api } from "./api-client";
 
 export async function confirmGeneration(path:string, body:Record<string,unknown>) {
-  const offer = await api<{quoteId:string;maximumCost:number;budget:{availableUsd:number}}>(path,{
+  const offer = await api<{quoteId:string;maximumCost:number;budget:{availableUsd:number;adminExempt?:boolean;paused?:boolean}}>(path,{
     method:"POST",body:JSON.stringify({...body,quoteOnly:true})
   });
-  const {quoteId,maximumCost,budget:{availableUsd}} = offer;
+  const {quoteId,maximumCost,budget:{availableUsd,adminExempt,paused}} = offer;
   const locale = document.documentElement.lang;
   const language = isLanguage(locale) ? locale : "en";
+  if (paused) throw new Error(localize(language,"Paid generation is paused","التوليد المدفوع متوقف"));
+  if (adminExempt) {
+    if (!window.confirm(localize(language,"Admin · No balance deducted","مدير · بدون خصم من الرصيد") + "\n" +
+      localize(language,"Approve provider cost up to","توافق على تكلفة للمزوّد بحد أقصى") + " $" + maximumCost + "?")) return null;
+    return {...body,authorizePaid:true,quoteId,maximumCost};
+  }
   if (availableUsd < maximumCost) throw new Error(localize(language, "Insufficient media balance.", "الرصيد المتاح لا يكفي لإنشاء الوسائط."));
   const after = Number((availableUsd-maximumCost).toFixed(6));
   const prompt = {
