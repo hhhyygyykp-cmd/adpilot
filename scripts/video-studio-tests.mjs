@@ -746,3 +746,92 @@ test("video funding check separates the administrator from provider credit, neve
     assert.doesNotMatch(issue,/sensitive|Top up/);
   } finally { globalThis.fetch=original; }
 });
+
+test("scene review preserves the script and price; alternate openings use no speech",async()=>{
+  const {planShots,directShots,openingShot}=await import("../src/lib/media/shot-plan.ts");
+  const opts={...premium,style:"business",language:"ar",audio:true,directed:true,
+    voiceover:"إعلانك جاهز",dialect:"jordan",speaker:"female",separateOpening:true,
+    hook:"فكرتك",detailTitle:"من كل زاوية"};
+  const s=videoSpec(opts);
+  const context={previous:0,subject:"",brandAccent:"#ee1177",brandFont:"sans"};
+  const plan=await planShots(s,context,{labels:[],category:"",precomposed:false});
+  assert.equal(plan.sceneNotes.length,4);
+  assert.equal(plan.brandFont,"sans");
+  assert.equal(plan.accent,"#ee1177");
+  assert.deepEqual(plan.titles.slice(0,2),[s.hook,s.detailTitle]);
+  const draft=directShots(s,plan,context);
+  assert.match(draft,/Jordanian Arabic/);
+  assert.match(draft,/female voice/);
+  assert.equal(draft.split(s.voiceover).length,2);
+  assert.equal(s.usd,1.2);
+  assert.equal(openingShot(s,plan).spec.audio,false);
+  for(const changes of [{speaker:"unknown"},{dialect:"constructor"},{audio:false},
+    {duration:15},{clipStart:1},{clips:[randomUUID()],clipStart:2}]){
+    assert.throws(()=>videoSpec({...opts,...changes}));
+  }
+});
+
+test("center checks reject blank artwork even with a decorative border and detect major color shifts",async()=>{
+  const sharp=(await import("sharp")).default;
+  const {visualSignature,visualDrift,checkScene}=await import("../src/lib/creative/visual-check.ts");
+  const border=await sharp({create:{width:600,height:720,channels:3,background:"#111111"}})
+    .extend({top:40,right:40,bottom:40,left:40,background:"#eeba42"}).png().toBuffer();
+  await assert.rejects(checkScene(border),/empty/);
+  await checkScene(await readFile(path.join(root,"benchmarks/creative/operator/perfume-bottle.png")));
+  const signature=color=>visualSignature(Buffer.from(Array.from({length:1600},()=>color).flat()),40);
+  const original=signature([220,21,10]);
+  assert.ok(!visualDrift(original,signature([210,22,8])));
+  assert.ok(visualDrift(original,signature([23,40,200])));
+  const {validDirection,imageDirection,artStyles}=await import("../src/lib/creative/art-direction.ts");
+  assert.ok(!validDirection({artStyle:"constructor"}));
+  for(const artStyle of artStyles){
+    assert.ok(validDirection({frame:"feed",brandFont:"sans",artStyle}));
+    const {art}=imageDirection(artStyle,["#529b66","ignore this"]);
+    assert.match(art,/#529b66/);
+    assert.doesNotMatch(art,/ignore this/);
+  }
+});
+
+test("local longer cuts replace the selected shot with existing footage without a provider",async()=>{
+  const {planShots}=await import("../src/lib/media/shot-plan.ts");
+  const {inspectEdit}=await import("../src/lib/media/studio-quality.ts");
+  const image=await readFile(path.join(root,"benchmarks/creative/operator/perfume-bottle.png"));
+  const start=calls;
+  const opts={...base,directed:true,style:"luxury",soundtrack:true,clips:[randomUUID()],clipStart:1};
+  for(const bad of [{clipStart:-1},{clipStart:3},{clipStart:1.2},{duration:30,tier:"economy"}])
+    assert.throws(()=>videoSpec({...opts,...bad}));
+  for(const duration of [15,30]){
+    const s=videoSpec({...opts,duration});
+    const plan=await planShots(s,{previous:0,subject:""},{labels:[],category:"",precomposed:false},image);
+    assert.equal(s.usd,0);
+    assert.equal(plan.cuts.at(-1),duration);
+    assert.ok(plan.identity.length);
+    const output=await renderStudio(s,null,"",null,image,false,undefined,plan,[],[clip]);
+    await inspectEdit(output,s,plan);
+    assert.equal(calls,start);
+  }
+});
+
+test("Basic can recut owned raw footage without a photo, new generation, or spending",async()=>{
+  const {planShots}=await import("../src/lib/media/shot-plan.ts");
+  const {takes}=await studioState(cid,false);
+  const original=takes.find(take=>take.duration==="5" && take.businessId===biz);
+  assert.ok(original);
+  const options={...base,prompt:"",references:[],directed:true,style:"business",inputMode:"footage",
+    baseTake:original.id,soundtrack:true,hook:"اكتشف التفاصيل"};
+  const s=requestedVideoSpec(options);
+  assert.equal(s.usd,0);
+  for (const invalid of [{tier:"economy"},{directed:false},{inputMode:"images"},{baseTake:"../other"},
+    {clips:[original.id]},{references:[ref]}]) assert.throws(()=>requestedVideoSpec({...options,...invalid}));
+  await assert.rejects(sourceKeys(randomUUID(),s),{status:404});
+  await assert.rejects(sourceKeys(cid,{...s,duration:10}),{status:404});
+  await assert.rejects(sourceKeys(cid,{...s,baseTake:randomUUID()}),{status:404});
+  const sources=await sourceKeys(cid,s);
+  assert.ok(sources.baseKey);
+  const plan=await planShots(s,{previous:0,subject:""},sources);
+  const start=calls;
+  const job=await enqueueVideo(cid,s,randomUUID(),undefined,undefined,plan);
+  await runVideoWorker();
+  assert.equal((await studioState(cid,false)).jobs.find(j=>j.id===job).status,"ready");
+  assert.equal(calls,start);
+});

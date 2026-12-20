@@ -120,7 +120,8 @@ test("Create from text never saves the black local card and sends the named mode
   assert.notEqual(current.generationStatus,"ready");
   const quote=current.mediaQuote.textImage;
   assert.ok(quote?.available && quote.illustrative);
-  const referencePreview={action:"generate",imageMode:"text",model:quote.model,usd:quote.usd,assetIds:[],campaignRevision:current.updatedAt};
+  const referencePreview={action:"generate",imageMode:"text",artStyle:"luxury",frame:"story",brandFont:"editorial",model:quote.model,usd:quote.usd,assetIds:[],campaignRevision:current.updatedAt};
+  await call(path+"/generate",{quoteOnly:true,referencePreview:{...referencePreview,frame:"landscape"}},400);
   const offer=await call(path+"/generate",{quoteOnly:true,referencePreview});
   assert.equal(offer.maximumCost,0.25);
   assert.deepEqual(await server.mockImages(),[]);
@@ -133,6 +134,8 @@ test("Create from text never saves the black local card and sends the named mode
     body:JSON.stringify({reason:"offline test",customerId:user.customer.id,limitUsd:0.25}),
   });
   assert.equal(funded.status,200);
+  await call(path+"/generate",{...approval,referencePreview:{...referencePreview,frame:"square"}},409);
+  assert.deepEqual(await server.mockImages(),[]);
   const result=await call(path+"/generate",approval);
   assert.equal(result.generation.status,"review_required", result.generation.note);
   assert.equal(result.campaign.creatives[0]?.provider,"sunburst-text-preview",result.generation.note);
@@ -142,6 +145,12 @@ test("Create from text never saves the black local card and sends the named mode
   assert.equal(images.length,1);
   assert.match(images[0].prompt,/BMW 318i,? 2020/i);
   assert.doesNotMatch(images[0].prompt,/AdPilot|hoodie/i);
+  assert.equal(images[0].size,"1008x1792");
+  assert.match(images[0].prompt,/rim lighting/i);
+  const resized=await call(path+"/generate",{referencePreview:{action:"render",frame:"square",backdrop:"dark"}});
+  assert.equal(resized.campaign.marketingPlan.referenceRenderCopy.frame,"square",resized.generation.note);
+  assert.equal(resized.campaign.marketingPlan.referenceRenderCopy.brandFont,"editorial");
+  assert.equal(resized.campaign.marketingPlan.referenceRenderCopy.backdrop,"dark");
   const other=await call("/api/campaigns",{businessId,prompt:"Ad title: عطر الورد\nAd brief: زجاجة عطر الورد فوق الرخام\nRequested format: image"},201);
   assert.equal(other.campaign.mediaQuote.textImage?.usd,0.25);
   assert.equal(other.campaign.creatives.length,0);

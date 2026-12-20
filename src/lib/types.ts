@@ -193,9 +193,9 @@ export type ReferenceTypography = Partial<Record<"headline" | "support" | "cta",
   position?: "top" | "middle" | "bottom";
 }>>;
 
-export type ReferencePreviewRequest =
+export type ReferencePreviewRequest = import("./creative/art-direction").ImageDirection & (
   | { action: "generate"; imageMode?: "reference" | "text"; campaignRevision?: string; model: string; usd: number; assetId?: string; assetIds?: string[] }
-  | { action: "render"; typography?: ReferenceTypography; headline?: string; supportingCopy?: string; elements?: Partial<ReferenceElements>; look?: import("./creative/reference-direction").ReferenceLook | "auto" };
+  | { action: "render"; typography?: ReferenceTypography; headline?: string; supportingCopy?: string; elements?: Partial<ReferenceElements>; look?: import("./creative/reference-direction").ReferenceLook | "auto" });
 
 export type MediaQuote = {
   textImage?: { model: string; label: string; usd: number; available: boolean; illustrative?: boolean };
@@ -302,7 +302,7 @@ export type MarketingPlan = {
   historyNote: string;
   creativeBrief?: import("./agent/brief").CreativeBrief | null;
   contentCalendar?: import("./agent/brief").ContentCalendar | null;
-  referenceRenderCopy?: { headline: string; supportingCopy: string; typography?: ReferenceTypography; elements?: ReferenceElements; look?: import("./creative/reference-direction").ReferenceLook };
+  referenceRenderCopy?: import("./creative/art-direction").ImageDirection & { headline: string; supportingCopy: string; typography?: ReferenceTypography; elements?: ReferenceElements; look?: import("./creative/reference-direction").ReferenceLook };
   campaignPreferences?: import("./agent/campaign-preferences").CampaignPreferences;
 };
 

@@ -28,6 +28,11 @@ const palettes = {
     ink: "#092244",
   },
 };
+function readableInk(color: string) {
+  const [r,g,b] = [1,3,5].map(i=>parseInt(color.slice(i,i+2),16)/255)
+    .map(c=>c<=.04045 ? c/12.92 : ((c+.055)/1.055)**2.4);
+  return .2126*r + .7152*g + .0722*b > .179 ? "#000000" : "#ffffff";
+}
 function vector(w: number, h: number, shapes: string) {
   return Buffer.from(
     `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}">${shapes}</svg>`,
@@ -141,6 +146,7 @@ export async function studioEdit(
       ? {
           ...palettes[style],
           accent: plan.accent,
+          ink: readableInk(plan.accent),
           light: plan.color,
           base: plan.effect === "sizzle" ? "#36050a" : palettes[style].base,
         }
@@ -148,7 +154,7 @@ export async function studioEdit(
     { width: w, height: h } = dimensions(s);
   const u = (n: number) => Math.round((n * Math.min(w, h)) / 720);
   const d = s.duration,
-    basic = s.tier === "basic";
+    basic = s.tier === "basic" && !s.baseTake;
   const inputs: string[] = [],
     graph: string[] = [];
   let index = 0,
@@ -209,7 +215,9 @@ export async function studioEdit(
     const times = plan.cuts;
     // Independently approved footage stays within this workspace. Its old titles,
     // brand strip and soundtrack are never copied into the new edit.
-    for (const [i, take] of takes.entries()) {
+    const offset = s.clipStart ?? 0;
+    for (const [indexInTakes, take] of takes.entries()) {
+      const i = indexInTakes + offset;
       const n = await file(take, "mp4");
       const exit =
         s.separateOpening && i === 0 && takes.length === 1
@@ -226,10 +234,12 @@ export async function studioEdit(
     if (basic || s.lockProduct || reference) {
       if (!reference) throw Error("Original product image unavailable");
       const photos = [reference, ...extras];
-      for (let i = basic || s.lockProduct ? takes.length : 3; i < 4; i++) {
+      let photoIndex = 0;
+      for (let i = basic || s.lockProduct ? 0 : 3; i < 4; i++) {
+        if (i >= offset && i < offset + takes.length) continue;
         const a = times[i],
           b = times[i + 1],
-          source = photos[i === 3 ? 0 : (i - takes.length) % photos.length];
+          source = photos[i === 3 ? 0 : photoIndex++ % photos.length];
         const progress = `min(1,max(0,(t-${a})/${b - a}))`;
         const intro = travel(a, 0.32);
         // The final hero is always made with the customer's own pixels.
@@ -431,9 +441,9 @@ export async function studioEdit(
           ),
         ),
       ),
-      action ? palette.ink : kind === "offer" ? palette.accent : "#ffffff",
+      action ? palette.ink : kind === "offer" && readableInk(palette.accent) === "#000000" ? palette.accent : "#ffffff",
       true,
-      style === "luxury" && kind === "title",
+      (plan?.brandFont ? plan.brandFont === "editorial" : style === "luxury") && kind === "title",
       "center",
     );
     if (!line && !badge) return;
@@ -539,8 +549,8 @@ export async function studioEdit(
       const band =
         s.separateOpening && i === 1 && takes.length === 1
           ? (await busyBands(takes[0], [a, b]))[0]
-          : i < takes.length
-            ? (await busyBands(takes[i], [0, b - a]))[0]
+          : i >= s.clipStart && i < s.clipStart + takes.length
+            ? (await busyBands(takes[i-s.clipStart], [0, b - a]))[0]
             : i === 3 && reference
               ? undefined
               : bands[i];

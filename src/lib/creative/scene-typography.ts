@@ -128,12 +128,27 @@ export async function renderSceneTypography(input: {
   styles?: ReferenceTypography;
   protectedRegions?: Box[];
   logo?: Buffer | null;
+  backing?: string;
+  brandName?: string;
   subjectName?: string;
   reference?: boolean;
 }): Promise<{ buffer: Buffer; placements: Placement[]; productBounds: Box }> {
   const { spec } = input;
   const canvas = canvasFor(spec.format);
-  const scene = await sharp(input.scene).rotate().resize(canvas.width, canvas.height, { fit: "cover" }).png().toBuffer();
+  const image = sharp(input.scene).rotate();
+  const { width, height, orientation } = await image.metadata();
+  const ratio = orientation && orientation >= 5 ? height! / width! : width! / height!;
+  // Reframing a saved scene must not crop packaging, wheels or printed marks.
+  const reframe = Math.abs(ratio - canvas.width / canvas.height) > 0.025;
+  const scene = input.backing
+    ? await sharp({create:{width:canvas.width,height:canvas.height,channels:3,background:input.backing}})
+        .composite([{input:await image.clone().resize(Math.floor(canvas.width*.9),Math.floor(canvas.height*(spec.supportingCopy ? .60 : .68)),
+          {fit:"inside"}).png().toBuffer(),gravity:"centre"}]).png().toBuffer()
+    : reframe
+    ? await image.clone().resize(canvas.width, canvas.height, {fit:"cover"}).blur(36)
+        .modulate({brightness:0.52}).composite([{input:await image.clone()
+          .resize(canvas.width,canvas.height,{fit:"inside"}).png().toBuffer(),gravity:"centre"}]).png().toBuffer()
+    : await image.resize(canvas.width, canvas.height, { fit: "cover" }).png().toBuffer();
   const map = await sceneMap(scene);
   if (!map.bounds && input.reference) throw new Error("The subject boundary could not be located. This image needs layout review.");
   const { left, top, right, bottom } = map.bounds ?? { left: 0, top: 0, right: -1, bottom: -1 };
@@ -171,14 +186,14 @@ export async function renderSceneTypography(input: {
     const hint = spec.layout.find((region) => region.role === role);
     const style = input.styles?.[role];
     const align = style?.align && ["left", "right", "center"].includes(style.align)
-      ? style.align : hint?.align ?? (isArabic(text) ? "right" : "left");
+      ? style.align : input.backing ? "center" : hint?.align ?? (isArabic(text) ? "right" : "left");
     const family = style?.family === "sans" || style?.family === "editorial"
       ? style.family : role === "headline" && !isArabic(text) ? "editorial" : "sans";
     const weight = style?.weight === "regular" || style?.weight === "bold"
       ? style.weight : role === "headline" && isArabic(text) ? "bold" : "regular";
     const minSize = role === "headline" ? 42 : 25;
     const preferredSize = typeof style?.size === "number" && Number.isFinite(style.size)
-      ? Math.round(Math.max(minSize, Math.min(style.size, 120))) : role === "headline" ? 72 : 34;
+      ? Math.round(Math.max(minSize, Math.min(style.size, 120))) : role === "headline" ? 72 : role === "cta" ? 46 : 34;
     const preferredColors = Array.isArray(style?.colors) ? style.colors.slice(0, 4) : [];
     const colors = [...new Set([...preferredColors, LIGHT, DARK])].filter(
       (value) => typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value),
@@ -188,6 +203,8 @@ export async function renderSceneTypography(input: {
     const anchorY = style?.position ? { top: 0.12, middle: 0.42, bottom: 0.74 }[style.position] : undefined;
     const previous = placed.at(-1) ?? existingTitle;
     const targetY = typeof anchorY === "number" ? Math.round(canvas.height * anchorY)
+      : input.backing && role === "cta" ? canvas.height*.90
+      : input.backing && role === "headline" ? canvas.height*.052
       : previous ? previous.y + previous.height + 32 : hint?.y ?? Math.round(canvas.height * 0.13);
     let best: { placement: Placement; lineWidth: number; score: number } | undefined;
     for (const scale of [1, 0.87, 0.76]) {
@@ -226,7 +243,7 @@ export async function renderSceneTypography(input: {
             for (const ink of inks) {
               const ratio = contrast(ink.luma, tone.low, tone.high);
               if (ratio < SAMPLE_CONTRAST) continue;
-              const score = scale * 7 - Math.abs(y - targetY) / 150 - Math.abs(x - preferred) / 110
+              const score = scale * 7 + (input.backing && role === "cta" && !style?.position && y > canvas.height*.8 ? 12 : 0) - Math.abs(y - targetY) / 150 - Math.abs(x - preferred) / 110
                 - (tone.high - tone.low) * 4 - (sample.height / size) * (role === "headline" ? 1.75 : 2.6) + Math.min(ratio, 9) * 0.16
                 + (ink === inks[0] ? 0.15 : 0);
               if (!best || score > best.score) best = {
@@ -258,7 +275,9 @@ export async function renderSceneTypography(input: {
     placed.push({ ...placement, contrast: minimum });
     layers.push({ input: rendered.buffer, left: placement.x, top: placement.y });
   }
-  if (input.logo) {
+  const brandWords = words(input.brandName ?? "");
+  const hasWordmark = brandWords.length > 0 && brandWords.every(token => shown.has(token));
+  if (input.logo && !hasWordmark) {
     const brand = await sharp(input.logo).resize(116, 70, { fit: "inside" }).png().toBuffer({ resolveWithObject: true });
     const box = { x: canvas.width - margin - brand.info.width, y: margin, width: brand.info.width, height: brand.info.height };
     const positions = [box, { ...box, x: margin }, { ...box, y: canvas.height - margin - box.height }, { ...box, x: margin, y: canvas.height - margin - box.height }];

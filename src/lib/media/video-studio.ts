@@ -45,7 +45,7 @@ export async function studioState(customer: string, personal: boolean) {
     [customer],
   );
   const takes = await sql(
-    `select id,business_id as "businessId",coalesce(nullif(spec->>'headline',''),nullif(left(spec->>'prompt',64),''),spec->>'tier') as label,created_at as "createdAt"
+    `select id,business_id as "businessId",coalesce(nullif(spec->>'headline',''),nullif(left(spec->>'prompt',64),''),spec->>'tier') as label,created_at as "createdAt", spec->>'duration' as duration
       from video_studio_jobs where customer_id=$1 and raw_key is not null and status='ready' and coalesce(spec->>'lockProduct','false')<>'true' order by created_at desc limit 100`,
     [customer],
   );
@@ -97,6 +97,18 @@ export async function sourceKeys(customer: string, s: VideoSpec) {
       return file;
     }),
   );
+  // Resolve the original under the current owner again when the worker resumes.
+  // Only an already saved provider take can be edited locally, at its original length.
+  let baseKey: string | undefined;
+  if (s.baseTake) {
+    const [source] = await sql<{raw_key:string}>(
+      `select raw_key from video_studio_jobs where customer_id=$1 and business_id=$2 and id=$3
+        and status='ready' and raw_key is not null and coalesce(spec->>'lockProduct','false')<>'true'
+        and spec->>'duration'=$4`,
+      [customer,s.businessId,s.baseTake,String(s.duration)]);
+    if (!source) throw new SpendingError("Clip unavailable.",404);
+    baseKey = source.raw_key;
+  }
   const takeKeys = await Promise.all(
     s.clips.map(async (id) => {
       const [take] = await sql<{ raw_key: string }>(
@@ -108,7 +120,7 @@ export async function sourceKeys(customer: string, s: VideoSpec) {
     }),
   );
   return {
-    takeKeys,
+    takeKeys, baseKey,
     labels: files.map((f) => f.label || ""),
     keys: files.map((file) => file.storage_key),
     name: business.name,
@@ -134,7 +146,10 @@ export async function enqueueVideo(
     throw new SpendingError("Missing shot plan.", 400);
   const openingId = opening ? randomUUID() : undefined;
   const fingerprint = createHash("sha256")
-    .update(JSON.stringify(s))
+    .update(JSON.stringify(s, (key,value) =>
+      ((key==="speaker" || key==="dialect") && value==="auto") ||
+      ((key==="hook" || key==="detailTitle") && value==="") ||
+      (key==="clipStart" && value===0) ? undefined : value))
     .digest("hex");
   async function insert(q: typeof sql, quote?: string) {
     if (s.recorded !== !!voice)

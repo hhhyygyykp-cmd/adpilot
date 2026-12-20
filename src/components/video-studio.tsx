@@ -27,7 +27,7 @@ type Job = {
 };
 type ContextItem = { id: string; businessId: string; label: string };
 type Submission = Record<string, unknown> & { tier: Tier; separateOpening: boolean };
-type Draft = { reviewKey: string; prompt: string; opening?: string; source: string };
+type Draft = { cuts?:number[]; scenes?:string[]; titles?:string[]; reviewKey: string; prompt: string; opening?: string; source: string };
 type State = {
   promptReview?: boolean;
   products?: ContextItem[];
@@ -39,6 +39,7 @@ type State = {
     businessId: string;
     label: string;
     createdAt: string;
+    duration?: string;
   }[];
   sources: { id: string; kind: string; label: string; businessId: string }[];
   jobs: Job[];
@@ -69,6 +70,11 @@ export function VideoStudio({
     [clips, setClips] = useState<string[]>([]);
   const [style, setStyle] = useState("auto");
   const [lockProduct, setLockProduct] = useState(false);
+  const [clipStart,setClipStart]=useState(0);
+  const [hook,setHook]=useState("");
+  const [detailTitle,setDetailTitle]=useState("");
+  const [dialect,setDialect]=useState("auto");
+  const [speaker,setSpeaker]=useState("auto");
   const [voiceover, setVoiceover] = useState("");
   const [recording, setRecording] = useState<{ name: string; bytes: string }>();
   const [tier, setTier] = useState<Tier>("basic");
@@ -87,11 +93,15 @@ export function VideoStudio({
   const [caption, setCaption] = useState<Record<string, string>>({});
   const [requested, setRequested] = useState<string[]>([]);
   const opt = tiers[tier];
-  const imageMode = tier === "basic" || usePhotos;
+  const [baseTake,setBaseTake]=useState("");
+  const imageMode = !baseTake && (tier === "basic" || usePhotos);
+  const originals = (data?.takes ?? []).filter(take=>take.businessId===business && ["5","8","10"].includes(take.duration ?? ""));
   const maxPhotos =
     lockProduct || (tier === "basic" && !directed) ? 1 : opt.max;
   const scripted = !!recording || (audio && tier === "premium");
   function changeMode(images: boolean) {
+    setBaseTake("");
+    if(tier==="basic" && duration===8 && images) setDuration(5);
     setLockProduct(false);
     setOpening(false);
     setClips([]);
@@ -173,9 +183,14 @@ export function VideoStudio({
       soundtrack: directed && soundtrack,
       language: ar ? "ar" : "en",
       clips: directed ? clips : [],
+      clipStart: directed && clips.length && !separateOpening ? Math.min(clipStart,3-clips.length) : 0,
+      hook: directed ? hook : "",
+      detailTitle: directed ? detailTitle : "",
+      ...(scripted && !recording && voiceover.trim() ? {speaker,dialect}:{}),
       businessId: business,
       requestKey: crypto.randomUUID(),
-      inputMode: imageMode ? "images" : "text",
+      baseTake: baseTake || undefined,
+      inputMode: baseTake ? "footage" : imageMode ? "images" : "text",
       references: imageMode ? refs : [],
       tier,
       duration,
@@ -194,6 +209,7 @@ export function VideoStudio({
     if (preview) {
       const plan = await api<{
         titles: string[];
+        scenes?: string[];
         cuts: number[];
         maximumCost: number;
       }>(path, {
@@ -209,7 +225,7 @@ export function VideoStudio({
             (line, i) =>
               plan.cuts[i].toFixed(1) +
               "s · " +
-              labels[i] +
+              (plan.scenes?.[i] ?? labels[i]) +
               (line ? " — " + line : ""),
           )
           .join("\n") +
@@ -322,6 +338,12 @@ export function VideoStudio({
         <fieldset disabled={busy} className="panel grid gap-4 rounded-3xl p-5">
           <h2 className="text-xl">{t("Review video prompt", "مراجعة برومبت الفيديو")}</h2>
           <p className="text-sm">{t("Edit the exact instructions below. Only a separate price approval starts generation.", "عدّل النص الذي سيصل إلى مولّد الفيديو. لن يبدأ التوليد إلا بعد موافقة منفصلة على السعر.")}</p>
+          {review.scenes && <ol className="grid gap-2 sm:grid-cols-2">
+            {review.scenes.map((scene,i)=><li key={i} className="rounded-xl border border-[var(--line)] p-3 text-sm">
+              <span dir="ltr" className={gold}>{review.cuts?.[i]?.toFixed(1)}–{review.cuts?.[i+1]?.toFixed(1)}s</span>
+              <p>{scene}</p>{review.titles?.[i] && <p dir="auto" className="mt-1 font-medium">{review.titles[i]}</p>}
+            </li>)}
+          </ol>}
           {review.opening !== undefined && <label>{t("Independent opening","الافتتاحية المستقلة")}
             <textarea dir="auto" className={field} rows={5} maxLength={2000} value={review.opening} onChange={e=>setReview({...review,opening:e.target.value})} />
           </label>}
@@ -348,6 +370,7 @@ export function VideoStudio({
               className={field}
               value={business}
               onChange={(e) => {
+                if(baseTake) setDuration(5);
                 setBusiness(e.target.value);
                 setContext(""); setPrompt(""); setHeadline(""); setOffer(""); setChoice(undefined);
                 setRecording(undefined);
@@ -427,6 +450,8 @@ export function VideoStudio({
             checked={directed}
             onChange={(e) => {
               setDirected(e.target.checked);
+              if(baseTake) {setBaseTake(""); setDuration(5);}
+              if (!e.target.checked && duration > 10) setDuration(10);
               setClips([]);
               setOpening(false);
               if (!e.target.checked && tier === "basic")
@@ -437,6 +462,30 @@ export function VideoStudio({
         </label>
         {directed && (
           <>
+            {tier==="basic" && originals.length>0 && <label className="grid gap-2 text-sm">
+              {t("Edit source","مصدر المونتاج")}
+              <select className={field} value={baseTake} onChange={e=>{
+                const original=originals.find(x=>x.id===e.target.value);
+                setBaseTake(original?.id ?? ""); setDuration(Number(original?.duration ?? 5)); setClips([]); setClipStart(0);
+              }}>
+                <option value="">{t("Product photos","صور المنتج")}</option>
+                {originals.map(take=><option key={take.id} value={take.id}>{take.label} · {take.duration}s · {take.createdAt.slice(0,10)}</option>)}
+              </select>
+              {baseTake && <small>{t("Reuse the original without audio. Add music or a recording for free.","نستخدم المقطع الأصلي بدون صوت. يمكنك إضافة موسيقى أو تسجيل مجانًا.")}</small>}
+            </label>}
+            <details className="space-y-3 rounded-xl border border-[var(--line)] p-3">
+              <summary className={gold}>{t("Edit scene titles","تعديل عناوين المشاهد")}</summary>
+              <label className="block text-sm">{t("Opening","الافتتاحية")}
+                <input dir="auto" maxLength={42} className={field} value={hook} onChange={e=>setHook(e.target.value)} placeholder={t("Automatic","تلقائي")}/></label>
+              <label className="block text-sm">{t("Details","التفاصيل")}
+                <input dir="auto" maxLength={42} className={field} value={detailTitle} onChange={e=>setDetailTitle(e.target.value)} placeholder={t("Automatic","تلقائي")}/></label>
+            </details>
+            {tier==="basic" && <p className="text-sm text-[var(--muted)]">{t("Edit photos and saved AI clips into a 5–30s video without another purchase.","ركّب صورك ولقطاتك المحفوظة في فيديو من ٥ إلى ٣٠ ثانية بدون توليد مدفوع.")}</p>}
+            {clips.length>0 && !separateOpening && <label className="grid gap-2 text-sm">
+              {t("First scene to replace","أول مشهد للاستبدال")}
+              <select className={field} value={Math.min(clipStart,3-clips.length)} onChange={e=>setClipStart(Number(e.target.value))}>
+              {[t("Opening","الافتتاحية"),t("Detail","التفاصيل"),t("Reveal","العرض")].slice(0,4-clips.length).map((v,i)=><option key={i} value={i}>{v}</option>)}
+              </select></label>}
             <label className="text-sm">
               <input
                 type="checkbox"
@@ -481,7 +530,7 @@ export function VideoStudio({
                       "طلب توليد واحد بعد موافقتك مع إمكانية إضافة لقطات محفوظة من دون شراء إضافي.",
                     )}
             </p>
-            {data?.takes?.some((x) => x.businessId === business) && (
+            {data?.takes?.some((x) => x.businessId === business && x.id !== baseTake) && (
               <details>
                 <summary>
                   {t(
@@ -491,7 +540,7 @@ export function VideoStudio({
                   · {clips.length}/{separateOpening ? 1 : 2}
                 </summary>
                 {data.takes
-                  .filter((x) => x.businessId === business)
+                  .filter((x) => x.businessId === business && x.id !== baseTake)
                   .map((x) => (
                     <label key={x.id} className="block py-1 text-sm">
                       <input
@@ -538,7 +587,7 @@ export function VideoStudio({
             Kling 2.5 Turbo {imageMode && !lockProduct ? "Standard" : "Pro"}
           </p>
         )}
-        {!imageMode && (
+        {!imageMode && !baseTake && (
           <p className="text-sm">
             {t(
               "AdPilot drafts the scene from your workspace or chosen conversation. You can edit it before approval.",
@@ -662,7 +711,7 @@ export function VideoStudio({
               value={duration}
               onChange={(e) => setDuration(Number(e.target.value))}
             >
-              {opt.durations.map((d) => (
+              {(baseTake ? [duration] : opt.durations.filter(d=>directed || d<=10)).map((d) => (
                 <option key={d} value={d}>
                   {d}s
                 </option>
@@ -763,6 +812,23 @@ export function VideoStudio({
             )}
           </p>
         )}
+        {scripted && !recording && <div className="grid gap-3 sm:grid-cols-2">
+          <label className="grid gap-2 text-sm">{t("Arabic voice direction","لهجة التعليق العربي")}
+            <select className={field} value={dialect} onChange={e=>setDialect(e.target.value)}>
+              <option value="auto">{t("Automatic","تلقائي")}</option>
+              <option value="gulf">{t("Gulf","خليجية")}</option>
+              <option value="jordan">{t("Jordanian","أردنية")}</option>
+              <option value="egypt">{t("Egyptian","مصرية")}</option>
+              <option value="msa">{t("Standard Arabic","فصحى")}</option>
+            </select></label>
+          <label className="grid gap-2 text-sm">{t("Voice preference","الصوت المفضّل")}
+            <select className={field} value={speaker} onChange={e=>setSpeaker(e.target.value)}>
+              <option value="auto">{t("Automatic","تلقائي")}</option>
+              <option value="female">{t("Female","نسائي")}</option>
+              <option value="male">{t("Male","رجالي")}</option>
+            </select></label>
+          <small className="sm:col-span-2">{t("Applies to scripted narration. The generated voice may vary.","تُرسل التفضيلات مع نص التعليق. قد يختلف الصوت الناتج.")}</small>
+        </div>}
         {scripted && (
           <label className="grid gap-1 text-sm">
             {recording
@@ -840,7 +906,10 @@ export function VideoStudio({
             </p>
             {j.review && (
               <p role="status" className={gold}>
-                {j.review === "motion"
+                {j.review.includes("-") ? t("Check scene","راجع المشهد")+" "+j.review.split("-")[1]+" · "+
+                  (j.review.startsWith("identity") ? t("Compare shape, packaging and colors with the original.","قارن الشكل والتغليف والألوان بالأصل.") :
+                  j.review.startsWith("empty") ? t("The subject may be missing.","قد يكون المنتج غائبًا.") : t("Check for still shots.","تحقق من الحركة.")) :
+                  j.review === "motion"
                   ? t(
                       "Check for still shots before publishing.",
                       "راجع اللقطات الساكنة قبل النشر.",

@@ -1,3 +1,4 @@
+import { validDirection } from "@/lib/creative/art-direction";
 import { paidRequest, SpendingError } from "@/lib/media/spending";
 import { requireCustomer } from "@/lib/auth";
 import { audit } from "@/lib/audit";
@@ -24,6 +25,7 @@ export async function POST(request: Request, ctx: { params: Promise<{ id: string
   const body = await readJson<{ quoteOnly?:boolean; quoteId?:string; revision?:string; authorizePaid?: boolean; video?: boolean; regenerateStill?: boolean; maximumCost?: number; referencePreview?: ReferencePreviewRequest }>(request);
   const authorizePaid = body?.authorizePaid === true;
   const reference = body?.referencePreview;
+  if (reference && !validDirection(reference)) return errorJson("Invalid image style or format.",400);
   const testMode = process.env.ADPILOT_LOCAL_TEST_MODE;
   if (testMode === "full-live" && body?.video === true) {
     return errorJson("Video generation is disabled in full live testing.", 403);

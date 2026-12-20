@@ -1,4 +1,5 @@
 import sharp from "sharp";
+import { visualSignature } from "../creative/visual-check";
 import {
   videoSpec,
   commercialDirection,
@@ -89,7 +90,7 @@ const subjects = [
     "Show a natural turn revealing the cut and stitching",
   ],
   [
-    /car\b|vehicle|سيارة|سيارات/i,
+    /car\b|vehicle|\b(?:bmw|audi|mercedes|lexus|toyota|sedan|suv|motorcycle)\b|سيارة|سيارات|مركبة|سياره|سيارتي|دراجة/i,
     "step",
     "على الطريق",
     "من زاوية ثانية",
@@ -97,6 +98,24 @@ const subjects = [
     "Another angle",
     "Follow light moving over the bodywork",
     "Track the vehicle passing a fixed camera",
+  ],
+  [
+    /property|villa|apartment|real estate|شقة|شقه|فيلا|عقار|منزل/i,
+    "pulse", "من الداخل", "تفاصيل المكان", "Step inside", "Explore the space",
+    "Track daylight along a documented architectural detail",
+    "Move through the existing space at eye level, no invented views, rooms or amenities",
+  ],
+  [
+    /cosmetic|skincare|cream|makeup|serum|كريم|سيروم|بشرة|مكياج/i,
+    "mist", "تفاصيل العناية", "من قرب", "Care in detail", "Close up",
+    "Sweep soft light over the original container and fine texture",
+    "Follow a single natural application, without invented results or before-and-after claims",
+  ],
+  [
+    /furniture|sofa|chair|أثاث|اثاث|كنبة|طاولة/i,
+    "cloth", "تفاصيل المكان", "نظرة أقرب", "Room details", "Look closer",
+    "Glide along a real seam or joint in warm side light",
+    "Pull focus to the full design in use without changing its material or proportions",
   ],
   [
     /software|app\b|service|تطبيق|برنامج|خدم[ةا]|منصة/i,
@@ -124,11 +143,14 @@ export type ShotPlan = {
   effect: string;
   color: string;
   accent: string;
+  brandFont?: "editorial" | "sans";
   cuts: number[];
   titles: string[];
   actions: string[];
   focus: number;
   referenceColors: number[][];
+  sceneNotes?: string[];
+  identity?: number[];
   style: string;
 };
 
@@ -157,7 +179,11 @@ export async function planShots(
   const ar = s.language === "ar";
   let focus = 0.5;
   const referenceColors: number[][] = [];
+  let identity: number[] | undefined;
   if (original) {
+    const reduced = await sharp(original,{limitInputPixels:40000000}).rotate().resize(40,40,{fit:"fill"})
+      .flatten({background:"#171411"}).toColourspace("srgb").raw().toBuffer();
+    identity = visualSignature(reduced,40);
     const pixels = await sharp(original, { limitInputPixels: 40000000 })
       .rotate()
       .resize(48, 48, { fit: "fill" })
@@ -219,7 +245,8 @@ export async function planShots(
         : style === "business"
           ? "#174688"
           : "#165956";
-  const accent = warm
+  const brand = "brandAccent" in context ? context.brandAccent : undefined;
+  const accent = typeof brand === "string" && /^#[a-f0-9]{6}$/i.test(brand) ? brand : warm
     ? "#ffca39"
     : style === "luxury"
       ? "#ffdc9a"
@@ -247,9 +274,22 @@ export async function planShots(
         s.cta || (ar ? "اكتشف المزيد" : "Discover more"),
       ];
   if (s.offer && product && !sources.precomposed) titles[1] = product;
+  if (s.hook) titles[0]=s.hook;
+  if (s.detailTitle) titles[1]=s.detailTitle;
+  const local = s.tier === "basic" || s.lockProduct;
+  const notes = local
+    ? (ar ? ["كشف الصورة الأصلية","التفاصيل والخامة","عرض المنتج","المنتج الأصلي والتواصل"]
+          : ["Reveal the original","Texture and detail","Product view","Original and contact"])
+    : (ar ? ["افتتاحية بحركة واضحة","تفاصيل من زاوية ثانية","المنتج أثناء الاستخدام","لقطة كاملة ودعوة للتواصل"]
+          : [action1,action2,"Show the subject in use","Final hero and contact"]);
+  if (s.baseTake) notes.fill(ar ? "الفيديو الأصلي" : "Original footage");
+  if (s.separateOpening) notes[0] = ar ? "افتتاحية مستقلة" : "Separate opening";
+  s.clips.forEach((_,i)=>{notes[i+(s.separateOpening ? 1 : s.clipStart)] = ar ? "لقطة محفوظة" : "Saved take";});
+  if (original && !local) notes[3] = ar ? "الصورة الأصلية" : "Original photograph";
   const seen = new Set<string>();
   return {
     effect,
+    sceneNotes:notes, identity, brandFont: context.brandFont,
     color,
     accent,
     focus,
@@ -263,10 +303,10 @@ export async function planShots(
       return t;
     }),
     actions: [
-      action1,
-      action2,
+      action1 + " in a tight moving close-up",
+      action2 + " from a new camera axis",
       "Reveal the finished subject in use",
-      "Hold a clean hero composition",
+      "Settle on the full subject, no cropped edges or duplicate objects",
     ],
   };
 }
@@ -284,7 +324,11 @@ export function directShots(s: VideoSpec, plan: ShotPlan, context: Context) {
     ". ";
   // Keep exact narration and user intent ahead of descriptive history.
   const full = shotList + base.replace(/\d+–\d+s: hook\..*?s: payoff\./, "");
-  return full.length <= 2000 ? full : base;
+  if (full.length <= 2000) return full;
+  // Keep the customer's exact words and the shot order ahead of optional history.
+  const core = commercialDirection(s, {previous: context.previous, subject: context.subject, distinct:context.distinct});
+  const concise = shotList + core.replace(/\d+–\d+s: hook\..*?s: payoff\./, "");
+  return concise.length <= 2000 ? concise : base;
 }
 
 export function openingShot(s: VideoSpec, plan: ShotPlan) {
@@ -296,6 +340,7 @@ export function openingShot(s: VideoSpec, plan: ShotPlan) {
     duration: s.tier === "premium" ? 8 : 5,
     recorded: false,
     voiceover: "",
+    speaker: "auto", dialect: "auto", clipStart: 0,
     audio: false,
     soundtrack: false,
   });

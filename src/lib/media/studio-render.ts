@@ -19,9 +19,9 @@ export async function renderStudio(
   voice?: Buffer,
   plan?: ShotPlan, extras: Buffer[] = [], takes: Buffer[] = [],
 ) {
-  if (s.tier === "basic" && !reference)
+  if (s.tier === "basic" && !s.baseTake && !reference)
     throw Error("Original product image unavailable");
-  if (s.tier !== "basic" && !footage) throw Error("Missing footage");
+  if ((s.tier !== "basic" || s.baseTake) && !footage) throw Error("Missing footage");
   // Finished ads already carry the advertiser's identity. Do not stamp them again.
   if (precomposed) {
     name = "";

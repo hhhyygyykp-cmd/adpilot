@@ -1,5 +1,6 @@
 import "server-only";
 import { sql } from "../db";
+import { approvedFont } from "../creative/brand-type";
 import { readCatalog } from "../queries/catalog";
 import { SpendingError } from "./spending";
 import { commercialDirection, type VideoSpec } from "./video-options";
@@ -93,6 +94,8 @@ export async function directionContext(customer:string,s:VideoSpec) {
     .filter(c => typeof c === "string" && /^#[a-f0-9]{6}$/i.test(c));
   return {
     previous: profile.previous,
+    brandFont: await approvedFont(customer,s.businessId),
+    brandAccent: profile.brand_colors?.accent || profile.brand_colors?.primary,
     verifiedTitle: matches.length===1?detail(matches[0].name,45):"",
     subject: items.join(" / ") || detail(linked[0]?.product),
     style: [detail(profile.category, 32), detail(profile.brand_personality, 45) || pastMood, ...colors].filter(Boolean).join(", "),

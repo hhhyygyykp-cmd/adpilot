@@ -126,6 +126,10 @@ struct AssistantWorkflow: View {
     @State private var alignment = "auto"
     @State private var family = "auto"
     @State private var position = "auto"
+    @State private var photoStyle = "auto"
+    @State private var backdrop = ""
+    @State private var photoFrame = "auto"
+    @State private var photoFont = "auto"
     @State private var editedLook: String?
     @State private var weight = "auto"
     @State private var headlineSize = 0
@@ -161,6 +165,9 @@ struct AssistantWorkflow: View {
         let assetIDs: [String]
         var imageMode = "reference"
         var campaignRevision: String?
+        var photoStyle = "auto"
+        var photoFrame = "auto"
+        var photoFont = "auto"
         var serverQuote: ServerMediaQuote?
         var request: [String:Any] {
             var body: [String:Any] = ["authorizePaid":true,"maximumCost":usd]
@@ -169,6 +176,9 @@ struct AssistantWorkflow: View {
             if let reference {
                 var preview: [String:Any] = ["action":"generate","imageMode":imageMode,"model":reference.model,
                                              "usd":reference.usd,"assetIds":assetIDs]
+                preview["artStyle"] = photoStyle
+                preview["frame"] = photoFrame
+                preview["brandFont"] = photoFont
                 preview["campaignRevision"] = campaignRevision
                 body["referencePreview"] = preview
             }
@@ -352,6 +362,15 @@ struct AssistantWorkflow: View {
     }
 
     @ViewBuilder
+    private var framePicker: some View {
+        Picker(copy("Format","المقاس"),selection: $photoFrame) {
+            Text(copy("Original","الأصلي")).tag("auto")
+            Text(copy("Feed","منشور") + " · 4:5").tag("feed")
+            Text(copy("Story","قصة") + " · 9:16").tag("story")
+            Text(copy("Square","مربع") + " · 1:1").tag("square")
+        }
+    }
+    @ViewBuilder
     private func generationQuote(_ quote: MediaQuote) -> some View {
         let textMode = campaign.referenceAssetIds.isEmpty
         let paidApproved = model.customer != nil
@@ -363,6 +382,21 @@ struct AssistantWorkflow: View {
                 Text(copy("Budget remaining: ", "الميزانية المتبقية: ") + amount(remaining))
                     .appFont(.caption).foregroundStyle(AppColor.mutedForeground)
             }
+            Group {
+                Picker(copy("Photography","التصوير"),selection:$photoStyle) {
+                    Text(copy("Automatic","تلقائي")).tag("auto")
+                    Text(copy("Product studio","تصوير المنتج")).tag("product")
+                    Text(copy("Lifestyle","أسلوب حياة")).tag("lifestyle")
+                    Text(copy("Luxury","فاخر")).tag("luxury")
+                    Text(copy("Promotional","ترويجي")).tag("promotion")
+                }
+                framePicker
+                Picker(copy("Headline font","خط العنوان"),selection:$photoFont) {
+                    Text(copy("Automatic","تلقائي")).tag("auto")
+                    Text(copy("Modern","عصري")).tag("sans")
+                    Text(copy("Editorial","تحريري")).tag("editorial")
+                }
+            }.pickerStyle(.menu).disabled(busy)
             if reference.illustrative == true {
                 Text(copy("Without your own photo, this will be an illustrative image rather than your exact one. Attach a photo in the chat for an exact likeness.",
                           "بدون صورتك الحقيقية ستكون الصورة توضيحية وليست مطابقة تماماً. أرفق صورة في المحادثة لتظهر كما هي."))
@@ -383,7 +417,7 @@ struct AssistantWorkflow: View {
             }
             AppButton(copy("Review image quote", "راجع تكلفة الصورة"), isLoading: busy,
                       isEnabled: canReserve && reference.available && paidApproved && campaign.generationStatus != "generating") {
-                review(GenerationApproval(campaignID: campaign.id, usd: reference.usd, modelLabel: reference.label, reference: reference, assetIDs: campaign.referenceAssetIds, imageMode: textMode ? "text" : "reference", campaignRevision: campaign.updatedAt))
+                review(GenerationApproval(campaignID: campaign.id, usd: reference.usd, modelLabel: reference.label, reference: reference, assetIDs: campaign.referenceAssetIds, imageMode: textMode ? "text" : "reference", campaignRevision: campaign.updatedAt, photoStyle: photoStyle, photoFrame: photoFrame, photoFont: photoFont))
             }
         } else if quote.imageBlocker == "video_only" {
             Text(copy("Choose a photo and motion in Video Studio.","اختر الصورة والحركة في استوديو الفيديو.")).appFont(.caption)
@@ -572,6 +606,14 @@ struct AssistantWorkflow: View {
                 Text(copy("Center", "وسط")).tag("center")
                 Text(copy("Right", "يمين")).tag("right")
             }
+            framePicker
+            editorChoice(copy("Frame background","خلفية الإطار"),selection:$backdrop) {
+                Text(copy("Keep current","إبقاء الحالي")).tag("")
+                Text(copy("Original","الأصلي")).tag("auto")
+                Text(copy("Light","فاتحة")).tag("light")
+                Text(copy("Dark","داكنة")).tag("dark")
+                Text(copy("Brand color","لون المتجر")).tag("brand")
+            }
             editorChoice(copy("Placement", "الموضع"), selection: $position) {
                 Text(copy("Automatic", "تلقائي")).tag("auto")
                 Text(copy("Top", "أعلى")).tag("top")
@@ -602,6 +644,8 @@ struct AssistantWorkflow: View {
             .filter { $0.value != "auto" }
         if headlineSize > 0 { typography["size"] = headlineSize }
         var render: [String: Any] = ["action": "render", "typography": ["headline": typography]]
+        if !backdrop.isEmpty { render["backdrop"] = backdrop }
+        if photoFrame != "auto" { render["frame"] = photoFrame }
         if let editedLook { render["look"] = editedLook }
         if let editedHeadline { render["headline"] = editedHeadline }
         if let editedCopy { render["supportingCopy"] = editedCopy }

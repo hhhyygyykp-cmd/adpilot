@@ -3,6 +3,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { tmpdir } from "node:os";
 import ffmpeg from "ffmpeg-static";
+import { frameStats, visualDrift, visualSignature } from "../creative/visual-check";
 import { pcm } from "./studio-voice";
 import type { VideoSpec } from "./video-options";
 import type { ShotPlan } from "./shot-plan";
@@ -95,12 +96,17 @@ export async function busyBands(bytes: Buffer, cuts: number[]) {
     return { top: detail(3), bottom: detail(30) };
   });
 }
-export async function inspectEdit(bytes: Buffer, s: VideoSpec, plan: ShotPlan) {
+export async function inspectEdit(bytes: Buffer, s: VideoSpec, approved?: ShotPlan) {
+  const plan = approved ?? {
+    cuts: [0, .25, .5, .75, 1].map(fraction => fraction * s.duration),
+    referenceColors: [], identity: undefined
+  };
   const size = 40 * 40 * 3,
     expected = s.duration * 4;
   const pixels = await sample(bytes, expected);
   if (Math.abs(pixels.length / size - expected) > 1)
     throw Error("Invalid video duration");
+  const beats = Array.from({length:4},()=>({frames:0,drift:0,empty:0,still:0}));
   let still = 0,
     blank = 0,
     seen = 0,
@@ -129,6 +135,17 @@ export async function inspectEdit(bytes: Buffer, s: VideoSpec, plan: ShotPlan) {
             match++;
         }
       }
+    const time = offset / size / 4;
+    const index = plan.cuts.slice(1).findIndex(cut=>time<cut);
+    if (index>=0 && time>=plan.cuts[index]+.12 && time<plan.cuts[index+1]-.12) {
+      const beat = beats[index], frame=pixels.subarray(offset,offset+size);
+      beat.frames++;
+      const stats=frameStats(frame,40);
+      if (stats.contrast<4 && stats.detail<.005) beat.empty++;
+      if (offset && delta < 22*28*3*.9) beat.still++;
+      if (index<3 && plan.identity && s.tier!=="basic" && !s.lockProduct &&
+          visualDrift(plan.identity,visualSignature(frame,40))) beat.drift++;
+    }
     if (light < 22 * 28 * 3 * 4) blank++;
     if (offset && delta < 22 * 28 * 3 * 0.9) still++;
   }
@@ -141,6 +158,12 @@ export async function inspectEdit(bytes: Buffer, s: VideoSpec, plan: ShotPlan) {
       throw Error("Missing sound");
   }
   if (blank > expected * 0.25) return "dark";
+  for (const [i,beat] of beats.entries()) {
+    if (beat.frames<2) continue;
+    if (beat.empty>=beat.frames*.75) return "empty-"+(i+1);
+    if (beat.drift>=beat.frames*.8) return "identity-"+(i+1);
+    if (s.tier!=="basic" && !s.lockProduct && i<3 && beat.still===beat.frames) return "motion-"+(i+1);
+  }
   if (still > expected * 0.52) return "motion";
   if (seen > 0 && match / seen < 0.015) return "color";
   return "";

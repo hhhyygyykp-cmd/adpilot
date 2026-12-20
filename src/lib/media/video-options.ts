@@ -1,7 +1,7 @@
 export const tiers = {
   basic: {
     label: "Basic · FFmpeg",
-    durations: [5, 10],
+    durations: [5, 10, 15, 30],
     resolutions: ["720p", "1080p"],
     aspects: ["9:16", "16:9", "1:1"],
     audio: false,
@@ -58,7 +58,7 @@ export const uuid = (s: unknown): s is string =>
 export function requestedVideoSpec(b: Record<string, unknown>, drafting = false) {
   const spec = videoSpec({ ...b, references: b.references === undefined ? [] : b.references }, drafting);
   const mode = b.inputMode ?? (spec.tier === "basic" ? "images" : "text");
-  if (mode !== (spec.references.length ? "images" : "text"))
+  if (mode !== (spec.baseTake ? "footage" : spec.references.length ? "images" : "text"))
     throw Error("Choose video input again");
   return spec;
 }
@@ -71,10 +71,14 @@ export function videoSpec(b: Record<string, unknown>, drafting = false) {
   const directed = b.directed ?? (tier==="basic"&&Array.isArray(b.references)&&b.references.length>1&&!!b.style), soundtrack = b.soundtrack ?? false, clips = b.clips ?? [], language = b.language ?? "en";
   if ((directed && !b.style) || typeof directed !== "boolean" || typeof soundtrack !== "boolean" || !["ar","en"].includes(String(language)) || typeof language !== "string" || !Array.isArray(clips) || !clips.every(uuid) || clips.length>2 || new Set(clips.map(id=>id.toLowerCase())).size!==clips.length || (!directed && (soundtrack || clips.length || (tier==="basic" && Array.isArray(b.references) && b.references.length>1)))) throw Error("Invalid edit settings");
   const { duration, aspect, resolution, audio, references, businessId } = b;
+  const baseTake = b.baseTake;
+  if (baseTake !== undefined && (!uuid(baseTake) || tier !== "basic" || !directed ||
+      clips.some(id => id.toLowerCase() === baseTake.toLowerCase())))
+    throw Error("Invalid original clip");
   if (
     !uuid(businessId) ||
     typeof duration !== "number" ||
-    !opt.durations.includes(duration) ||
+    (baseTake ? ![5,8,10].includes(duration) : !opt.durations.includes(duration)) ||
     typeof aspect !== "string" ||
     !opt.aspects.includes(aspect) ||
     typeof resolution !== "string" ||
@@ -85,7 +89,7 @@ export function videoSpec(b: Record<string, unknown>, drafting = false) {
     !references.every(uuid) ||
     new Set(references.map((id) => id.toLowerCase())).size !==
       references.length ||
-    references.length < opt.min ||
+    (baseTake ? references.length !== 0 : references.length < opt.min) ||
     references.length > opt.max
   )
     throw Error("Invalid video settings");
@@ -103,7 +107,7 @@ export function videoSpec(b: Record<string, unknown>, drafting = false) {
     headline = field("headline", 70),
     offer = field("offer", 52),
     cta = field("cta", 44);
-  if (!references.length && !prompt && !drafting) throw Error("Describe the scene");
+  if (!references.length && !prompt && !drafting && !baseTake) throw Error("Describe the scene");
   if (b.style !== undefined && b.style !== "auto" &&
       (typeof b.style !== "string" || !Object.hasOwn(directions, b.style)))
     throw Error("Invalid style");
@@ -116,6 +120,17 @@ export function videoSpec(b: Record<string, unknown>, drafting = false) {
       (recorded && audio) || (!style && (recorded || lockProduct || voiceover)) ||
       (voiceover && !recorded && (!audio || tier !== "premium")))
     throw Error("Invalid voice or product mode");
+  const dialect = b.dialect ?? "auto", speaker = b.speaker ?? "auto";
+  if (typeof dialect !== "string" || !["auto","gulf","jordan","egypt","msa"].includes(dialect) ||
+      typeof speaker !== "string" || !["auto","female","male"].includes(speaker) ||
+      ((dialect !== "auto" || speaker !== "auto") && (!voiceover || recorded || tier !== "premium" || !audio)))
+    throw Error("Invalid voice direction");
+  const clipStart = b.clipStart ?? 0;
+  if (typeof clipStart !== "number" || !Number.isInteger(clipStart) || clipStart < 0 ||
+      clipStart + clips.length > 3 || (clipStart && (!clips.length || b.separateOpening)))
+    throw Error("Invalid scene placement");
+  if (duration > 10 && (!directed || tier !== "basic")) throw Error("Long cuts require local editing");
+  const hook = field("hook",42), detailTitle = field("detailTitle",42);
   const separateOpening=b.separateOpening??false;
   if(typeof separateOpening!=="boolean"||(separateOpening&&(!directed||lockProduct||clips.length>1||!["professional","premium"].includes(tier))))throw Error("Invalid opening");
   const sendImages = !lockProduct && references.length > 0;
@@ -147,7 +162,8 @@ export function videoSpec(b: Record<string, unknown>, drafting = false) {
             : 100;
   return {
     tier,
-    style, lockProduct, recorded, voiceover, separateOpening, directed, soundtrack, language, clips: clips.map(id=>id.toLowerCase()),
+    baseTake: baseTake?.toLowerCase(),
+    style, lockProduct, recorded, voiceover, dialect, speaker, clipStart, hook, detailTitle, separateOpening, directed, soundtrack, language, clips: clips.map(id=>id.toLowerCase()),
     businessId: businessId.toLowerCase(),
     references: references.map((id) => id.toLowerCase()),
     duration,
@@ -208,8 +224,12 @@ export function commercialDirection(s: VideoSpec, context: Direction = { previou
   const start = s.duration === 5 ? 1 : 2;
   const end = s.duration - start;
   const style = s.style === "auto" ? chooseStyle(s.prompt + " " + s.headline) : s.style;
+  const voiceStyle = [
+    s.speaker === "female" ? "adult female voice" : s.speaker === "male" ? "adult male voice" : "",
+    ({gulf:"Gulf Arabic",jordan:"Jordanian Arabic",egypt:"Egyptian Arabic",msa:"Modern Standard Arabic"} as Record<string,string>)[s.dialect] ?? "",
+  ].filter(Boolean).join(", ");
   const narration = s.voiceover && !s.recorded
-    ? 'Speak exactly once in the original language, no translation, clear natural voice over soft music: “' + s.voiceover + '”.'
+    ? (voiceStyle ? "Voice direction: " + voiceStyle + ". " : "") + 'Speak exactly once in the original language, no translation, clear natural voice over soft music: “' + s.voiceover + '”.'
     : "";
   if (s.lockProduct) {
     // The identity layer never leaves our renderer. A clean plate avoids a second product.

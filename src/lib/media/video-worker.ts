@@ -265,15 +265,15 @@ async function work(j: Claim) {
     return;
   }
   // Recheck ownership before compositing any original artwork.
-  const { keys, name, precomposed, takeKeys } = await sourceKeys(
+  const { keys, name, precomposed, takeKeys, baseKey } = await sourceKeys(
     j.customer_id,
     s,
   );
   const reference =
-    s.tier === "basic" || s.lockProduct || (s.directed && keys.length)
+    (s.tier === "basic" && !baseKey) || s.lockProduct || (s.directed && keys.length)
       ? await readUpload(keys[0])
       : null;
-  const footage = j.raw_key ? await readUpload(j.raw_key) : null;
+  const footage = baseKey ? await readUpload(baseKey) : j.raw_key ? await readUpload(j.raw_key) : null;
   const logo = precomposed
     ? null
     : (await loadBrandMedia(j.customer_id, s.businessId)).logo;
@@ -301,7 +301,7 @@ async function work(j: Claim) {
     extras,
     takes,
   );
-  const review = plan ? await inspectEdit(mp4, s, plan) : "";
+  const review = await inspectEdit(mp4, s, plan);
   await save(j, s, mp4, review);
 }
 let busy = false;

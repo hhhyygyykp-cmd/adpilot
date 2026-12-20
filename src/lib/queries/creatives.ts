@@ -11,6 +11,10 @@ import { loadBrandMedia, loadOwnedImages, realProductRequired, type BrandMedia }
 import { creativeDirectorMode, creativeEngineEnabled, creativeTier, visualReviewEnabled } from "../creative/flag";
 import { formImagePlan, editReferenceImage, generateSunburstImage, referenceImagePrompt, referenceImageQuote, textImagePrompt, textImageQuote, REFERENCE_PREVIEW_PROVIDER, TEXT_PREVIEW_PROVIDER } from "../creative/reference-image";
 import { referenceDirection, referenceLooks } from "../creative/reference-direction";
+import { imageDirection, validDirection } from "../creative/art-direction";
+import { SpendingError } from "../media/spending";
+import { approvedFont } from "../creative/brand-type";
+import { checkScene } from "../creative/visual-check";
 import { renderSceneTypography } from "../creative/scene-typography";
 import { rateLimit as videoLimit } from "../rate-limit";
 import { reserveFalJob } from "../media/fal-jobs";
@@ -366,6 +370,7 @@ export async function generateReferencePreview(input: {
   request: ReferencePreviewRequest;
 }): Promise<{ status: GenerationStatus; note: string }> {
   const { campaign, business, request } = input;
+  if (!validDirection(request)) throw new SpendingError("Invalid image direction.",400);
   const assetIds = campaign.referenceAssetIds ?? (campaign.productPhotoAssetId ? [campaign.productPhotoAssetId] : []);
   const form = !assetIds.length && campaign.mediaQuote.textImage && !campaign.marketingPlan?.creativeBrief
     ? formImagePlan(campaign.originalPrompt, campaign.productName) : null;
@@ -405,7 +410,14 @@ export async function generateReferencePreview(input: {
   if (textMode && (!currentText || currentText.headline === savedCopy.headline)) copy.headline = subjectTitle(copy.headline, brief.subject!.name);
   const contact = campaign.marketingPlan?.adContact;
   if (contact) copy.cta = contact.line;
-  const requestedLook = request.action === "render" ? request.look ?? currentText?.look : undefined;
+  const artStyle = request.artStyle ?? currentText?.artStyle ?? "auto";
+  const backdrop = request.backdrop ?? currentText?.backdrop ?? "auto";
+  const selectedFont = (request.action === "render" && request.typography?.headline?.family)
+    || request.brandFont || currentText?.brandFont || "auto";
+  const brandFont = selectedFont === "auto" && !business.personalWorkspace
+    ? await approvedFont(campaign.customerId, campaign.businessId) ?? "auto" : selectedFont;
+  const art = imageDirection(artStyle, Object.values(business.brandColors));
+  const requestedLook = request.action === "render" ? request.look ?? currentText?.look : art.look;
   const look = requestedLook === "auto" ? undefined : requestedLook;
   if (look !== undefined && !referenceLooks.includes(look)) return { status: "not_started", note: "Choose an available typography style." };
   const direction = referenceDirection({ ...brief, mood: brief.mood || business.brandPersonality }, business.brandColors, look);
@@ -458,12 +470,13 @@ export async function generateReferencePreview(input: {
   let providerStarted = false;
   let rawSaved = false;
   let providerStatus: number | null = null;
-  const format = canvasFormatForBrief(brief);
+  const frame = request.frame ?? currentText?.frame ?? "auto";
+  const format = frame === "auto" ? canvasFormatForBrief(brief) : frame;
   const plannedDirection = [brief.artDirection, brief.composition, brief.lighting, brief.environment, brief.cameraDirection].filter(Boolean).join("; ");
   const productNames = assetIds.length > 1 ? (campaign.productName ?? "").split(" / ").filter(Boolean) : [];
-  const art = [direction.negativeSpace, photoDirection(plannedDirection,
+  const artPrompt = [art.art, direction.negativeSpace, photoDirection(plannedDirection,
     [savedCopy.headline, copy.headline, savedCopy.supportingCopy ?? "", copy.cta])].join(" ");
-  let prompt = textMode ? textImagePrompt(brief.subject!, art) : referenceImagePrompt(art, productNames);
+  let prompt = textMode ? textImagePrompt(brief.subject!, artPrompt) : referenceImagePrompt(artPrompt, productNames);
   try {
     const [brand, photos] = await Promise.all([
       loadBrandMedia(campaign.customerId, campaign.businessId),
@@ -491,7 +504,7 @@ export async function generateReferencePreview(input: {
       if (!claimed) throw new Error("Paid image limit reached.");
       const job = await reserveFalJob({
         customerId: campaign.customerId, campaignId: campaign.id, modelId: quote.model, kind: "image", prompt,
-        costUsd: quote.usd, settings: { provider: quote.provider, imageMode: textMode ? "text" : "reference", assetIds, ...(assetIds.length === 1 ? { assetId: assetIds[0] } : {}), format, estimatedUsd: quote.usd, chargeUncertain: true },
+        costUsd: quote.usd, settings: { provider: quote.provider, imageMode: textMode ? "text" : "reference", assetIds, ...(assetIds.length === 1 ? { assetId: assetIds[0] } : {}), format, artStyle, brandFont, estimatedUsd: quote.usd, chargeUncertain: true },
       });
       if (!job) throw new Error("Testing budget reached.");
       jobId = job.id;
@@ -521,7 +534,9 @@ export async function generateReferencePreview(input: {
       );
       rawSaved = true;
     }
+    await checkScene(scene);
     const styles = { ...direction.styles };
+
     const typography: ReferenceTypography = {};
     if (request.action === "render") {
       for (const role of ["headline", "support", "cta"] as const) {
@@ -529,8 +544,15 @@ export async function generateReferencePreview(input: {
         styles[role] = { ...styles[role], ...typography[role] };
       }
     }
+    if (brandFont !== "auto") {
+      styles.headline = { ...styles.headline, family: brandFont };
+      typography.headline = { ...typography.headline, family: brandFont };
+    }
+    const brandColor = business.brandColors.primary || business.brandColors.accent || "";
     const rendered = await renderSceneTypography({
-      scene, logo: !textMode || norm(brief.subject!.name) === norm(business.name) ? brand.logo : null,
+      backing: backdrop === "brand" ? (/^#[a-f0-9]{6}$/i.test(brandColor) ? brandColor : "#162030")
+        : backdrop === "dark" ? "#15171a" : backdrop === "light" ? "#f6f4ef" : undefined,
+      scene, brandName: business.name, logo: !textMode || norm(brief.subject!.name) === norm(business.name) ? brand.logo : null,
       subjectName: brief.subject?.name || campaign.productName || undefined, reference: !textMode, styles,
       spec: {
         format, headline: elements.headline ? copy.headline : "",
@@ -544,7 +566,7 @@ export async function generateReferencePreview(input: {
       campaign, media: { buffer: rendered.buffer, mimeType: "image/jpeg", provider: textMode ? TEXT_PREVIEW_PROVIDER : REFERENCE_PREVIEW_PROVIDER, kind: "image" },
       prompt, note, filename: `${campaign.productName || "ad"}-preview.jpg`,
     });
-    await finish(campaign, "review_required", note, { headline: copy.headline, supportingCopy: copy.supportingCopy || "", elements, look: direction.look, typography });
+    await finish(campaign, "review_required", note, { headline: copy.headline, supportingCopy: copy.supportingCopy || "", elements, look: direction.look, typography, artStyle, frame, brandFont, backdrop });
     if (request.action === "generate") {
       await sql(
         `update campaigns set marketing_plan = coalesce(marketing_plan, '{}'::jsonb) || jsonb_build_object(

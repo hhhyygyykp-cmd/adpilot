@@ -154,6 +154,7 @@ export async function POST(request: Request) {
     if (b.previewOnly === true && plan)
       return json({
         titles: plan.titles,
+        scenes: plan.sceneNotes,
         cuts: plan.cuts,
         maximumCost: Number((s.usd + (opening?.spec.usd ?? 0)).toFixed(6)),
         shots: Number(!!opening) + s.clips.length + (s.usd ? 1 : 0),
@@ -175,6 +176,9 @@ export async function POST(request: Request) {
       if (b.draftOnly === true)
         return json({
           prompt: direction,
+          scenes: plan?.sceneNotes,
+          cuts: plan?.cuts,
+          titles: plan?.titles,
           opening: opening?.direction,
           reviewKey,
           source: brief?.source,

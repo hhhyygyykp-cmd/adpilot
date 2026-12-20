@@ -16,7 +16,7 @@ private struct VideoMenu: Decodable {
     let audio: Bool
     let min, max: Int
   }
-  struct Take: Decodable, Identifiable { let id, businessId, label, createdAt: String }
+  struct Take: Decodable, Identifiable { let id, businessId, label, createdAt: String; let duration: String? }
   let takes: [Take]?
   struct Job: Decodable, Identifiable {
     let review: String?
@@ -96,10 +96,11 @@ private struct VideoStudio: View {
   private let suggestedSource: String?
   @State private var references: [String] = []
   @State private var usePhotos = false
-  private var imageMode: Bool { tier == "basic" || usePhotos }
+  @State private var baseTake = ""
+  private var imageMode: Bool { baseTake.isEmpty && (tier == "basic" || usePhotos) }
   private func missing(_ state: VideoMenu) -> VideoRequirement? {
     VideoRequirement.missing(workspace: workspace, basic: tier == "basic",
-      paidEnabled: state.paidEnabled, usePhotos: usePhotos, photoCount: references.count,
+      paidEnabled: state.paidEnabled, usePhotos: usePhotos, photoCount: baseTake.isEmpty ? references.count : 1,
       contact: contact, narration: scripted ? voiceover : "", duration: duration)
   }
 
@@ -122,6 +123,8 @@ private struct VideoStudio: View {
   }
   private struct Draft: Decodable {
     let prompt, reviewKey: String
+    let cuts: [Double]?
+    let scenes, titles: [String]?
     let opening: String?
   }
   @State private var prompt = ""
@@ -141,11 +144,16 @@ private struct VideoStudio: View {
   @State private var resolution = "1080p"
   @State private var audio = false
   @State private var separateOpening = false
+  @State private var dialect = "auto"
+  @State private var speaker = "auto"
+  @State private var hook = ""
+  @State private var detailTitle = ""
+  @State private var clipStart = 0
   @State private var directed = true
   @State private var soundtrack = true
   @State private var clips: [String] = []
   @State private var previewText = ""
-  private struct Plan: Decodable { let cuts: [Double]; let titles: [String]; let maximumCost: Double }
+  private struct Plan: Decodable { let scenes: [String]?; let cuts: [Double]; let titles: [String]; let maximumCost: Double }
   @State private var style = "auto"
   @State private var lockProduct = false
   @State private var importVoice = false
@@ -153,7 +161,28 @@ private struct VideoStudio: View {
   @State private var recordingName = ""
   @State private var voiceover = ""
   private var scripted: Bool { recording != nil || (tier == "premium" && audio) }
+  @ViewBuilder private func originalPicker(_ state: VideoMenu) -> some View {
+    let originals = (state.takes ?? []).filter { $0.businessId == workspace && ["5","8","10"].contains($0.duration ?? "") }
+    if !originals.isEmpty {
+      Picker(copy("Edit source","مصدر المونتاج"),selection:$baseTake) {
+        Text(copy("Product photos","صور المنتج")).tag("")
+        ForEach(originals) { take in
+          Text(take.label + " · " + (take.duration ?? "") + "s · " + String(take.createdAt.prefix(10))).tag(take.id)
+        }
+      }.onChange(of:baseTake) { _, id in
+        guard tier == "basic" else { return }
+        duration = Int(originals.first { $0.id == id }?.duration ?? "5") ?? 5
+        clips = []
+        clipStart = 0
+      }
+      if !baseTake.isEmpty {
+        Text(copy("Reuse the original without audio. Add music or a recording for free.","نستخدم المقطع الأصلي بدون صوت. يمكنك إضافة موسيقى أو تسجيل مجانًا.")).appFont(.caption)
+      }
+    }
+  }
   private func resetMedia() {
+    if !baseTake.isEmpty && tier == "basic" { duration = 5 }
+    baseTake = ""
     references = []
     clips = []
     separateOpening = false
@@ -350,9 +379,10 @@ private struct VideoStudio: View {
           Text(copy("Lifestyle", "أسلوب حياة")).tag("lifestyle")
           Text(copy("Business", "أعمال")).tag("business")
         }
+        if tier == "basic" && directed { originalPicker(state) }
         if imageMode {
           photoControls(state, option)
-        } else {
+        } else if baseTake.isEmpty {
           Text(copy("AdPilot drafts the scene from your workspace or chosen conversation. You can edit it before approval.", "يكتب AdPilot المشهد من معلومات متجرك أو المحادثة التي تختارها. تقدر تعدّله قبل الموافقة."))
             .appFont(.caption)
         }
@@ -374,7 +404,7 @@ private struct VideoStudio: View {
       }
       Section(copy("Picture and sound", "الصورة والصوت")) {
         Picker(copy("Length", "المدة"), selection: $duration) {
-          ForEach(option.durations, id: \.self) { Text("\($0)s").tag($0) }
+          ForEach(baseTake.isEmpty ? option.durations.filter { directed || $0 <= 10 } : [duration], id: \.self) { Text("\($0)s").tag($0) }
         }
         Picker(copy("Aspect", "الأبعاد"), selection: $aspect) {
           ForEach(option.aspects, id: \.self) { Text($0).tag($0) }
@@ -452,6 +482,21 @@ private struct VideoStudio: View {
       }.buttonStyle(.borderless)
     }
     if scripted {
+      if recording == nil {
+        Picker(copy("Arabic voice direction","لهجة التعليق العربي"), selection:$dialect) {
+          Text(copy("Automatic","تلقائي")).tag("auto")
+          Text(copy("Gulf","خليجية")).tag("gulf")
+          Text(copy("Jordanian","أردنية")).tag("jordan")
+          Text(copy("Egyptian","مصرية")).tag("egypt")
+          Text(copy("Standard Arabic","فصحى")).tag("msa")
+        }
+        Picker(copy("Voice preference","الصوت المفضّل"),selection:$speaker) {
+          Text(copy("Automatic","تلقائي")).tag("auto")
+          Text(copy("Female","نسائي")).tag("female")
+          Text(copy("Male","رجالي")).tag("male")
+        }
+        Text(copy("Applies to scripted narration. The generated voice may vary.","تُرسل التفضيلات مع نص التعليق. قد يختلف الصوت الناتج.")).appFont(.caption)
+      }
       TextField(recording == nil
         ? copy("Optional AI narration and subtitles", "نص التعليق المولّد والترجمة (اختياري)")
         : copy("Optional captions for this recording", "نص التسجيل للعرض على الشاشة (اختياري)"),
@@ -553,9 +598,24 @@ private struct VideoStudio: View {
         .onChange(of: directed) { _, enabled in
           clips = []
           separateOpening = false
+          if !enabled && !baseTake.isEmpty { baseTake = ""; duration = 5 }
+          if !enabled && duration > 10 { duration = 10 }
           if !enabled && tier == "basic" { references = Array(references.prefix(1)) }
         }
       if directed {
+        DisclosureGroup(copy("Edit scene titles","تعديل عناوين المشاهد")) {
+          TextField(copy("Opening · automatic","الافتتاحية · تلقائي"),text:$hook)
+            .onChange(of: hook) { _, v in if v.count > 42 { hook = String(v.prefix(42)) } }
+          TextField(copy("Details · automatic","التفاصيل · تلقائي"),text:$detailTitle)
+            .onChange(of: detailTitle) { _, v in if v.count > 42 { detailTitle = String(v.prefix(42)) } }
+        }
+        if !clips.isEmpty && !separateOpening {
+          Picker(copy("First scene to replace","أول مشهد للاستبدال"), selection: $clipStart) {
+            Text(copy("Opening","الافتتاحية")).tag(0)
+            Text(copy("Detail","التفاصيل")).tag(1)
+            if clips.count == 1 { Text(copy("Reveal","العرض")).tag(2) }
+          }.onChange(of: clips.count) { _, n in clipStart = min(clipStart, 3-n) }
+        }
         Toggle(copy("Music and timed effects · free", "موسيقى ومؤثرات متزامنة · مجانًا"), isOn: $soundtrack)
         if (tier == "professional" || tier == "premium") && !lockProduct {
           Toggle(copy("Separate opening · two paid requests", "افتتاحية مستقلة · طلبان مدفوعان"), isOn: $separateOpening)
@@ -567,7 +627,7 @@ private struct VideoStudio: View {
         } else {
         Text(tier == "basic" ? copy("Use up to three photos and saved clips. No AI purchases.", "استخدم حتى ٣ صور ولقطات محفوظة دون شراء توليد.") : copy("One generation after approval. Reuse your clips at no extra cost.", "طلب توليد واحد بعد الموافقة. إضافة لقطاتك المحفوظة مجانًا.")).appFont(.caption)
         }
-        let available = takes.filter { $0.businessId == workspace }
+        let available = takes.filter { $0.businessId == workspace && $0.id != baseTake }
         if !available.isEmpty {
           DisclosureGroup(copy("Previous raw footage", "لقطات سابقة قبل المونتاج") + " · \(clips.count)/\(maxTakes)") {
             ForEach(available) { item in
@@ -609,6 +669,16 @@ private struct VideoStudio: View {
     Section(copy("Review video prompt", "مراجعة برومبت الفيديو")) {
       Text(copy("Edit the exact instructions below. Only a separate price approval starts generation.",
         "عدّل النص الذي سيصل إلى مولّد الفيديو. لن يبدأ التوليد إلا بعد موافقة منفصلة على السعر.")).appFont(.caption)
+      if let scenes = proposal.scenes, let cuts = proposal.cuts, let titles = proposal.titles,
+         cuts.count == scenes.count + 1, titles.count == scenes.count {
+        ForEach(scenes.indices,id: \.self) { i in
+          VStack(alignment:.leading,spacing:4) {
+            Text(String(format:"%.1f–%.1fs",cuts[i],cuts[i+1])).appFont(.caption).foregroundStyle(AppColor.primary)
+            Text(scenes[i]).appFont(.secondary)
+            if !titles[i].isEmpty { Text(titles[i]).bold() }
+          }
+        }
+      }
       if proposal.opening != nil {
         Text(copy("Independent opening", "الافتتاحية المستقلة")).bold()
         TextEditor(text: $approvedOpening).frame(minHeight: 130)
@@ -647,7 +717,7 @@ private struct VideoStudio: View {
       "style": style, "lockProduct": imageMode && tier != "basic" && lockProduct,
       "voiceover": scripted ? voiceover : "",
       "tier": tier, "businessId": workspace, "prompt": prompt,
-      "inputMode": imageMode ? "images" : "text", "references": imageMode ? references : [],
+      "inputMode": !baseTake.isEmpty ? "footage" : imageMode ? "images" : "text", "references": imageMode ? references : [],
       "headline": headline, "offer": offer, "adContact": contact.payload, "aspect": aspect, "duration": duration,
       "resolution": resolution, "audio": audio, "requestKey": UUID().uuidString.lowercased(),
     ]
@@ -660,11 +730,19 @@ private struct VideoStudio: View {
       let parts = context.split(separator: ":")
       if parts.count == 2 { body[String(parts[0]) + "Id"] = String(parts[1]) }
     }
+    if !baseTake.isEmpty { body["baseTake"] = baseTake }
     if directed && menu?.takes != nil {
       body["directed"] = true
       body["separateOpening"] = separateOpening
       body["soundtrack"] = soundtrack
       body["clips"] = clips
+      body["clipStart"] = clips.isEmpty || separateOpening ? 0 : min(clipStart,3-clips.count)
+      body["hook"] = hook
+      body["detailTitle"] = detailTitle
+    }
+    if scripted && recording == nil && !voiceover.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+      body["speaker"] = speaker
+      body["dialect"] = dialect
     }
     if let recording { body["recording"] = recording.base64EncodedString() }
     if preview {
@@ -679,7 +757,8 @@ private struct VideoStudio: View {
         var lines: [String] = []
         for i in names.indices where i < plan.cuts.count && i < plan.titles.count {
           let text = plan.titles[i]
-          lines.append(String(format:"%.1fs · ",plan.cuts[i]) + names[i] + (text.isEmpty ? "" : " — " + text))
+          let scene = plan.scenes.flatMap { $0.indices.contains(i) ? $0[i] : nil } ?? names[i]
+          lines.append(String(format:"%.1fs · ",plan.cuts[i]) + scene + (text.isEmpty ? "" : " — " + text))
         }
         lines.append(copy("Maximum", "الحد الأقصى") + String(format:" $%.2f", plan.maximumCost))
         previewText = lines.joined(separator:"\n")
@@ -801,7 +880,13 @@ private struct StudioResult: View {
         )
       }
       if let review = job.review, !review.isEmpty {
+        if let n = review.split(separator:"-").last, review.contains("-") {
+          Text(copy("Check scene ","راجع المشهد ") + String(n) + " · " +
+               (review.hasPrefix("identity") ? copy("Compare shape, packaging and colors with the original.","قارن الشكل والتغليف والألوان بالأصل.") :
+                review.hasPrefix("empty") ? copy("The subject may be missing.","قد يكون المنتج غائبًا.") : copy("Check for still shots.","تحقق من الحركة."))).appFont(.caption)
+        } else {
         Text(review == "motion" ? copy("Check still shots before publishing.", "راجع اللقطات الساكنة قبل النشر.") : review == "color" ? copy("Check product colors.", "قارن ألوان المنتج بالأصل.") : copy("Check dark footage.", "راجع اللقطات الداكنة.")).appFont(.caption)
+        }
       }
       if job.status == "failed" { Text(copy("Video processing failed.", "تعذّر تجهيز الفيديو.")) }
       if job.status == "uncertain" {

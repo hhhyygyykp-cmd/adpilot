@@ -78,6 +78,15 @@ struct CampaignDetailView: View {
                                             }
                                         }
                                     } else {
+                                        if campaign.mediaQuote?.referenceEdit != nil && !campaign.referenceAssetIds.isEmpty &&
+                                            campaign.creatives.allSatisfy({ $0.provider == "local" }) {
+                                            DisclosureGroup(copy("Art direction and image quote","الإخراج البصري وتكلفة الصورة")) {
+                                                AssistantWorkflow(campaign: Binding(
+                                                    get: { model.campaign ?? campaign },
+                                                    set: { model.campaign = $0 }
+                                                ), showsTitle: false) { editingBrief = true }
+                                            }
+                                        }
                                         if model.localTestMode != "live" && model.localTestMode != "full-live" { generation(campaign) }
                                         creatives(campaign)
                                     }

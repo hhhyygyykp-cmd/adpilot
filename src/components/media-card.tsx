@@ -5,6 +5,7 @@ import Link from "next/link";
 import type { Campaign, CampaignCreative } from "@/lib/types";
 import { REFERENCE_PREVIEW_PROVIDER } from "@/lib/creative/reference-image";
 import { PublicationPanel } from "./publication-panel";
+import type { ArtStyle, ImageFrame, BrandFont, Backdrop } from "@/lib/creative/art-direction";
 import { localize } from "@/lib/i18n";
 import { useSession } from "./providers";
 
@@ -28,6 +29,14 @@ export function MediaCard({
   busy?: boolean;
 }) {
   const { t, customer, language } = useSession();
+  const [artStyle, setArt] = useState<ArtStyle>("auto");
+  const [frame, setFrame] = useState<ImageFrame>("auto");
+  const [brandFont, setFont] = useState<BrandFont>("auto");
+  const [backdrop,setBackdrop]=useState<Backdrop | "">("");
+  const [editTitle, setTitle] = useState("");
+  const [editSupport, setSupport] = useState("");
+  const tr = (en:string,ar:string)=>localize(language,en,ar);
+  const choice = "mt-1 block min-h-11 w-full rounded-xl border border-[var(--line)] bg-[var(--ink-soft)] px-3";
   const paidApproved = Boolean(customer);
   const [authorized, setAuthorized] = useState(false);
   const images = campaign.creatives.filter((item) => item.kind === "image" && item.provider !== "local");
@@ -121,15 +130,54 @@ export function MediaCard({
           onWithdraw={onWithdraw}
         />
       ))}
-      {onGenerate && usesProductPhoto && quote.referenceEdit ? (
+      {onGenerate && (textImage || quote.referenceEdit || campaign.hasSavedReference) && (
+        <fieldset className="my-4 grid gap-3 text-sm sm:grid-cols-2" disabled={busy}>
+          <legend className="mb-3 text-[var(--gold)]">{tr("Art direction","الإخراج البصري")}</legend>
+          {canRequestImage && <label>{tr("Photography","التصوير")}
+            <select className={choice} value={artStyle} onChange={e=>setArt(e.target.value as ArtStyle)}>
+              <option value="auto">{tr("Automatic","تلقائي")}</option>
+              <option value="product">{tr("Product studio","تصوير المنتج")}</option>
+              <option value="lifestyle">{tr("Lifestyle","أسلوب حياة")}</option>
+              <option value="luxury">{tr("Luxury","فاخر")}</option>
+              <option value="promotion">{tr("Promotional","ترويجي")}</option>
+            </select></label>}
+          <label>{tr("Format","المقاس")}
+            <select className={choice} value={frame} onChange={e=>setFrame(e.target.value as ImageFrame)}>
+              <option value="auto">{tr("Original","الأصلي")}</option>
+              <option value="feed">4:5 · {tr("Feed","منشور")}</option>
+              <option value="story">9:16 · {tr("Story","قصة")}</option>
+              <option value="square">1:1 · {tr("Square","مربع")}</option>
+            </select></label>
+          <label>{tr("Headline font","خط العنوان")}
+            <select className={choice} value={brandFont} onChange={e=>setFont(e.target.value as BrandFont)}>
+              <option value="auto">{tr("Automatic","تلقائي")}</option>
+              <option value="sans">{tr("Modern","عصري")}</option>
+              <option value="editorial">{tr("Editorial","تحريري")}</option>
+            </select></label>
+          {campaign.hasSavedReference && !campaign.marketingPlan?.campaignPreferences?.pendingVisualRevision && <>
+            <label>{tr("Frame background","خلفية الإطار")}
+              <select className={choice} value={backdrop} onChange={e=>setBackdrop(e.target.value as Backdrop | "")}>
+                <option value="">{tr("Keep current","إبقاء الحالي")}</option>
+                <option value="auto">{tr("Original","الأصلي")}</option>
+                <option value="light">{tr("Light","فاتحة")}</option>
+                <option value="dark">{tr("Dark","داكنة")}</option>
+                <option value="brand">{tr("Brand color","لون المتجر")}</option>
+              </select></label>
+            <label>{tr("Headline","العنوان")}<input className={choice} dir="auto" maxLength={100} value={editTitle} placeholder={campaign.marketingPlan?.referenceRenderCopy?.headline} onChange={e=>setTitle(e.target.value)}/></label>
+            <label>{tr("Supporting text","النص المساند")}<input className={choice} dir="auto" maxLength={160} value={editSupport} placeholder={campaign.marketingPlan?.referenceRenderCopy?.supportingCopy} onChange={e=>setSupport(e.target.value)}/></label>
+            <p className="self-end text-[var(--muted)]">{tr("Reuse the saved image for free.","يمكنك تعديل الصورة المحفوظة مجانًا.")}</p>
+          </>}
+        </fieldset>
+      )}
+      {onGenerate && usesProductPhoto && quote.referenceEdit && canRequestImage ? (
         <div className="mt-4 flex flex-wrap gap-2">
           <button type="button"
             disabled={busy || !paidApproved || !quote.referenceEdit.available || quote.still.remaining === 0}
             onClick={() => {
               const edit = quote.referenceEdit;
-              const assetId = campaign.productPhotoAssetId;
-              if (edit && assetId && window.confirm(`${t("media.authorize")} $${edit.usd.toFixed(3)}?`)) {
-                void onGenerate({ authorizePaid: true, referencePreview: { action: "generate", model: edit.model, usd: edit.usd, assetId } });
+              const assetIds = campaign.referenceAssetIds?.length ? campaign.referenceAssetIds : (campaign.productPhotoAssetId ? [campaign.productPhotoAssetId] : []);
+              if (edit && assetIds.length) {
+                void onGenerate({ authorizePaid: true, referencePreview: { action: "generate", model: edit.model, usd: edit.usd, assetIds, artStyle, frame, brandFont, campaignRevision:campaign.updatedAt } });
               }
             }}
             className="rounded-full border border-[var(--line)] px-5 py-2.5 text-sm disabled:opacity-40"
@@ -140,7 +188,9 @@ export function MediaCard({
       ) : null}
       {onGenerate && campaign.hasSavedReference && !campaign.marketingPlan?.campaignPreferences?.pendingVisualRevision ? (
         <button type="button" disabled={busy || campaign.generationStatus === "generating"}
-          onClick={() => void onGenerate({ referencePreview: { action: "render" } })}
+          onClick={() => void onGenerate({ referencePreview: { action: "render", backdrop:backdrop||undefined, frame:frame==="auto"?undefined:frame, brandFont:brandFont==="auto"?undefined:brandFont,
+            headline:editTitle.trim() || undefined, supportingCopy:editSupport.trim() || undefined,
+            elements:editSupport.trim()?{support:true}:undefined } })}
           className="mt-4 rounded-full border border-[var(--line)] px-5 py-2.5 text-sm disabled:opacity-40"
         >
           {t("media.refreshReferenceLayout")}
@@ -158,7 +208,7 @@ export function MediaCard({
           <button type="button"
             disabled={busy || !paidApproved || campaign.generationStatus === "generating" || !quote.still.remaining}
             onClick={() => void onGenerate({authorizePaid:true,referencePreview:{
-              action:"generate", imageMode:"text", model:textImage.model, usd:textImage.usd,
+              action:"generate", imageMode:"text", artStyle, frame, brandFont, model:textImage.model, usd:textImage.usd,
               assetIds:[], campaignRevision:campaign.updatedAt,
             }})}
             className="mt-4 rounded-full bg-[var(--gold)] px-5 py-2.5 text-sm font-medium text-[var(--ink)] disabled:opacity-40"
