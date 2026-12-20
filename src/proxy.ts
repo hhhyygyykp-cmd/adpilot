@@ -3,7 +3,7 @@ import type { NextRequest } from "next/server";
 import { hasValidSession } from "@/lib/session-gate";
 import { SESSION_COOKIE } from "@/lib/types";
 
-const protectedPaths = ["/create", "/ads", "/business", "/account", "/admin"];
+const protectedPaths = ["/monthly-plan", "/create", "/ads", "/business", "/account", "/admin"];
 
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
@@ -64,7 +64,7 @@ function clearSession(response: NextResponse) {
 }
 
 export const config = {
-  matcher: ["/create/:path*", "/ads/:path*", "/business/:path*", "/account/:path*", "/admin/:path*", "/login", "/register",
+  matcher: ["/monthly-plan/:path*", "/create/:path*", "/ads/:path*", "/business/:path*", "/account/:path*", "/admin/:path*", "/login", "/register",
     "/api/generate-image", "/api/generate-video", "/api/generate-logo", "/api/admin/:path*",
     "/api/instagram/:path*", "/api/campaigns/:id/generate", "/api/campaigns/:id/approve",
     "/api/campaigns/:id/publication", "/api/businesses/:id/instagram/:path*"],

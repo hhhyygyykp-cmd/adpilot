@@ -23,6 +23,11 @@ export function StudioLinks({ assistantId, video = "/create?studio=video" }: {
       label: localize(language, "My videos", "فيديوهاتي"),
       path: "M6 3h12M5 7h14a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3v-8a3 3 0 0 1 3-3Zm5 4 5 3-5 3Z",
     },
+    {
+      href: "/monthly-plan",
+      label: localize(language, "Monthly plan", "خطة الشهر"),
+      path: "M4 5h16v16H4zM4 10h16M8 3v4m8-4v4M8 15h2m4 0h2",
+    },
   ];
   return (
     <nav aria-label={localize(language, "Ad tools", "أدوات الإعلان")} className="studio-links">

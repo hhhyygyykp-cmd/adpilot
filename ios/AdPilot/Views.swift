@@ -232,6 +232,15 @@ struct HomeView: View {
                 VStack(alignment: .leading, spacing: AppSpacing.xl) {
                     greeting
                     quickActions
+                    NavigationLink {
+                        MonthlyPlanView()
+                    } label: {
+                        Label(copy("Monthly plan", "خطة الشهر"), systemImage: "calendar.badge.clock")
+                            .font(.headline)
+                            .frame(maxWidth: .infinity, minHeight: 48)
+                            .background(AppColor.card, in: RoundedRectangle(cornerRadius: AppRadius.card))
+                    }
+                    .tint(AppColor.primary)
                     if !active.isEmpty { activeCampaigns }
                     if !ads.isEmpty { recentWork }
                 }
