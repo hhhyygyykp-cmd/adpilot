@@ -59,7 +59,18 @@ test("studio routes require a matching one-use quote; rejected and ambiguous sub
   assert.ok(draft.prompt.includes(body.headline));
   const reviewed={...body,reviewKey:draft.reviewKey,approvePrompt:true,approvedPrompt:draft.prompt+" Soft lighting."};
   await post(studio,{...reviewed,duration:10,quoteOnly:true},person,409);
+  await server.setMockVideoCredit(0);
+  const blocked=await post(studio,{...reviewed,quoteOnly:true},person,503);
+  assert.match(blocked.error,/لم يُرسل الطلب/);
+  assert.doesNotMatch(blocked.error,/fal/i);
+  assert.equal(blocked.quoteId,undefined);
+  await server.setMockVideoCredit(0.35);
   const price=await post(studio,{...reviewed,quoteOnly:true},person);
+  await server.setMockVideoCredit(0);
+  const approval={...reviewed,authorizePaid:true,quoteId:price.quoteId,maximumCost:price.maximumCost};
+  await post(studio,approval,person,503);
+  assert.deepEqual((await post(studio,undefined,person,200,"GET")).jobs,[]);
+  await server.setMockVideoCredit(1.2);
   assert.equal(price.maximumCost,0.35);
   await post(studio,{...reviewed,adContact:{method:"dm",value:"",remember:true},quoteOnly:true},person,409);
   assert.equal(price.budget.heldUsd,0);
@@ -68,6 +79,8 @@ test("studio routes require a matching one-use quote; rejected and ambiguous sub
   const opening=await post(studio,{...pair,draftOnly:true},person);
   const reviewedPair={...pair,reviewKey:opening.reviewKey,approvePrompt:true,approvedPrompt:opening.prompt,quoteOnly:true};
   await post(studio,reviewedPair,person,409);
+  await post(studio,{...reviewedPair,approvedOpening:opening.opening},person,503);
+  await server.setMockVideoCredit(2);
   const both=await post(studio,{...reviewedPair,approvedOpening:opening.opening},person);
   assert.equal(both.maximumCost,2);
   assert.equal(both.budget.heldUsd,0);

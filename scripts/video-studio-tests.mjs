@@ -720,3 +720,29 @@ test("Every paid model uses the reviewed edit verbatim and both independent shot
     assert.equal(videoInput(s,s.references.map(id=>"https://example.test/"+id),pair.direction).prompt,input.approvedPrompt);
   }
 });
+
+test("video funding check separates the administrator from provider credit, never submits",async()=>{
+  const { videoAvailabilityError } = await import("../src/lib/media/video-availability.ts");
+  const admin = {isAdmin:true, preferredLanguage:"en"};
+  const original = globalThis.fetch;
+  let reads = 0;
+  try {
+    globalThis.fetch = async(url,options)=>{
+      assert.equal(url,"https://api.fal.ai/v1/account/billing?expand=credits");
+      assert.equal(options.method ?? "GET","GET");
+      assert.equal(options.redirect,"error");
+      assert.equal(options.cache,"no-store");
+      assert.equal(options.headers.authorization,"Key offline:only");
+      reads++;
+      return Response.json({credits:{currency:"USD",current_balance:0}});
+    };
+    assert.equal(await videoAvailabilityError("",admin,0),null);
+    assert.equal(reads,0);
+    assert.match(await videoAvailabilityError("offline:only",admin,1.20),/Top up fal/);
+    assert.equal(reads,1);
+    globalThis.fetch = async()=>new Response("sensitive diagnostic",{status:403});
+    const issue = await videoAvailabilityError("offline:only",admin,1.20);
+    assert.match(issue,/temporarily unavailable/);
+    assert.doesNotMatch(issue,/sensitive|Top up/);
+  } finally { globalThis.fetch=original; }
+});

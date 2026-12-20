@@ -59,11 +59,18 @@ export async function startLocalHttpTestServer({mockMedia = false, mockStudio = 
       await cp(path.join(repo, "scripts/fixtures/hosted-assistant.mjs"), path.join(dir, "hosted-assistant.mjs"));
     }
     if (mockMedia) {
+      await writeFile(path.join(dir,"provider-credit.json"), "10");
       await writeFile(path.join(dir,"offline-media.mjs"),`
+        import { readFile } from "node:fs/promises";
         const original = globalThis.fetch;
         globalThis.fetch = async (input,init) => {
           const url = new URL(input.url ?? input);
           if (url.hostname === "127.0.0.1" || url.hostname === "localhost") return original(input,init);
+          if (url.href === "https://api.fal.ai/v1/account/billing?expand=credits" &&
+              (init?.method ?? input.method ?? "GET") === "GET") {
+            const balance = JSON.parse(await readFile("provider-credit.json", "utf8"));
+            return Response.json({credits:{currency:"USD",current_balance:balance}});
+          }
           if (url.hostname !== "queue.fal.run") throw new Error("Unexpected external call");
           if (init?.method === "POST") {
             const {prompt} = JSON.parse(init.body);
@@ -125,6 +132,10 @@ export async function startLocalHttpTestServer({mockMedia = false, mockStudio = 
     }
     return {
       origin,
+      async setMockVideoCredit(amount) {
+        if (!mockMedia || !mockStudio) throw Error("Mock video disabled");
+        await writeFile(path.join(dir,"provider-credit.json"), JSON.stringify(amount));
+      },
       async stop() {
         try {
           if (server?.exitCode === null) {

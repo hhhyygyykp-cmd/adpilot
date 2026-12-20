@@ -27,6 +27,7 @@ import {
   directionContext,
   prepareVideoDirection,
 } from "@/lib/media/video-direction";
+import { videoAvailabilityError } from "@/lib/media/video-availability";
 import { runVideoWorker } from "@/lib/media/video-worker";
 import { after } from "next/server";
 
@@ -219,6 +220,11 @@ export async function POST(request: Request) {
       if (b.quoteOnly || b.authorizePaid || b.quoteId)
         return errorJson("Basic is free. No payment required.");
       return await enqueue();
+    }
+    // Both quote and confirmation pass here, before holds and generation slots.
+    if (b.quoteOnly === true || b.authorizePaid === true) {
+      const issue = await videoAvailabilityError(videoKey(), auth.customer, s.usd, opening?.spec.usd);
+      if (issue) return errorJson(issue, 503);
     }
     if (opening)
       return await paidShotPair(
