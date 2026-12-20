@@ -366,7 +366,7 @@ test("a car sale ad goes from conversation to quote, approval, generation and th
     assert.equal("advertisements" in beforeConfirm, false);
 
     await request(campaignPath + "/concept", { session: owner, body: { useRecommended: true } });
-    const { campaign: confirmed } = await request(campaignPath + "/confirm", { session: owner, body: {} });
+    const { campaign: confirmed } = await request(campaignPath + "/confirm", { session: owner, body: {adContact:{method:"none",value:"",remember:false}} });
     const confirmation = confirmed.conversation.at(-1).text;
     assert.match(confirmation, /costs up to \$0\.25/);
     assert.match(confirmation, /Review image quote/);
@@ -403,7 +403,15 @@ test("a car sale ad goes from conversation to quote, approval, generation and th
     assert.equal(approvedDraft.marketingPlan.creativeBrief.audience, "Local drivers looking for a premium car");
     assert.equal(approvedDraft.marketingPlan.creativeBrief.objective, "Find a buyer");
     await request(paidPath + "/concept", { session: approved, body: { useRecommended: true } });
-    const { campaign: paid } = await request(paidPath + "/confirm", { session: approved, body: {} });
+    await request(paidPath + "/confirm", { session: approved, body: {}, status: 400 });
+    await request(paidPath + "/confirm", { session: approved, body: { adContact: {method:"phone",value:"123",remember:true} }, status: 400 });
+    const adContact = {method:"phone",value:"+971501234567",remember:true};
+    const { campaign: paid } = await request(paidPath + "/confirm", { session: approved, body: { adContact } });
+    assert.equal(paid.marketingPlan.adContact.value, adContact.value);
+    assert.ok(paid.suggestedCaption.includes(adContact.value));
+    const optionsPath = "/api/ad-contact?businessId=" + paid.businessId;
+    assert.deepEqual((await request(optionsPath, {session:approved})).saved, adContact);
+    await request(optionsPath, {session:owner, status:404});
     assert.match(paid.conversation.at(-1).text, /costs up to \$0\.25/);
     const quoted = (await seller.send("Where is the ad?", "local_action")).messages.at(-1);
     assert.equal(quoted.reviewCampaignId, paidId);
@@ -421,6 +429,7 @@ test("a car sale ad goes from conversation to quote, approval, generation and th
       referencePreview: { action: "generate", imageMode: "text", model: quote.model, usd: quote.usd, assetIds: [] },
     } });
     assert.equal(generated.generation.status, "review_required", generated.generation.note);
+    assert.equal(generated.campaign.marketingPlan.referenceRenderCopy.elements.cta, true);
     const preview = generated.campaign.creatives[0];
     assert.equal(preview.provider, "sunburst-text-preview");
     const image = await fetch(origin + "/api/creatives/" + preview.id, { headers: { authorization: "Bearer " + approved.token } });
@@ -456,7 +465,7 @@ test("a car sale ad goes from conversation to quote, approval, generation and th
     assert.equal(bikeAd.mediaQuote.textImage, undefined);
     assert.equal(bikeAd.mediaQuote.imageBlocker, "needs_subject");
     await request(bikePath + "/concept", { session: owner, body: { useRecommended: true } });
-    const { campaign: bikeConfirmed } = await request(bikePath + "/confirm", { session: owner, body: {} });
+    const { campaign: bikeConfirmed } = await request(bikePath + "/confirm", { session: owner, body: {adContact:{method:"none",value:"",remember:false}} });
     assert.match(bikeConfirmed.conversation.at(-1).text, /what the ad shows/);
     assert.doesNotMatch(bikeConfirmed.conversation.at(-1).text, /Review image quote/);
     const glasses=await newThread();
@@ -465,7 +474,7 @@ test("a car sale ad goes from conversation to quote, approval, generation and th
     assert.ok(review.campaignId,JSON.stringify(review.messages.at(-1)));
     const glassesPath="/api/campaigns/"+review.campaignId;
     await request(glassesPath+"/concept",{session:owner,body:{useRecommended:true}});
-    const {campaign: sunglasses}=await request(glassesPath+"/confirm",{session:owner,body:{}});
+    const {campaign: sunglasses}=await request(glassesPath+"/confirm",{session:owner,body:{adContact:{method:"none",value:"",remember:false}}});
     assert.equal(sunglasses.productName,"نظارات شمسية");
     assert.equal(sunglasses.mediaQuote.textImage?.available,true);
     assert.equal(sunglasses.generationStatus,"not_started");

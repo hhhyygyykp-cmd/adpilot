@@ -97,7 +97,7 @@ private struct VideoStudio: View {
   private let initialWorkspace: String
   @State private var headline: String
   @State private var offer: String
-  @State private var cta: String
+  @State private var contact = AdContactDraft()
   @State private var tier = "basic"
   @State private var duration = 5
   @State private var aspect = "9:16"
@@ -150,7 +150,6 @@ private struct VideoStudio: View {
     let title = campaign?.assistantBrief?.headline ?? campaign?.productName ?? ""
     _headline = State(initialValue: finishedAd ? "" : String(title.prefix(70)))
     _offer = State(initialValue: finishedAd ? "" : String((campaign?.offer ?? "").prefix(52)))
-    _cta = State(initialValue: finishedAd ? "" : String((campaign?.assistantBrief?.cta ?? "").prefix(44)))
     initialWorkspace = campaign?.businessId ?? workspace ?? ""
     let selectedContext = campaign.map { "campaign:" + $0.id } ?? conversationId.map { "conversation:" + $0 } ?? ""
     initialContext = selectedContext
@@ -262,7 +261,6 @@ private struct VideoStudio: View {
             prompt = ""
             headline = ""
             offer = ""
-            cta = ""
           }
         }
         Picker(copy("Model", "النموذج"), selection: $tier) {
@@ -328,7 +326,7 @@ private struct VideoStudio: View {
         }
         adTextField(copy("Headline", "عنوان الإعلان"), text: $headline)
         adTextField(copy("Price or offer", "السعر أو العرض"), text: $offer)
-        adTextField(copy("Call to action", "دعوة للشراء"), text: $cta)
+        AdContactPicker(workspace: workspace, choice: $contact)
       }
       Section(copy("Picture and sound", "الصورة والصوت")) {
         Picker(copy("Length", "المدة"), selection: $duration) {
@@ -345,7 +343,7 @@ private struct VideoStudio: View {
       Section {
         if directed && state.takes != nil {
           Button(copy("Preview scene plan · free", "معاينة تسلسل المشاهد مجانًا")) { Task { await prepare(preview: true) } }
-            .disabled(!hasInput || busy || (tier != "basic" && !state.paidEnabled))
+            .disabled(!contact.valid(for: workspace) || !hasInput || busy || (tier != "basic" && !state.paidEnabled))
             .alert(copy("Scene plan", "تسلسل المشاهد"), isPresented: Binding(get: { !previewText.isEmpty }, set: { if !$0 { previewText = "" } })) { Button(copy("Done", "تم")) { previewText = "" } } message: { Text(previewText) }
         }
         AppButton(
@@ -353,7 +351,7 @@ private struct VideoStudio: View {
             ? copy("Create video · Free", "إنشاء فيديو · مجاناً")
             : copy("Prepare and review prompt", "إعداد البرومبت ومراجعته"), isLoading: busy,
           isEnabled: !workspace.isEmpty && !busy && (tier == "basic" || state.paidEnabled)
-            && hasInput && (!scripted || voiceover.utf16.count <= duration * 18)
+            && contact.valid(for: workspace) && hasInput && (!scripted || voiceover.utf16.count <= duration * 18)
         ) {
           Task { await prepare() }
         }
@@ -546,7 +544,6 @@ private struct VideoStudio: View {
     }.onChange(of: context) { _, _ in
       headline = ""
       offer = ""
-      cta = ""
     }
   }
   @ViewBuilder private func reviewControls(_ proposal: Draft) -> some View {
@@ -586,13 +583,13 @@ private struct VideoStudio: View {
     approvedOpening = ""
   }
   private func prepare(preview: Bool = false) async {
-    guard !busy, hasInput else { return }
+    guard !busy, hasInput, contact.valid(for: workspace) else { return }
     var body: [String: Any] = [
       "style": style, "lockProduct": imageMode && tier != "basic" && lockProduct,
       "voiceover": scripted ? voiceover : "",
       "tier": tier, "businessId": workspace, "prompt": prompt,
       "inputMode": imageMode ? "images" : "text", "references": imageMode ? references : [],
-      "headline": headline, "offer": offer, "cta": cta, "aspect": aspect, "duration": duration,
+      "headline": headline, "offer": offer, "adContact": contact.payload, "aspect": aspect, "duration": duration,
       "resolution": resolution, "audio": audio, "requestKey": UUID().uuidString.lowercased(),
     ]
     body["language"] = model.language == "ar" ? "ar" : "en"

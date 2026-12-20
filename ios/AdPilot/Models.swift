@@ -384,6 +384,7 @@ struct Campaign: Decodable, Identifiable {
     var updatedAt: String?
     var contentCalendar: DraftCalendar?
     var assistantBrief: AssistantBrief?
+    var contactLine: String?
     var referenceRenderCopy: ReferenceRenderCopy?
     var assistantProductIDs: [String]
     var pendingVisualRevision = false
@@ -418,6 +419,8 @@ struct Campaign: Decodable, Identifiable {
         }
         struct Plan: Decodable {
             var contentCalendar: DraftCalendar?
+            struct Contact: Decodable { let line: String }
+            var adContact: Contact?
             var creativeBrief: AssistantBrief?
             var referenceRenderCopy: ReferenceRenderCopy?
             var campaignPreferences: Preferences?
@@ -425,6 +428,7 @@ struct Campaign: Decodable, Identifiable {
         let plan = try? c.decode(Plan.self, forKey: .marketingPlan)
         contentCalendar = plan?.contentCalendar
         assistantBrief = plan?.creativeBrief
+        contactLine = plan?.adContact?.line
         referenceRenderCopy = plan?.referenceRenderCopy
         assistantProductIDs = plan?.campaignPreferences?.productIds ?? []
         pendingVisualRevision = plan?.campaignPreferences?.pendingVisualRevision == true

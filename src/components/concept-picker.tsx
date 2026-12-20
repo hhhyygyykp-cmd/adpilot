@@ -6,11 +6,9 @@ import { useSession } from "./providers";
 export function ConceptPicker({
   campaign,
   onChoose,
-  onConfirm,
 }: {
   campaign: Campaign;
   onChoose?: (body: { conceptId?: ConceptId; useRecommended?: boolean }) => Promise<void>;
-  onConfirm?: () => Promise<void>;
 }) {
   const { t } = useSession();
   const set = campaign.conceptSet;
@@ -49,15 +47,7 @@ export function ConceptPicker({
           {set.chosenBy === "ai" ? t("concepts.chosenAi") : t("concepts.chosenYou")}
         </p>
       ) : null}
-      {selected && onConfirm && campaign.status === "brief_ready" ? (
-        <button
-          type="button"
-          onClick={() => onConfirm()}
-          className="mt-4 w-full rounded-full bg-[var(--gold)] px-5 py-3 text-sm font-medium text-[var(--ink)]"
-        >
-          {t("create.confirm")}
-        </button>
-      ) : null}
+
     </section>
   );
 }
@@ -112,7 +102,6 @@ function ConceptCard({
         <Row label={t("concepts.benefit")} value={concept.audienceBenefit} />
         <Row label={t("concepts.direction")} value={concept.creativeDirection} />
         <Row label={t("concepts.format")} value={t(`brief.${concept.recommendedFormat}`)} />
-        <Row label={t("concepts.cta")} value={concept.cta} />
       </dl>
     </article>
   );

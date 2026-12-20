@@ -130,7 +130,7 @@ function mapCampaign(row: CampaignRow): Campaign {
     conversation: conversation.flatMap((item) => item.role === "customer"
       ? [{ ...item, text: customerChatText(item.text) }] : item.role === "agent" ? [item] : []),
     interpretedBrief: brief,
-    marketingPlan: "framework" in plan || "verifiedFacts" in plan || "referenceRenderCopy" in plan || plan.creativeBrief?.verification === "catalog_context" ? (plan as MarketingPlan) : null,
+    marketingPlan: "adContact" in plan || "framework" in plan || "verifiedFacts" in plan || "referenceRenderCopy" in plan || plan.creativeBrief?.verification === "catalog_context" ? (plan as MarketingPlan) : null,
     conceptSet,
     creatives: [],
     publications: [],
@@ -201,6 +201,7 @@ async function persist(row: {
   campaignRevision?: boolean;
   selectedPhotoAssetId?: string;
   expectedVersion?: string | null;
+  rememberContact?: boolean;
 }) {
   const approvedBrief = (row.plan as Partial<MarketingPlan>).creativeBrief;
   const preferences = (row.plan as Partial<MarketingPlan>).campaignPreferences;
@@ -215,7 +216,7 @@ async function persist(row: {
       formatPreference: facts.formatPreference, audienceNote: facts.audienceNote ?? null }
     : row.brief;
   await sql(
-    `update campaigns set
+    `with saved as (update campaigns set
        status = $3,
        original_prompt = $4,
        product_name = $5,
@@ -234,7 +235,11 @@ async function persist(row: {
        creative_source = case when $17::uuid is not null then 'photo' when $19::boolean then 'generated' else creative_source end,
        updated_at = now()
      where id = $1 and customer_id = $2 and (not $18::boolean or status = 'brief_ready')
-       and ($3 = 'confirmed' or status <> 'confirmed') and ($20::timestamptz is null or updated_at = $20::timestamptz)`,
+       and ($3 = 'confirmed' or status <> 'confirmed') and ($20::timestamptz is null or updated_at = $20::timestamptz)
+     returning business_id, customer_id, marketing_plan)
+     update businesses b set assistant_preferences = b.assistant_preferences || jsonb_build_object(
+       'adContact', ((saved.marketing_plan->'adContact') - 'line'::text) || '{"remember":true}'::jsonb)
+     from saved where $21::boolean and b.id=saved.business_id and b.customer_id=saved.customer_id`,
     [
       row.id,
       row.customerId,
@@ -256,6 +261,7 @@ async function persist(row: {
       Boolean(row.campaignRevision),
       approvedBrief?.verification === "catalog_context" || Boolean(preferences),
       row.expectedVersion ?? null,
+      row.rememberContact === true,
     ],
   );
   return loadCampaign(row.customerId, row.id);
@@ -836,7 +842,7 @@ export async function chooseConcept(input: {
   });
 }
 
-export async function confirmCampaign(customerId: string, campaign: Campaign, business: Business) {
+export async function confirmCampaign(customerId: string, campaign: Campaign, business: Business, contact: import("../ad-contact").AdContact, remember: boolean) {
   const facts = {
     productName: campaign.productName,
     offer: campaign.offer,
@@ -894,7 +900,9 @@ export async function confirmCampaign(customerId: string, campaign: Campaign, bu
     facts,
     conversation,
     brief: ready.brief,
-    plan: ready.plan,
+    plan: { ...ready.plan, adContact: contact },
+    rememberContact: remember,
+    campaignRevision: true,
     conceptSet: ready.concepts,
     interpreter: ready.interpreter,
   });

@@ -11,6 +11,7 @@ struct CampaignGenerationFlow {
         authorizePaid: Bool,
         maximumCost: Double,
         regenerateStill: Bool = false,
+        contact: [String:Any] = [:],
         onUpdate: (Campaign) -> Void
     ) async throws -> GeneratePayload {
         var campaign = initial
@@ -29,7 +30,7 @@ struct CampaignGenerationFlow {
                 onUpdate(campaign)
             }
             try validate(campaign, id: initial.id, authorizePaid: authorizePaid, maximumCost: maximumCost, regenerateStill: regenerateStill)
-            let confirmed: CampaignPayload = try await api.send("POST", path + "/confirm")
+            let confirmed: CampaignPayload = try await api.send("POST", path + "/confirm", body: ["adContact": contact])
             campaign = confirmed.campaign
             onUpdate(campaign)
         }

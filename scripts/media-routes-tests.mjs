@@ -36,7 +36,7 @@ test("studio routes require a matching one-use quote; rejected and ambiguous sub
   const studio="/api/video-studio";
   const person=await post("/api/auth/register",{email:"videoreview@local.test",language:"ar",name:"Tester",accountType:"individual",password:"isolated-local-only"},null,201);
   const {id:businessId}=await post("/api/account/personal-workspace",{unnamed:true},person,201);
-  const body={businessId,tier:"economy",duration:5,aspect:"9:16",resolution:"720p",audio:false,
+  const body={businessId,adContact:{method:"none",value:"",remember:false},tier:"economy",duration:5,aspect:"9:16",resolution:"720p",audio:false,
     inputMode:"text",requestKey:crypto.randomUUID(),headline:"سماش برغر",directed:true};
   await post(studio,{...body,quoteOnly:true},person,409);
   const draft=await post(studio,{...body,draftOnly:true},person);
@@ -45,6 +45,7 @@ test("studio routes require a matching one-use quote; rejected and ambiguous sub
   await post(studio,{...reviewed,duration:10,quoteOnly:true},person,409);
   const price=await post(studio,{...reviewed,quoteOnly:true},person);
   assert.equal(price.maximumCost,0.35);
+  await post(studio,{...reviewed,adContact:{method:"dm",value:"",remember:true},quoteOnly:true},person,409);
   assert.equal(price.budget.heldUsd,0);
   await post(studio,{...reviewed,approvedPrompt:"different",authorizePaid:true,quoteId:price.quoteId,maximumCost:price.maximumCost},person,409);
   const pair={...body,tier:"premium",duration:8,audio:true,separateOpening:true,requestKey:crypto.randomUUID()};

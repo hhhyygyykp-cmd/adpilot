@@ -414,6 +414,8 @@ export async function generateReferencePreview(input: {
   const copy = { ...savedCopy, headline: currentText?.headline ?? savedCopy.headline,
     supportingCopy: currentText?.supportingCopy ?? savedCopy.supportingCopy };
   if (textMode && (!currentText || currentText.headline === savedCopy.headline)) copy.headline = subjectTitle(copy.headline, brief.subject!.name);
+  const contact = campaign.marketingPlan?.adContact;
+  if (contact) copy.cta = contact.line;
   const requestedLook = request.action === "render" ? request.look ?? currentText?.look : undefined;
   const look = requestedLook === "auto" ? undefined : requestedLook;
   if (look !== undefined && !referenceLooks.includes(look)) return { status: "not_started", note: "Choose an available typography style." };
@@ -426,6 +428,7 @@ export async function generateReferencePreview(input: {
     copy.supportingCopy = brief.subject!.name;
     elements.support = true;
   }
+  if (contact && !currentText) elements.cta = Boolean(contact.line);
   if (request.action === "render" && request.elements !== undefined) {
     if (!request.elements || typeof request.elements !== "object" || Array.isArray(request.elements)
         || Object.entries(request.elements).some(([key, value]) => !Object.hasOwn(elements, key) || typeof value !== "boolean")) {
@@ -681,6 +684,7 @@ async function runFlaggedCreative(input: {
     evidence,
     businessName: input.business.name,
     productName: input.campaign.productName || input.business.name,
+    contactLine: input.campaign.marketingPlan?.adContact?.line,
     tier: creativeTier(),
     products,
     productDataUris: products.map((buffer) => `data:${sniff(buffer) ?? "image/jpeg"};base64,${buffer.toString("base64")}`),

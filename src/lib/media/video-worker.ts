@@ -24,6 +24,7 @@ type Claim = {
   id: string;
   customer_id: string;
   spec: VideoSpec & {
+    adContact?: import("../ad-contact").AdContact;
     direction?: string;
     plan?: ShotPlan;
     openingId?: string;
@@ -95,8 +96,8 @@ async function save(j: Claim, s: VideoSpec, mp4: Buffer, review = "") {
       return;
     const title = s.headline || s.prompt.slice(0, 75) || "Video";
     await q(
-      `insert into campaigns(id,customer_id,business_id,status,original_prompt,product_name,offer,format_preference,generation_status,paid_video_count)
-      values($1,$2,$3,'confirmed',$4,$5,$6,'video','ready',$7)`,
+      `insert into campaigns(id,customer_id,business_id,status,original_prompt,product_name,offer,format_preference,generation_status,paid_video_count,marketing_plan)
+      values($1,$2,$3,'confirmed',$4,$5,$6,'video','ready',$7,$8::jsonb)`,
       [
         campaign,
         j.customer_id,
@@ -105,6 +106,7 @@ async function save(j: Claim, s: VideoSpec, mp4: Buffer, review = "") {
         title,
         s.offer,
         s.separateOpening ? 2 : s.usd ? 1 : 0,
+        JSON.stringify({ adContact: j.spec.adContact }),
       ],
     );
     await q(

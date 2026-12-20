@@ -106,7 +106,7 @@ export function photographBrief(campaign: Pick<Campaign, "productName" | "offer"
   return `Make ${subject} the clear hero. ${brief}`.trim();
 }
 
-export function selectedCopy(campaign: Pick<Campaign, "productName" | "offer" | "conceptSet"> & Partial<Pick<Campaign, "mustAppear" | "originalPrompt" | "objective">>, business: Pick<Business, "name" | "category" | "productsServices">): {
+export function selectedCopy(campaign: Pick<Campaign, "productName" | "offer" | "conceptSet"> & Partial<Pick<Campaign, "mustAppear" | "originalPrompt" | "objective" | "marketingPlan">>, business: Pick<Business, "name" | "category" | "productsServices">): {
   headline: string;
   supportingCopy: string;
   offer: string | null;
@@ -137,7 +137,7 @@ export function selectedCopy(campaign: Pick<Campaign, "productName" | "offer" | 
     headline: finalHeadline,
     supportingCopy: repeatsHeadline || mentionsOtherProduct(supporting) || internalCopy.test(supporting) ? "" : clip(supporting, 80),
     offer,
-    cta: requestedCta || action,
+    cta: campaign.marketingPlan?.adContact?.line ?? (requestedCta || action),
   };
 }
 

@@ -37,6 +37,7 @@ export async function runCreativeProduction(input: {
   brief: CreativeBrief;
   evidence: string;
   businessName: string;
+  contactLine?: string;
   productName: string;
   tier: QualityTier;
   products: Buffer[];
@@ -57,7 +58,8 @@ export async function runCreativeProduction(input: {
   if (!directed.ok) {
     return { status: "review_required", note: directed.error, buffer: null, spec: null, providerId: null, requests: [], spentUsd: 0, authorizedUsd: input.authorizedUsd, attempts: 0, diagnostic: directed.diagnostic, imageRequested: false };
   }
-  const prepared = await prepareCreativeLayout(directed.spec, { products: input.products, logo: input.logo });
+  const approvedSpec = input.contactLine === undefined ? directed.spec : { ...directed.spec, cta: input.contactLine };
+  const prepared = await prepareCreativeLayout(approvedSpec, { products: input.products, logo: input.logo });
   if (!prepared.ok) {
     return {
       status: "review_required",
@@ -169,7 +171,7 @@ export async function runCreativeProduction(input: {
     const visualFailures = await inspectRenderedAd(rendered.buffer, rendered.spec);
     const review = reviewCreative({
       spec: rendered.spec,
-      evidence: input.evidence,
+      evidence: [input.evidence, input.contactLine].filter(Boolean).join("\n"),
       width: rendered.width,
       height: rendered.height,
       productPixelsPreserved: exact ? rendered.productPixelsPreserved : true,

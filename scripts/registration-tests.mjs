@@ -82,3 +82,21 @@ test("web and native registration dictionaries include every required field", as
     }
   }
 });
+
+test("ad contact requires an explicit choice and preserves numbers across languages", async () => {
+  const {parseContact} = await import("../src/lib/ad-contact.ts");
+  for (const language of ["ar","en","fr","es","zh","ur"]) {
+    const choose = (method, value = "") => parseContact({method,value,remember:true},language);
+    assert.equal(choose("none").line, "");
+    assert.ok(choose("dm").line);
+    assert.equal(choose("phone","+٩٧١ ٥٠ ١٢٣ ٤٥٦٧").value, "+971501234567");
+    assert.ok(choose("whatsapp","0501234567").line.includes("0501234567"));
+    assert.ok(choose("website","https://example.com/ad").line.includes("example.com"));
+    assert.equal(choose("website","javascript:alert(1)"), null);
+    assert.equal(choose("website","https://person@example.com"), null);
+    assert.equal(choose("dm","0501234567"), null);
+    assert.equal(choose("phone","123"), null);
+    assert.equal(choose("auto"), null);
+    assert.equal(parseContact(undefined,language), null);
+  }
+});

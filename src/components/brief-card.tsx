@@ -1,5 +1,9 @@
 "use client";
 
+import { ContactPicker, type ContactState } from "./ad-contact";
+import { parseContact } from "@/lib/ad-contact";
+
+import { useState } from "react";
 import type { Campaign, ConceptId, InterpretedBrief } from "@/lib/types";
 import { ConceptPicker } from "./concept-picker";
 import { MediaCard } from "./media-card";
@@ -17,7 +21,7 @@ export function BriefCard({
   generating,
 }: {
   campaign: Campaign;
-  onConfirm?: () => Promise<void>;
+  onConfirm?: (choice: ContactState) => Promise<void>;
   onChooseConcept?: (body: {
     conceptId?: ConceptId;
     useRecommended?: boolean;
@@ -32,7 +36,10 @@ export function BriefCard({
   onWithdraw?: (publicationId: string) => Promise<void>;
   generating?: boolean;
 }) {
-  const { t } = useSession();
+  const { t, language } = useSession();
+  const [choice, setChoice] = useState<ContactState>();
+  const [submitting, setSubmitting] = useState(false);
+  const valid = choice?.workspace === campaign.businessId && parseContact(choice, language);
   const brief = campaign.interpretedBrief as Partial<InterpretedBrief>;
   const businessName = campaign.businessName || brief.businessName || "";
   const format = campaign.formatPreference
@@ -66,17 +73,25 @@ export function BriefCard({
         {campaign.status === "brief_ready" && onConfirm && !campaign.conceptSet?.selectedId ? (
           <p className="mt-3 text-sm text-[var(--muted)]">{t("concepts.needPick")}</p>
         ) : null}
+        {campaign.status === "brief_ready" && onConfirm && (
+          <ContactPicker key={campaign.businessId} workspace={campaign.businessId} choice={choice} onChange={setChoice}/>
+        )}
         {canConfirm ? (
           <button
             type="button"
-            onClick={() => onConfirm?.()}
-            className="mt-4 rounded-full bg-[var(--gold)] px-5 py-2.5 text-sm font-medium text-[var(--ink)]"
+            disabled={!valid || submitting}
+            onClick={async () => {
+              if (!valid || !choice || submitting) return;
+              setSubmitting(true);
+              try { await onConfirm?.(choice); } finally { setSubmitting(false); }
+            }}
+            className="mt-4 rounded-full disabled:opacity-40 bg-[var(--gold)] px-5 py-2.5 text-sm font-medium text-[var(--ink)]"
           >
             {t("create.confirm")}
           </button>
         ) : null}
         {campaign.status === "confirmed" ? (
-          <p className="mt-4 text-sm text-[var(--ok)]">{t("create.confirmed")}</p>
+          <p className="mt-4 text-sm text-[var(--ok)]">{t("create.confirmed")} <bdi>{campaign.marketingPlan?.adContact?.line}</bdi></p>
         ) : null}
       </section>
       {campaign.marketingPlan?.framework ? <StrategyCard plan={campaign.marketingPlan} /> : null}
@@ -101,7 +116,6 @@ export function BriefCard({
       <ConceptPicker
         campaign={campaign}
         onChoose={campaign.status === "brief_ready" ? onChooseConcept : undefined}
-        onConfirm={canConfirm ? onConfirm : undefined}
       />
       <MediaCard
         campaign={campaign}

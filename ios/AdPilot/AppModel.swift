@@ -402,13 +402,13 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func confirmCampaign() async {
+    func confirmCampaign(contact: [String: Any]) async {
         guard let id = campaign?.id else { return }
         errorMessage = nil
         busy = true
         defer { busy = false }
         do {
-            let payload: CampaignPayload = try await api.send("POST", "/api/campaigns/\(id)/confirm")
+            let payload: CampaignPayload = try await api.send("POST", "/api/campaigns/\(id)/confirm", body: ["adContact": contact])
             campaign = payload.campaign
             await refreshLists()
         } catch {
@@ -449,7 +449,7 @@ final class AppModel: ObservableObject {
         }
     }
 
-    func generate(authorizePaid: Bool, regenerateStill: Bool = false, maximumCost: Double? = nil) async {
+    func generate(authorizePaid: Bool, regenerateStill: Bool = false, maximumCost: Double? = nil, contact: [String:Any] = [:]) async {
         guard !busy, let id = campaign?.id else { return }
         errorMessage = nil
         let previous = campaign
@@ -461,7 +461,7 @@ final class AppModel: ObservableObject {
             guard let current = campaign, current.id == id else { return }
             let payload = try await CampaignGenerationFlow(api: api).run(
                 campaign: current, authorizePaid: authorizePaid, maximumCost: approvedCost,
-                regenerateStill: regenerateStill, onUpdate: { self.campaign = $0 }
+                regenerateStill: regenerateStill, contact: contact, onUpdate: { self.campaign = $0 }
             )
             campaign = payload.campaign
             await refreshLists()

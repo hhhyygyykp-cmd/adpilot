@@ -92,11 +92,19 @@ test("publish, schedule, and promote stay unsent until a verified Meta result ex
   });
   assert.equal(scheduled.published, false);
   assert.equal(scheduled.status, "scheduled");
+  const [{ id: scheduleId }] = await sql("select id from instagram_publications where creative_id=$1", [creativeId]);
+  const later = new Date(Date.now() + 3 * 3600000);
+  assert.equal(await distribution.claimScheduledPublication(scheduleId, later), undefined, "the clock cannot approve an ad");
   await sql("update instagram_publications set scheduled_for = now() - interval '5 minutes' where creative_id = $1", [creativeId]);
   const due = await distribution.publishDueOfficialPosts();
   assert.equal(due.due, 1);
   assert.equal(due.dispatched, 0);
   assert.equal((await sql("select publish_status, permalink from instagram_publications where creative_id = $1", [creativeId]))[0].publish_status, "scheduled");
+  await sql("update instagram_publications set admin_authorized_at=now(),admin_authorized_by=$2 where id=$1", [scheduleId,customer]);
+  assert.equal(await distribution.claimScheduledPublication(scheduleId, new Date(0)), undefined);
+  const claims = await Promise.all([1,2].map(() => distribution.claimScheduledPublication(scheduleId, later)));
+  assert.equal(claims.filter(Boolean).length, 1);
+  assert.equal(claims.find(Boolean).admin_authorized_by, customer);
 
   const prepared = await distribution.prepareOfficialPost({
     customerId: customer, campaign, business, creative, action: "promote",

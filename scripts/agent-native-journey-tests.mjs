@@ -148,7 +148,7 @@ test("native Luna preserves old history and completes 100 consecutive turns desp
     assert.ok(validationReceipts.some(({ receipt }) => receipt.error === "unverified_subject" && !receipt.persisted.length));
     assert.ok(validationReceipts.some(({ receipt }) => receipt.error === "visual_direction_locked" && !receipt.persisted.length));
     await request(endpoint + "/concept", { useRecommended: true });
-    const { campaign: confirmed } = await request(endpoint + "/confirm", {});
+    const { campaign: confirmed } = await request(endpoint + "/confirm", {adContact:{method:"none",value:"",remember:false}});
     const quoteTurn = await send("Generate the ad.");
     assert.equal(quoteTurn.messages.at(-1).reviewCampaignId, id);
     assert.match(quoteTurn.messages.at(-1).text, /Review image quote/);
@@ -188,7 +188,7 @@ test("native Luna preserves old history and completes 100 consecutive turns desp
     assert.equal(campaign.marketingPlan.campaignPreferences.pendingVisualRevision, true);
     const { campaign: selected } = await request(endpoint + "/concept", { useRecommended: true });
     assert.equal(selected.productName, "morning pastries");
-    const { campaign: reconfirmed } = await request(endpoint + "/confirm", {});
+    const { campaign: reconfirmed } = await request(endpoint + "/confirm", {adContact:{method:"none",value:"",remember:false}});
     assert.equal(reconfirmed.productName, "morning pastries");
     assert.equal(reconfirmed.interpretedBrief.productName, "morning pastries");
     await request(endpoint + "/generate", approvedBody, 409);

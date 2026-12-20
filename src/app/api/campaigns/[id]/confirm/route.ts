@@ -1,3 +1,5 @@
+import { parseContact, type ContactChoice } from "@/lib/ad-contact";
+import { readJson } from "@/lib/http";
 import { requireCustomer } from "@/lib/auth";
 import { audit } from "@/lib/audit";
 import { errorJson, json } from "@/lib/http";
@@ -17,7 +19,11 @@ export async function POST(request: Request, ctx: { params: Promise<{ id: string
   }
   const business = await getBusiness(auth.customer.id, campaign.businessId);
   if (!business) return errorJson("Business not found", 404);
-  const updated = await confirmCampaign(auth.customer.id, campaign, business);
+  const body = await readJson<{ adContact?: ContactChoice }>(request);
+  const contact = parseContact(body?.adContact, campaign.marketingPlan?.creativeBrief?.language ?? auth.customer.preferredLanguage);
+  if (!contact) return errorJson("Choose how people should contact you, or select no contact details.", 400);
+  if (campaign.status !== "brief_ready") return errorJson("This brief has already been confirmed.", 409);
+  const updated = await confirmCampaign(auth.customer.id, campaign, business, contact, body?.adContact?.remember === true);
   if ("error" in updated) return errorJson(updated.error, updated.status);
   await audit({
     actorCustomerId: auth.customer.id,

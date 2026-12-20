@@ -1,4 +1,5 @@
 import "server-only";
+import { assistantOnly } from "./ad-contact";
 import sharp from "sharp";
 import { loadOwnedImages } from "../media/brand-assets";
 
@@ -78,7 +79,7 @@ function mapBusiness(row: BusinessRow): Business {
     isActive: row.is_active,
     onboardingComplete: row.onboarding_complete,
     personalWorkspace: row.personal_workspace,
-    assistantPreferences: parseJson<AssistantPreferences>(row.assistant_preferences, {}),
+    assistantPreferences: assistantOnly(parseJson<AssistantPreferences>(row.assistant_preferences, {})),
     onboardingState: {
       ...state,
       messages: Array.isArray(state.messages) ? state.messages : [],
@@ -467,7 +468,7 @@ export async function replyAsBusinessAgent(input: {
          where id = $1 and customer_id = $2 returning assistant_preferences`,
         [business.id, business.customerId, JSON.stringify({ [field]: value })],
       );
-      return row?.assistant_preferences ?? null;
+      return row?.assistant_preferences ? assistantOnly(row.assistant_preferences) : null;
     },
     renderCopy: (id, brief, fields = ["headline", "supportingCopy"]) => renderSavedAd(business, id, {
       action: "render", ...(fields.includes("headline") ? { headline: brief.headline ?? undefined } : {}),

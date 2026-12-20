@@ -106,6 +106,7 @@ struct SavedAdCard: View {
 struct AssistantWorkflow: View {
     @EnvironmentObject private var model: AppModel
     @Binding var campaign: Campaign
+    @State private var contact = AdContactDraft()
     var savedPreviewID: String? = nil
     var showsTitle = true
     var usesCanvasLayout = false
@@ -232,7 +233,7 @@ struct AssistantWorkflow: View {
                         Text(brief.headline).appFont(.secondary, weight: .bold)
                         Text(brief.objective)
                         Text(brief.audience)
-                        Text(brief.cta)
+                        if let line = campaign.contactLine, !line.isEmpty { Text(line) }
                     }
                     .appFont(.caption)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -240,14 +241,15 @@ struct AssistantWorkflow: View {
                 }
             }
             if savedPreviewID == nil, campaign.status == "brief_ready" {
+                AdContactPicker(workspace: campaign.businessId, choice: $contact)
                 AppButton(copy("Approve brief", "اعتماد الموجز"), isLoading: busy,
-                          isEnabled: campaign.conceptSet?.selectedId != nil || campaign.conceptSet?.concepts.count == 1) {
+                          isEnabled: contact.valid(for: campaign.businessId) && (campaign.conceptSet?.selectedId != nil || campaign.conceptSet?.concepts.count == 1)) {
                     Task {
                         if campaign.conceptSet?.selectedId == nil, let concept = campaign.conceptSet?.concepts.first {
                             await act("concept", ["conceptId": concept.id])
                         }
                         guard campaign.conceptSet?.selectedId != nil else { return }
-                        await act("confirm")
+                        await act("confirm", ["adContact": contact.payload])
                     }
                 }
             } else if savedPreviewID == nil, campaign.status == "confirmed", let quote = campaign.mediaQuote, canGenerate {
@@ -957,5 +959,108 @@ struct AssistantMemoryView: View {
             ])
             dismiss()
         } catch { failed = true }
+    }
+}
+
+struct AdContactDraft {
+    static let methods = ["phone", "whatsapp", "dm", "website", "none"]
+    var workspace = ""
+    var method = ""
+    var value = ""
+    var remember = true
+
+    var normalized: String {
+        let input = value.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard method == "phone" || method == "whatsapp" else { return input }
+        return input.map { char -> String in
+            if " ()-".contains(char) { return "" }
+            if let n = char.wholeNumberValue, (0...9).contains(n) { return String(n) }
+            return String(char)
+        }.joined()
+    }
+    func valid(for id: String) -> Bool {
+        guard workspace == id, !id.isEmpty else { return false }
+        switch method {
+        case "dm", "none": return value.isEmpty
+        case "phone", "whatsapp": return normalized.range(of: #"^\+?[0-9]{7,15}$"#, options: .regularExpression) != nil
+        case "website":
+            return normalized.utf16.count <= 44 && normalized.range(
+                of: #"^(?:https?://)?(?:[a-z0-9-]+\.)+[a-z]{2,}(?:/[^\s@\\?#]*)?$"#,
+                options: [.regularExpression, .caseInsensitive]) != nil
+        default: return false
+        }
+    }
+    var payload: [String: Any] { ["method": method, "value": normalized, "remember": remember] }
+}
+
+struct AdContactPicker: View {
+    private struct Defaults: Decodable {
+        struct Saved: Decodable { let method, value: String }
+        let phone, website: String
+        let saved: Saved?
+    }
+    @EnvironmentObject private var model: AppModel
+    let workspace: String
+    @Binding var choice: AdContactDraft
+    @State private var defaults: Defaults?
+    private static let labels = [
+        "ar": ["كيف بتحب الناس تتواصل معك؟", "اختر وسيلة التواصل", "اتصال هاتفي", "واتساب", "رسائل خاصة", "الموقع الإلكتروني", "بدون معلومات تواصل", "تذكّر اختياري لإعلاناتي القادمة", "راجع ما سيظهر في الإعلان", "أدخل رقماً صحيحاً أو رابط موقع قصيراً"],
+        "en": ["How should people contact you?", "Choose a method", "Phone call", "WhatsApp", "Private message", "Website", "No contact details", "Remember for future ads", "Review what will appear in the ad", "Enter a valid number or a short website address"],
+        "zh": ["希望客户如何联系您？", "选择联系方式", "电话", "WhatsApp", "私信", "网站", "不显示联系方式", "记住我的选择", "确认广告中的内容", "请输入有效号码或简短网址"],
+        "es": ["¿Cómo te contactarán?", "Elige una opción", "Llamada", "WhatsApp", "Mensaje privado", "Sitio web", "Sin datos de contacto", "Recordar para futuros anuncios", "Revisa lo que aparecerá en el anuncio", "Introduce un número válido o una URL corta"],
+        "fr": ["Comment vous contacter ?", "Choisir", "Téléphone", "WhatsApp", "Message privé", "Site web", "Sans coordonnées", "Mémoriser pour mes prochaines annonces", "Vérifiez le texte de l’annonce", "Saisissez un numéro valide ou une URL courte"],
+        "ur": ["لوگ آپ سے کیسے رابطہ کریں؟", "طریقہ منتخب کریں", "فون کال", "واٹس ایپ", "نجی پیغام", "ویب سائٹ", "رابطے کی تفصیل کے بغیر", "آئندہ اشتہارات کے لیے یاد رکھیں", "اشتہار کی تفصیل چیک کریں", "درست نمبر یا مختصر ویب پتہ لکھیں"],
+    ]
+    private var labels: [String] { Self.labels[model.language] ?? Self.labels["en"]! }
+    private var method: Binding<String> {
+        Binding(get: { choice.method }, set: { newValue in
+            choice.method = newValue
+            if let saved = defaults?.saved, saved.method == newValue { choice.value = saved.value }
+            else if newValue == "website" { choice.value = defaults?.website ?? "" }
+            else if newValue == "phone" || newValue == "whatsapp" { choice.value = defaults?.phone ?? "" }
+            else { choice.value = "" }
+        })
+    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: AppSpacing.sm) {
+            Text(labels[0]).appFont(.secondary, weight: .bold)
+            Picker(labels[0], selection: method) {
+                Text(labels[1]).tag("").disabled(true)
+                ForEach(AdContactDraft.methods.indices, id: \.self) { index in
+                    Text(labels[index + 2]).tag(AdContactDraft.methods[index])
+                }
+            }.pickerStyle(.menu).labelsHidden()
+            if let index = AdContactDraft.methods.firstIndex(of: choice.method) {
+                if ["phone", "whatsapp", "website"].contains(choice.method) {
+                    TextField(choice.method == "website" ? "example.com" : "+971…", text: $choice.value)
+                        .keyboardType(choice.method == "website" ? .URL : .phonePad)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                        .environment(\.layoutDirection, .leftToRight)
+                        .textFieldStyle(.roundedBorder)
+                        .accessibilityLabel(labels[index + 2])
+                }
+                if choice.valid(for: workspace) {
+                    Text(labels[8]).appFont(.caption).foregroundStyle(AppColor.mutedForeground)
+                    Text(labels[index + 2] + (choice.normalized.isEmpty ? "" : "  \u{2066}" + choice.normalized + "\u{2069}"))
+                        .appFont(.secondary, weight: .bold)
+                } else {
+                    Text(labels[9]).appFont(.caption).foregroundStyle(AppColor.destructive)
+                }
+                Toggle(labels[7], isOn: $choice.remember).appFont(.caption)
+            }
+        }
+        .task(id: workspace) {
+            guard !workspace.isEmpty else { return }
+            defaults = nil
+            if choice.workspace != workspace { choice = AdContactDraft(workspace: workspace) }
+            let loaded: Defaults? = try? await model.api.send("GET", "/api/ad-contact",
+                query: [URLQueryItem(name: "businessId", value: workspace)])
+            guard !Task.isCancelled, choice.workspace == workspace else { return }
+            defaults = loaded
+            if choice.method.isEmpty, let saved = loaded?.saved {
+                choice.method = saved.method
+                choice.value = saved.value
+            }
+        }
     }
 }

@@ -31,7 +31,7 @@ async function campaign(extra={}) {
  let c=(await ok('/api/campaigns','POST',{businessId:business.id,prompt,...extra})).campaign;
  assert.equal(c.productName,'Macbook offer');
  c=(await ok(`/api/campaigns/${c.id}/concept`,'POST',{useRecommended:true})).campaign;
- return (await ok(`/api/campaigns/${c.id}/confirm`,'POST',{})).campaign;
+ return (await ok(`/api/campaigns/${c.id}/confirm`,'POST',{adContact:{method:"none",value:"",remember:false}})).campaign;
 }
 let generated=await campaign();
 assert.equal(generated.creativeSource,'generated');

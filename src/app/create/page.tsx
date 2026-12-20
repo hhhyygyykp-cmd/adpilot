@@ -144,7 +144,7 @@ function CreateAd() {
           </div>
           {campaign.status !== "drafting" || campaign.marketingPlan?.contentCalendar ? (
             <div className="max-h-none space-y-4 overflow-y-auto lg:max-h-[calc(100vh-7rem)] lg:pr-1">
-            <BriefCard
+            <BriefCard key={campaign.id}
               campaign={campaign}
               generating={generating}
               onUploadArtwork={campaign.status === "confirmed" && campaign.formatPreference !== "video" ? async (file) => {
@@ -194,12 +194,15 @@ function CreateAd() {
               }}
               onConfirm={
                 campaign.status === "brief_ready"
-                  ? async () => {
-                      const data = await api<{ campaign: Campaign }>(
-                        `/api/campaigns/${campaign.id}/confirm`,
-                        { method: "POST" },
-                      );
-                      setCampaign(data.campaign);
+                  ? async (adContact) => {
+                      setError("");
+                      try {
+                        const data = await api<{ campaign: Campaign }>(
+                          `/api/campaigns/${campaign.id}/confirm`,
+                          { method: "POST", body: JSON.stringify({ adContact }) },
+                        );
+                        setCampaign(data.campaign);
+                      } catch (err) { setError(err instanceof Error ? err.message : t("common.error")); }
                     }
                   : undefined
               }

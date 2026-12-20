@@ -1,3 +1,4 @@
+import { parseContact, type ContactChoice } from "@/lib/ad-contact";
 import {
   draftProof,
   resolveBrief,
@@ -49,6 +50,7 @@ export async function GET(request: Request) {
 }
 
 type Body = Record<string, unknown> & {
+  adContact?: ContactChoice;
   quoteOnly?: boolean;
   quoteId?: string;
   maximumCost?: number;
@@ -63,11 +65,14 @@ export async function POST(request: Request) {
   const b = await readJson<Body>(request);
   if (!b || !uuid(b.requestKey)) return errorJson("Invalid video request");
   const requestKey = b.requestKey;
+  const contact = parseContact(b.adContact, auth.customer.preferredLanguage);
+  if (!contact) return errorJson("Choose a contact method or no contact details.", 400);
   let s;
   try {
     s = requestedVideoSpec(
       {
         ...b,
+        cta: contact.line,
         recorded: b.recording !== undefined,
         style: b.style ?? "auto",
       },
@@ -203,6 +208,7 @@ export async function POST(request: Request) {
         voice,
         plan,
         opening,
+        { contact, remember: b.adContact?.remember === true },
       );
       after(async () => {
         await runVideoWorker();

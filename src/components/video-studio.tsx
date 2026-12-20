@@ -1,5 +1,8 @@
 "use client";
 
+import { ContactPicker, type ContactState } from "./ad-contact";
+import { parseContact } from "@/lib/ad-contact";
+
 import { localize } from "@/lib/i18n";
 import { PageState } from "./page-state";
 
@@ -78,7 +81,7 @@ export function VideoStudio({
   const [review, setReview] = useState<(Draft & {body: Submission})>();
   const [headline, setHeadline] = useState(initialTitle.slice(0, 70)),
     [offer, setOffer] = useState(initialOffer.slice(0, 52)),
-    [cta, setCta] = useState("");
+    [choice, setChoice] = useState<ContactState>();
   const [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
   const [caption, setCaption] = useState<Record<string, string>>({});
@@ -186,7 +189,7 @@ export function VideoStudio({
       prompt,
       headline,
       offer,
-      cta,
+      adContact: choice,
     };
     if (preview) {
       const plan = await api<{
@@ -287,7 +290,7 @@ export function VideoStudio({
     await refresh();
   }
   const valid =
-    business &&
+    business && choice?.workspace === business && parseContact(choice, language) &&
     (!imageMode || refs.length > 0) &&
     (!scripted || voiceover.length <= duration * 18) &&
     (tier === "basic" || data?.paidEnabled);
@@ -344,7 +347,7 @@ export function VideoStudio({
               value={business}
               onChange={(e) => {
                 setBusiness(e.target.value);
-                setContext(""); setPrompt(""); setHeadline(""); setOffer(""); setCta("");
+                setContext(""); setPrompt(""); setHeadline(""); setOffer(""); setChoice(undefined);
                 setRecording(undefined);
                 setVoiceover("");
                 changeMode(false);
@@ -603,7 +606,7 @@ export function VideoStudio({
           {t("Use details from", "مصدر تفاصيل الإعلان")}
           <select className={field} value={context} onChange={e=>{
             setContext(e.target.value);
-            setHeadline(""); setOffer(""); setCta("");
+            setHeadline(""); setOffer("");
           }}>
             <option value="">{t("Workspace or selected photos","معلومات المتجر أو الصور المختارة")}</option>
             {campaignId && business === workspace && <option value={"campaign:"+campaignId}>{t("Current ad","الإعلان الحالي")}</option>}
@@ -647,16 +650,7 @@ export function VideoStudio({
             onChange={(e) => setOffer(e.target.value)}
           />
         </label>
-        <label className="grid gap-2 text-sm">
-          {t("Call to action", "دعوة للشراء")}
-          <input dir="auto"
-            className={field}
-            value={cta}
-            placeholder={t("e.g. Order now", "مثلاً، اطلب الآن")}
-            maxLength={44}
-            onChange={(e) => setCta(e.target.value)}
-          />
-        </label>
+        <ContactPicker key={business} workspace={business} choice={choice} onChange={setChoice}/>
         <h2 className="serif border-t border-[var(--line)] pt-5 text-2xl">{t("Format and audio", "المقاس والصوت")}</h2>
         <div className="grid gap-3 sm:grid-cols-3">
           <label className="grid gap-2 text-sm">

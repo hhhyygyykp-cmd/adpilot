@@ -369,7 +369,7 @@ export function draftReviewReply(language: import("../types").Language, status: 
   if (status === "preview") return language === "ar" ? "افتح بطاقة معاينة الإعلان في هذه المحادثة." : "Open the ad preview card in this conversation.";
   return status === "confirmed"
     ? language === "ar" ? "افتح بطاقة الإعلان هنا واضغط «راجع تكلفة الصورة» لمراجعة السعر قبل الموافقة." : "Open the ad card here and tap Review image quote to see the cost before you approve."
-    : language === "ar" ? "مسودة الإعلان موجودة هنا في المحادثة. افتح بطاقة الإعلان وراجع الموجز ثم اضغط «اعتماد الموجز»." : "Your ad draft is in this conversation. Open the ad card, review the brief, and tap Approve brief.";
+    : language === "ar" ? "مسودة الإعلان موجودة هنا في المحادثة. افتح بطاقة الإعلان، واختَر كيف تحب يتواصلوا معك أو اختَر بدون معلومات تواصل، ثم اضغط «اعتماد الموجز»." : "Your ad draft is in this conversation. Open the ad card, review the brief, choose a contact method or no contact details, and tap Approve brief.";
 }
 
 // Recover a product only from customer turns in this ad. Creative copy can

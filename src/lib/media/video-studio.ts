@@ -1,3 +1,5 @@
+import { rememberContact } from "../queries/ad-contact";
+import type { AdContact } from "../ad-contact";
 import "server-only";
 import { createHash, randomUUID } from "node:crypto";
 import { sql, transaction } from "../db";
@@ -123,6 +125,7 @@ export async function enqueueVideo(
   voice?: Buffer,
   plan?: ShotPlan,
   opening?: { spec: VideoSpec; direction: string },
+  preference?: { contact: AdContact; remember: boolean },
 ) {
   if (s.usd && !videoKey())
     throw new SpendingError("Paid video is disabled.", 503);
@@ -218,10 +221,11 @@ export async function enqueueVideo(
         fingerprint,
         // Freeze the exact server-built direction approved in the quote.
         // Keep it outside the duplicate check on the original customer input.
-        JSON.stringify({ ...s, direction, plan, openingId }),
+        JSON.stringify({ ...s, direction, plan, openingId, adContact: preference?.contact }),
         quote ? id : null,
       ],
     );
+    if (preference?.remember) await rememberContact(q, customer, s.businessId, preference.contact);
     return id;
   }
   try {

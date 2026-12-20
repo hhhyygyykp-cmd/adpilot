@@ -2,6 +2,15 @@ import { businessDetail, copyKey, promotedService, selectedCopy } from "../agent
 import type { Business, Campaign } from "../types";
 
 export function draftInstagramCaption(campaign: Campaign, business: Pick<Business, "name" | "category" | "description" | "productsServices" | "preferredLanguage">): string {
+  const contact = campaign.marketingPlan?.adContact;
+  if (contact) {
+    const brief = campaign.marketingPlan?.creativeBrief;
+    const subject = campaign.productName?.trim() || business.name;
+    const caption = (brief?.caption || subject).split(/(?<=[.!?؟])\s+|[\r\n]+/u)
+      .filter(line => !/(?:\b(?:dm|message|whats\s?app|call|contact|inbox|visit|website)\b|راسل|واتس|اتصل|تواصل|الخاص|للاستفسار|للحجز|للطلب|https?:|www\.|[\p{N}][\p{N} ()+-]{6,})/iu.test(line))
+      .join(" ").trim() || subject;
+    return [caption.slice(0, 2050), contact.line].filter(Boolean).join("\n\n");
+  }
   const requested = campaign.originalPrompt.match(/^Instagram caption:[ \t]*(.+)$/im)?.[1]?.trim();
   if (requested) return requested.slice(0, 2200);
   const approvedBrief = campaign.marketingPlan?.creativeBrief;

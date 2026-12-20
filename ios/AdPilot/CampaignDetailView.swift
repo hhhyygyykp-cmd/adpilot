@@ -6,6 +6,7 @@ struct CampaignDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
     @State private var answer = ""
+    @State private var contact = AdContactDraft()
     @State private var answerScope: String?
     @State private var sending = false
     @State private var captions: [String: String] = [:]
@@ -36,9 +37,10 @@ struct CampaignDetailView: View {
                                 if let calendar = campaign.contentCalendar { calendarPreview(calendar) }
                                 if campaign.status == "brief_ready" {
                                     concepts(campaign)
+                                    AdContactPicker(workspace: campaign.businessId, choice: $contact)
                                     if model.localTestMode == "live" || model.localTestMode == "full-live" {
-                                        AppButton(copy("Approve ad brief", "اعتماد ملخص الإعلان"), isLoading: model.busy) {
-                                            Task { await model.confirmCampaign() }
+                                        AppButton(copy("Approve ad brief", "اعتماد ملخص الإعلان"), isLoading: model.busy, isEnabled: contact.valid(for: campaign.businessId)) {
+                                            Task { await model.confirmCampaign(contact: contact.payload) }
                                         }
                                     } else {
                                         generation(campaign)
@@ -143,7 +145,7 @@ struct CampaignDetailView: View {
                 }
             }
             .alert(copy("Confirm generation", "تأكيد الإنشاء"), isPresented: $confirmSpend) {
-                Button(copy("Generate", "إنشاء")) { Task { await model.generate(authorizePaid: true, regenerateStill: regenerateStill, maximumCost: approvedCost) } }
+                Button(copy("Generate", "إنشاء")) { Task { await model.generate(authorizePaid: true, regenerateStill: regenerateStill, maximumCost: approvedCost, contact: contact.payload) } }
                 Button(copy("Cancel", "إلغاء"), role: .cancel) { }
             } message: {
                 Text(copy("Authorize the estimated generation cost of ", "وافق على تكلفة الإنشاء المقدرة بـ ") + amount(approvedCost) + ".")
@@ -310,9 +312,9 @@ struct CampaignDetailView: View {
                     Text(copy("The generation service is not configured. You can create a local preview.", "خدمة الإنشاء غير مهيأة. يمكنك إنشاء معاينة محلية."))
                         .appFont(.caption).foregroundStyle(AppColor.mutedForeground)
                 }
-                AppButton(campaign.creatives.isEmpty ? copy("Generate ad", "إنشاء الإعلان") : copy("Refresh ad media", "تحديث وسائط الإعلان"), isLoading: model.busy, isEnabled: campaign.generationStatus != "generating" && !(campaign.conceptSet?.concepts.isEmpty ?? true)) {
+                AppButton(campaign.creatives.isEmpty ? copy("Generate ad", "إنشاء الإعلان") : copy("Refresh ad media", "تحديث وسائط الإعلان"), isLoading: model.busy, isEnabled: (campaign.status == "confirmed" || contact.valid(for: campaign.businessId)) && campaign.generationStatus != "generating" && !(campaign.conceptSet?.concepts.isEmpty ?? true)) {
                     if quote.totalUsd > 0 && quote.keyConfigured { regenerateStill = false; approvedCost = quote.totalUsd; confirmSpend = true }
-                    else { Task { await model.generate(authorizePaid: quote.keyConfigured) } }
+                    else { Task { await model.generate(authorizePaid: quote.keyConfigured, contact: contact.payload) } }
                 }
                 if campaign.creativeSource == "generated" && campaign.creatives.contains(where: { $0.kind == "image" && $0.provider == "fal" }) {
                     AppButton(copy("Create a different image", "إنشاء صورة مختلفة"), role: .outline, isEnabled: !model.busy && quote.keyConfigured && (quote.still?.remaining ?? 0) > 0) {

@@ -277,6 +277,7 @@ export type ConceptSet = {
 };
 
 export type MarketingPlan = {
+  adContact?: import("./ad-contact").AdContact;
   objective: string | null;
   verifiedFacts: VerifiedFact[];
   preferences: Array<{ label: string; value: string }>;

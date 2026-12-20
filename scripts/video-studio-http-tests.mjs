@@ -77,7 +77,7 @@ test(
       audio: false,
       headline: "عطر الورد",
       offer: "AED 199",
-      cta: "اطلب الآن",
+      adContact: { method:"whatsapp", value:"+971501234567", remember:true },
     };
     assert.equal((await call(path, owner)).paidEnabled, false);
     await call(path, other, request, 404);
@@ -102,12 +102,18 @@ test(
     await call(path,owner,{...request,style:"auto",voiceover:"مرحبا"},400);
     const edit={...request,style:"luxury",directed:true,soundtrack:true,language:"ar"};
     await call(path,owner,{...request,previewOnly:true},400);
+    await call(path,owner,{...edit,adContact:undefined},400);
     const preview=await call(path,owner,{...edit,previewOnly:true});
+    const optionsPath = "/api/ad-contact?businessId=" + id;
+    assert.ok(preview.titles.at(-1).includes(request.adContact.value));
+    assert.equal((await call(optionsPath, owner)).saved,null);
+    await call(optionsPath,other,undefined,404);
     assert.equal(preview.maximumCost,0);
     assert.equal(preview.titles.length,4);
     assert.equal((await call(path,owner)).jobs.length,0);
     await call(path,other,{...edit,previewOnly:true},404);
     const job = await call(path, owner, edit, 202);
+    assert.deepEqual((await call(optionsPath, owner)).saved, request.adContact);
     let video;
     for (let i = 0; i < 40; i++) {
       await new Promise((resolve) => setTimeout(resolve, 500));

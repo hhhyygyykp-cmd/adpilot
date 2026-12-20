@@ -175,7 +175,8 @@ export async function confirmOfficialPost(input: {
   if (current) {
     await sql(
       `update instagram_publications set caption = $2, requested_at = $3, scheduled_for = $3, schedule_zone = $4,
-         destination_username = $5, customer_approved_at = now(), publish_status = $6, last_error = '', updated_at = now()
+         destination_username = $5, customer_approved_at = now(), publish_status = $6,
+         admin_authorized_at = null, admin_authorized_by = null, last_error = '', updated_at = now()
        where id = $1 and customer_id = $7 and ig_media_id is null`,
       [id, prepared.caption, prepared.scheduledFor ?? null, prepared.timeZone ?? null, OFFICIAL_INSTAGRAM, status, input.customerId],
     );
@@ -249,9 +250,21 @@ export async function dueOfficialPosts(now = new Date()): Promise<number> {
   return rows.length;
 }
 
+// A timer cannot grant approval. Recheck the time and both approvals
+// while claiming, in case the customer cancelled or changed the schedule.
+export async function claimScheduledPublication(id: string, now: Date) {
+  const [row] = await sql<{ admin_authorized_by: string }>(
+    `update instagram_publications set publish_status='authorized', updated_at=now()
+     where id=$1 and publish_status='scheduled' and scheduled_for <= $2
+       and customer_approved_at is not null and admin_authorized_by is not null
+       and admin_authorized_at >= customer_approved_at and ig_media_id is null
+     returning admin_authorized_by`, [id, now.toISOString()]);
+  return row;
+}
+
 export async function publishDueOfficialPosts(now = new Date()): Promise<{ due: number; dispatched: number }> {
-  const rows = await sql<{ id: string; customer_id: string }>(
-    `select id, customer_id from instagram_publications
+  const rows = await sql<{ id: string }>(
+    `select id from instagram_publications
      where publish_status = 'scheduled' and scheduled_for <= $1 and ig_media_id is null`,
     [now.toISOString()],
   );
@@ -260,16 +273,11 @@ export async function publishDueOfficialPosts(now = new Date()): Promise<{ due: 
   const { hostedOrigin } = await import("./config");
   let dispatched = 0;
   for (const row of rows) {
-    const claimed = await sql<{ id: string }>(
-      `update instagram_publications set publish_status = 'authorized', admin_authorized_at = now(), updated_at = now()
-       where id = $1 and publish_status = 'scheduled' and ig_media_id is null
-       returning id`,
-      [row.id],
-    );
-    if (!claimed.length) continue;
+    const approved = await claimScheduledPublication(row.id, now);
+    if (!approved) continue;
     const result = await publishAuthorizedAd({
       request: new Request(hostedOrigin() || "http://127.0.0.1"),
-      adminCustomerId: row.customer_id,
+      adminCustomerId: approved.admin_authorized_by,
       publicationId: row.id,
     });
     if (!("error" in result) && result.permalink) dispatched += 1;

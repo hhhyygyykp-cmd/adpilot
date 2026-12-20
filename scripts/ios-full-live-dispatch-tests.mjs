@@ -176,7 +176,7 @@ test("Full Live routes new conversations through guarded Luna and identify local
     const isImage = (path) => fetch(origin + path, { headers: { authorization: "Bearer " + individual.token } });
     await request(appPath + "/generate", { session: individual, body, status: 409 });
     await request(appPath + "/concept", { session: individual, body: { useRecommended: true } });
-    await request(appPath + "/confirm", { session: individual, body: {} });
+    await request(appPath + "/confirm", { session: individual, body: {adContact:{method:"none",value:"",remember:false}} });
     await request(appPath + "/generate", { session: individual, body: { referencePreview: body.referencePreview }, status: 409 });
     const offer = await request(appPath + "/generate",{session:individual,body:{quoteOnly:true,referencePreview:body.referencePreview}});
     assert.equal(offer.maximumCost,.25);
@@ -220,7 +220,7 @@ test("Full Live routes new conversations through guarded Luna and identify local
     assert.equal(serviceAd.mediaQuote.textImage.model, "gpt-image-2.6-sunburst");
     const servicePath = "/api/campaigns/" + serviceId;
     await request(servicePath + "/concept", { session: owner, body: { useRecommended: true } });
-    await request(servicePath + "/confirm", { session: owner, body: {} });
+    await request(servicePath + "/confirm", { session: owner, body: {adContact:{method:"none",value:"",remember:false}} });
     const serviceQuote = { ...body.referencePreview, model: serviceAd.mediaQuote.textImage.model, usd: serviceAd.mediaQuote.textImage.usd };
     await request(servicePath + "/generate", { session: owner, body: { referencePreview: serviceQuote }, status: 409 });
     const beforeService = await callCount();
