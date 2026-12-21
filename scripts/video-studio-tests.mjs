@@ -1069,6 +1069,46 @@ test("Arabic narrated director normalizes optional copy once while enforcing evi
   assert.equal(muted.voice+muted.soundCue+muted.opening,"");
 });
 
+test("Arabic ads accept English plan descriptions without relaxing ad copy checks", async () => {
+  const { watchStory } = await import("./fixtures/video-director.mjs");
+  const { parseStory, applyStory } = await import("../src/lib/media/video-story.ts");
+  const description = {
+    idea: "A single tick changes the lighting",
+    proof: "One movement reveals the polished dial",
+    notes: ["Dark dial", "حركة العقرب", "Light passes", "عرض الساعة"],
+  };
+  for (const tier of [eco, pro, premium]) {
+    const spec = videoSpec({
+      ...tier, style: "luxury", language: "ar", prompt: "Steel wristwatch", references: [],
+      headline: "", offer: "", cta: "", smartDirector: true, directed: true,
+      audio: tier === premium, autoNarrate: tier === premium,
+    });
+    const input = { spec, source: "catalog", context: { previous: 0, subject: "Steel wristwatch" }, artwork: false };
+    const plan = { director: {}, cuts: [0, 1, 2, 4, spec.duration] };
+    const raw = {
+      ...watchStory, anchor: "wristwatch", ...description,
+      voice: spec.audio ? "دقّة تليق بك." : "", soundCue: spec.audio ? "A quiet tick." : "",
+      titles: ["دقّة في التفاصيل", "", "لمسة من الأناقة", "اكتشفها"],
+    };
+    const story = parseStory(raw, input, plan);
+    assert.deepEqual(parseStory(story, input, plan), story);
+    const invalid = [
+      [{ titles: ["Shop now", "", "", "اكتشفها"] }, "language_titles"],
+      [{ idea: "..." }, "language_idea"],
+      [{ proof: "contact@example.test" }, "unsafe_proof"],
+      [{ notes: ["First", "Second", "Third", "123"] }, "language_notes"],
+    ];
+    if (spec.audio) invalid.push([{ voice: "Get yours today" }, "language_voice"]);
+    for (const [patch, code] of invalid)
+      assert.throws(() => parseStory({ ...raw, ...patch }, input, plan), e => e.code === code);
+    const { direction } = applyStory(input, plan, story);
+    assert.deepEqual(plan.titles, raw.titles);
+    for (const note of [description.idea, description.proof, ...description.notes])
+      assert.ok(!direction.includes(note));
+    if (spec.audio) assert.ok(direction.includes(raw.voice));
+  }
+});
+
 test("reuse real captured marketing copy in synthetic video stories across categories and paid tiers",async()=>{
   const {parseStory,applyStory}=await import("../src/lib/media/video-story.ts");
   const capture=JSON.parse(await readFile(new URL("fixtures/marketing-provider-capture-ABEIOC.json",import.meta.url),"utf8"));

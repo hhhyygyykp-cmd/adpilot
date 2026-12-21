@@ -108,6 +108,12 @@ test(
         const narrated={...body,requestKey:randomUUID(),audio:true,autoNarrate:true,dialect:"msa"};
         const recorded=await call(path,user,narrated);
         assert.equal(recorded.source,"store");
+        assert.equal(recorded.idea,"A watch brief comes to life");
+        assert.equal(recorded.proof,"The finished shot matches the written request");
+        assert.equal(recorded.scenes[0],"Enter the brief");
+        for (const note of [recorded.idea, recorded.proof, ...recorded.scenes]) {
+          assert.ok(!recorded.prompt.includes(note));
+        }
         assert.equal(recorded.narration,"مع آد بايلوت، فكرتك تصير إعلان.");
         assert.match(recorded.prompt,/Modern Standard Arabic/);
         assert.ok(recorded.prompt.includes(recorded.narration));

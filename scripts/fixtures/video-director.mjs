@@ -35,7 +35,10 @@ export function fixtureStory(brief) {
         : {}),
       ...(brief.requestVoice
         ? {
-            // Well-formed JSON with a long line, a brand-only title, and an unused slot.
+            // The director may describe the edit in English while the ad is Arabic.
+            idea: "A watch brief comes to life",
+            proof: "The finished shot matches the written request",
+            notes: ["Enter the brief", "Start the movement", "Trace the light", "Hold the watch"],
             titles: ["إعلان ساعة يد", brief.brand, "", "اصنع إعلانك"],
             voice:
               "مع هذا التطبيق ستتمكن اليوم من تحويل فكرة إعلانك إلى فيديو احترافي لمنتجك بخطوات بسيطة وسهلة للغاية.",
