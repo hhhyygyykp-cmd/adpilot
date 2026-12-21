@@ -14,6 +14,8 @@ import { SpendingError } from "./spending";
 import type { ShotPlan } from "./shot-plan";
 import {
   parseStory,
+  readCompletion,
+  StoryError,
   storyEvidence,
   storyInstructions,
   storySchema,
@@ -44,8 +46,9 @@ async function planOnce(input: StoryInput, plan: ShotPlan, photos: Buffer[]) {
     process.env.OPENAI_VIDEO_DIRECTOR_MODEL?.trim() ||
     process.env.OPENAI_CREATIVE_MODEL?.trim() ||
     DEFAULT_CREATIVE_TEXT_MODEL;
+  const evidence = storyEvidence(input, plan);
   const content: Record<string, unknown>[] = [
-    { type: "text", text: JSON.stringify(storyEvidence(input, plan)) },
+    { type: "text", text: JSON.stringify(evidence) },
   ];
   for (const photo of input.spec.lockProduct ? [] : photos) {
     const jpeg = await sharp(photo, { limitInputPixels: 40000000 })
@@ -62,7 +65,7 @@ async function planOnce(input: StoryInput, plan: ShotPlan, photos: Buffer[]) {
     model,
     temperature: 0.8,
     maxCompletionTokens: DIRECTOR_MAX_OUTPUT_TOKENS,
-    schema: storySchema,
+    schema: storySchema(evidence),
     messages: [
       { role: "system", content: storyInstructions },
       { role: "user", content },
@@ -84,10 +87,12 @@ async function planOnce(input: StoryInput, plan: ShotPlan, photos: Buffer[]) {
     });
     status = res.status;
     if (!res.ok) throw Error("Director unavailable");
-    const choice = (await res.json()).choices?.[0];
-    if (choice?.finish_reason !== "stop" || choice.message?.refusal)
-      throw Error("Incomplete director response");
-    const story = parseStory(JSON.parse(choice.message.content), input, plan);
+    const envelope: unknown = await res.json().catch((error: unknown) => {
+      if (error instanceof SyntaxError)
+        throw new StoryError("invalid_envelope");
+      throw error;
+    });
+    const story = parseStory(readCompletion(envelope), input, plan);
     logProviderEvent({
       model,
       operation: "video_story",
@@ -103,12 +108,29 @@ async function planOnce(input: StoryInput, plan: ShotPlan, photos: Buffer[]) {
       ok: false,
       status,
       durationMs: Date.now() - start,
-      reason: status === 200 ? "invalid_story" : safeProviderReason(error),
+      reason:
+        error instanceof StoryError ? error.code : safeProviderReason(error),
     });
+    const ar = input.spec.language === "ar";
+    const reason =
+      error instanceof StoryError ? error.code : safeProviderReason(error);
+    const issue = reason.endsWith("_anchor")
+      ? ar
+        ? "تعذّر مطابقة الخطة مع المنتج المحدد."
+        : "The plan could not be matched to your product."
+      : reason.endsWith("_voice")
+        ? ar
+          ? "لم يتناسب التعليق مع اللغة أو مدة الفيديو."
+          : "The voiceover did not fit the language or duration."
+        : reason === "timeout" || status !== 200
+          ? ar
+            ? "تعذّر الاتصال بخدمة التخطيط."
+            : "The planning service is unavailable."
+          : ar
+            ? "لم تجتز الخطة فحص الجودة."
+            : "The plan did not pass review.";
     throw new SpendingError(
-      input.spec.language === "ar"
-        ? "تعذّر إعداد خطة موثوقة. راجع المنتج أو الفكرة. لم يُطلب فيديو."
-        : "No usable plan. Check the subject or idea. No video was ordered.",
+      issue + (ar ? " لم يُطلب فيديو." : " No video was ordered."),
       422,
     );
   }
@@ -150,7 +172,9 @@ export async function loadStory(args: {
       (!photos.length && !evidence.subject && !evidence.verifiedProduct)
     )
       throw new SpendingError(
-        ar ? "اختر المنتج أو صفه بكلمتين." : "Choose a product or briefly describe it.",
+        ar
+          ? "اختر المنتج أو صفه بكلمتين."
+          : "Choose a product or briefly describe it.",
         400,
       );
     // Clear expired content on demand; keep a short-lived receipt to prevent
@@ -158,7 +182,9 @@ export async function loadStory(args: {
     await sql(
       "update video_story_drafts set story=null where expires_at <= now() and story is not null",
     );
-    await sql("delete from video_story_drafts where expires_at < now()-interval '1 day'");
+    await sql(
+      "delete from video_story_drafts where expires_at < now()-interval '1 day'",
+    );
     const [row] = await sql<{ review_key: string }>(
       `insert into video_story_drafts(customer_id,request_key,business_id,fingerprint,review_key)
       values($1,$2,$3,$4,$5) on conflict do nothing returning review_key`,
@@ -170,7 +196,9 @@ export async function loadStory(args: {
         !(await rateLimit("video:director:global", 80, 3600000)).ok
       )
         throw new SpendingError(
-          ar ? "بلغت حد خطط الإخراج لهذه الساعة." : "Hourly director limit reached.",
+          ar
+            ? "بلغت حد خطط الإخراج لهذه الساعة."
+            : "Hourly director limit reached.",
           429,
         );
       const story = await planOnce(input, plan, photos);
@@ -188,6 +216,10 @@ export async function loadStory(args: {
     where customer_id=$1 and request_key=$2 and business_id=$3 and fingerprint=$4 and expires_at>now()`,
     values,
   );
-  if (!existing?.story || (!draft && args.reviewKey !== existing.review_key)) throw stale();
-  return { story: parseStory(existing.story, input, plan), key: existing.review_key };
+  if (!existing?.story || (!draft && args.reviewKey !== existing.review_key))
+    throw stale();
+  return {
+    story: parseStory(existing.story, input, plan),
+    key: existing.review_key,
+  };
 }

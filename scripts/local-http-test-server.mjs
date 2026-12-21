@@ -93,7 +93,16 @@ export async function startLocalHttpTestServer({mockTextImages = false, mockMedi
             const data=JSON.parse(request.messages[1].content[0].text);
             await appendFile("mock-director.log", JSON.stringify(data)+"\\n");
             if (data.subject === "offline") return Response.json({},{status:503});
-            return Response.json({choices:[{finish_reason:"stop",message:{content:JSON.stringify(fixtureStory(data))}}]});
+            const story=fixtureStory(data);
+            const schema=request.response_format.json_schema.schema;
+            for(const key of schema.required) {
+              const field=schema.properties[key],value=story[key];
+              if (value==null || (field.enum && !field.enum.includes(value)) ||
+                (field.pattern && !new RegExp(field.pattern,"u").test(value)))
+                throw Error("Fixture does not match the requested schema: "+key);
+            }
+            return Response.json({object:"chat.completion",choices:[{index:0,finish_reason:"stop",
+              message:{role:"assistant",refusal:null,content:JSON.stringify(story)}}]});
           }
           if (url.href === "https://api.fal.ai/v1/account/billing?expand=credits" &&
               (init?.method ?? input.method ?? "GET") === "GET") {
@@ -164,6 +173,10 @@ export async function startLocalHttpTestServer({mockTextImages = false, mockMedi
     }
     return {
       origin,
+      directorDiagnostic(reason) {
+        return log.split("\n").some(line=>line.includes('"operation":"video_story"') &&
+          line.includes('"reason":"'+reason+'"'));
+      },
       async directedBriefs() {
         const content=await readFile(path.join(dir,"mock-director.log"),"utf8").catch(()=>"");
         return content.split("\n").filter(Boolean).map(line=>JSON.parse(line));

@@ -104,6 +104,18 @@ test(
           await call(path,user,invalid,409);
         }
         assert.equal((await server.directedBriefs()).length,3);
+        assert.ok(server.directorDiagnostic("generic_action"));
+        const narrated={...body,requestKey:randomUUID(),audio:true,autoNarrate:true,dialect:"msa"};
+        const recorded=await call(path,user,narrated);
+        assert.equal(recorded.source,"store");
+        assert.equal(recorded.narration,"مع آد بايلوت، فكرتك تصير إعلان.");
+        assert.match(recorded.prompt,/Modern Standard Arabic/);
+        assert.ok(recorded.prompt.includes(recorded.narration));
+        assert.equal(recorded.maximumCost,1.2);
+        assert.equal(recorded.opening,undefined);
+        assert.deepEqual(recorded.titles,["إعلان ساعة يد","","","اصنع إعلانك"]);
+        assert.deepEqual(await call(path,user,narrated),recorded);
+        assert.equal((await server.directedBriefs()).length,4);
         const custom = await call(path, user, {
           ...body,
           smartDirector:false,planWithAI:false,requestKey:randomUUID(),
