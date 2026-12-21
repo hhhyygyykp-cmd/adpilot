@@ -21,6 +21,8 @@ import {
   requestedVideoSpec,
   chooseStyle,
 } from "@/lib/media/video-options";
+import { loadStory, plannerUnavailable, videoPlannerEnabled } from "@/lib/media/video-planner";
+import { applyStory } from "@/lib/media/video-story";
 import { directAd } from "@/lib/media/smart-director";
 import { readUpload } from "@/lib/storage";
 import { openingShot, directShots, planShots } from "@/lib/media/shot-plan";
@@ -48,7 +50,7 @@ export async function GET(request: Request) {
     )
   )
     after(runVideoWorker);
-  return json(state);
+  return json({...state,aiDirector:videoPlannerEnabled()});
 }
 
 type Body = Record<string, unknown> & {
@@ -112,6 +114,13 @@ export async function POST(request: Request) {
       return errorJson("Too many requests", 429);
     const sources = await sourceKeys(customer, s);
     const brief = s.usd ? await resolveBrief(customer, s, b) : undefined;
+    const smartPaid=!!(s.smartDirector && s.usd);
+    if (smartPaid && !videoPlannerEnabled()) throw plannerUnavailable(s.language==="ar");
+    if (smartPaid && (b.planWithAI!==true || b.previewOnly!==undefined))
+      return errorJson(s.language==="ar"?"افتح الاستوديو مجددًا ووافق على إعداد الفكرة بالذكاء الاصطناعي.":"Reopen Studio and choose AI planning.",409);
+    if (brief?.source==="store" && !smartPaid)
+      return errorJson(s.language==="ar"?"اختر منتجًا أو فعّل المخرج أو اكتب فكرتك.":"Choose a product, use the director or describe your idea.",400);
+    const automatic = !!brief && brief.source !== "custom";
     if (brief) s.prompt = brief.brief;
     if (s.style === "auto")
       s.style = chooseStyle(
@@ -149,22 +158,36 @@ export async function POST(request: Request) {
         )
       : undefined;
     let thumbs: string[] | undefined;
+    let storyKey:string|undefined, proof:string|undefined;
+    let film:ReturnType<typeof applyStory>|undefined;
     if (s.smartDirector && plan && context) {
       const photos=original ? [original] : [];
       for (const key of sources.keys.slice(1)) photos.push(await readUpload(key));
-      thumbs=await directAd(s,plan,context,{
+      thumbs=await directAd(smartPaid?{...s,autoNarrate:undefined}:s,plan,context,{
         photos, artwork:sources.precomposed, aspect:sources.baseAspect, labels:sources.labels,
         take:sources.baseKey ? await readUpload(sources.baseKey) : undefined,
       });
+      if (smartPaid && brief) {
+        const input={spec:s,context,source:brief.source,artwork:sources.precomposed};
+        const stored=await loadStory({
+          customer,requestKey,input,plan,photos,draft:b.draftOnly===true,
+          binding:{sources,brief,voiceHash,contact},reviewKey:b.reviewKey,
+        });
+        storyKey=stored.key;
+        proof=stored.story.proof;
+        film=applyStory(input,plan,stored.story);
+      }
     }
     const summary = plan?.director ? {
+      proof, craft:plan.craft,
       idea:plan.director.idea, sound:plan.director.sound, narration:plan.director.narration, thumbs
     } : undefined;
-    let direction =
+    let direction = film?.direction ?? (
       plan && context
-        ? directShots(s, plan, context)
-        : await prepareVideoDirection(customer, s);
+        ? directShots(s, plan, context, automatic)
+        : await prepareVideoDirection(customer, s, automatic));
     const opening = plan ? openingShot(s, plan) : undefined;
+    if(opening && film?.opening)opening.direction=film.opening;
     if (
       b.previewOnly !== undefined &&
       (b.previewOnly !== true || !plan || b.authorizePaid || b.quoteOnly)
@@ -184,7 +207,7 @@ export async function POST(request: Request) {
     let reviewKey: string | undefined;
     if (s.usd) {
       if (!direction) return errorJson("Missing video direction", 400);
-      reviewKey = draftProof({
+      reviewKey = storyKey ?? draftProof({
         customer,
         requestKey,
         s,

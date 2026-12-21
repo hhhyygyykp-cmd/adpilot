@@ -4,7 +4,7 @@ import test from "node:test";
 import { startLocalHttpTestServer } from "./local-http-test-server.mjs";
 
 test("studio routes require a matching one-use quote; rejected and ambiguous submissions settle differently", {timeout:120000}, async t => {
-  const server = await startLocalHttpTestServer({mockMedia:true,mockStudio:true});
+  const server = await startLocalHttpTestServer({mockMedia:true,mockStudio:true,mockDirector:true});
   t.after(() => server.stop());
   async function post(path,body,session,status=200,method="POST") {
     const headers={"content-type":"application/json"};
@@ -84,6 +84,16 @@ test("studio routes require a matching one-use quote; rejected and ambiguous sub
   const both=await post(studio,{...reviewedPair,approvedOpening:opening.opening},person);
   assert.equal(both.maximumCost,2);
   assert.equal(both.budget.heldUsd,0);
+  const ai={...body,tier:"premium",duration:8,smartDirector:true,planWithAI:true,language:"ar",headline:"عطر الورد",requestKey:crypto.randomUUID()};
+  const aiDraft=await post(studio,{...ai,draftOnly:true},person);
+  const aiReview={...ai,approvePrompt:true,approvedPrompt:aiDraft.prompt,reviewKey:aiDraft.reviewKey,quoteOnly:true};
+  await post(studio,{...aiReview,reviewKey:crypto.randomUUID()},person,409);
+  await post(studio,{...aiReview,aspect:"16:9"},person,409);
+  await post(studio,{...aiReview,requestKey:crypto.randomUUID()},person,409);
+  const aiQuote=await post(studio,aiReview,person);
+  assert.equal(aiQuote.maximumCost,.8);
+  assert.equal(aiQuote.budget.heldUsd,0);
+  assert.equal((await server.directedBriefs()).length,1);
   const expensive=await approve(video,"clip");
   await post(video,expensive,owner,402);
   const rejected=await approve(image,"reject");

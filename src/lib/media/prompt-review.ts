@@ -91,6 +91,21 @@ export function productFromChat(messages: unknown, names: string[]) {
   }
   return "";
 }
+// Screen the entire field before selecting a complete sentence or clause.
+// Never hand the model a half-word, or copy an unbounded business profile.
+export function storeDescription(value: unknown) {
+  const text = detail(value, 361);
+  if (/[\u0000-\u001f]/.test(text)) return "";
+  if (Array.from(text).length <= 360) return text;
+  const prefix = Array.from(text).slice(0, 360).join("");
+  for (const separator of [/[.!?؟。](?=\s|$)/u, /[,،;؛]/u, /\s/u]) {
+    const tail = prefix.split(separator).at(-1) ?? "";
+    const end = prefix.length - tail.length - 1;
+    if (end >= 24) return prefix.slice(0, end).trim();
+  }
+  return "";
+}
+
 export async function resolveBrief(
   customer: string,
   s: VideoSpec,
@@ -146,7 +161,7 @@ export async function resolveBrief(
     : "";
   const store = profile.personal_workspace
     ? ""
-    : detail(profile.products_services, 100) ||
+    : storeDescription(profile.products_services) ||
       detail(profile.category, 56) ||
       detail(profile.name, 60);
   const subject =

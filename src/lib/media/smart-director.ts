@@ -99,6 +99,17 @@ export async function directAd(s:VideoSpec, plan:ShotPlan, context:Context,
     s.voiceover=(defaultLine && defaultLine.length<=95 && !/https?:|@|\d{6}/i.test(defaultLine))
       ? defaultLine : say("Take a closer look.","خلّينا نشوف التفاصيل عن قرب.");
   }
+  if (!s.usd) {
+    plan.craft = {
+      camera: media.take ? say("Original camera motion, trimmed for action.","حركة التصوير الأصلية مع اختيار لحظات الحركة.") :
+        say("Follow the focal point and end on the whole photo.","تتبّع مركز الاهتمام ثم عرض الصورة كاملة."),
+      lighting: say("Preserve the original light and colors.","الحفاظ على إضاءة المصدر وألوانه."),
+      transition: media.take ? say("Cut on movement.","انتقالات مع الحركة.") :
+        say("Timed reveals between details and the full view.","كشف تدريجي بين التفاصيل والمشهد الكامل."),
+      continuity: say("Use only the selected originals.","استخدام المواد الأصلية المختارة فقط."),
+      soundCue: "",
+    };
+  }
   director.narration=s.voiceover;
   plan.director=director;
   return thumbs;

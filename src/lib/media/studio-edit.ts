@@ -5,7 +5,7 @@ import { renderText } from "./compose-still";
 import { chooseStyle, dimensions, type VideoSpec } from "./video-options";
 import type { ShotPlan } from "./shot-plan";
 import { montageFilter } from "./director-vision";
-import { busyBands } from "./studio-quality";
+import { busyBands, footageLayout } from "./studio-quality";
 import { score } from "./studio-score";
 import { captionCues, pcm } from "./studio-voice";
 
@@ -138,6 +138,7 @@ export async function studioEdit(
   plan?: ShotPlan,
   extras: Buffer[] = [],
   takes: Buffer[] = [],
+  reportBlend?: (seconds:number)=>void,
 ) {
   const style =
     s.style && s.style !== "auto"
@@ -172,6 +173,15 @@ export async function studioEdit(
     );
     return index++;
   }
+  const layout = footage && plan && !plan.director?.segments
+    ? await footageLayout(footage,plan.cuts) : undefined;
+  // Analyze before opaque captions can hide a blend. Exclude replaced segments.
+  if (plan?.aiDirected && !s.lockProduct && layout?.blend !== undefined) {
+    const time=layout.blend;
+    const slot=plan.cuts.slice(1).findIndex(t=>time<t);
+    const covered=slot>=s.clipStart && slot<s.clipStart+takes.length;
+    if (slot>=0 && !covered && !(reference && slot===3)) reportBlend?.(time);
+  }
   if (basic) {
     const background = vector(
       w,
@@ -189,6 +199,15 @@ export async function studioEdit(
     await file(footage, "mp4");
     if (s.baseTake && plan?.director?.segments) {
       graph.push(...montageFilter(plan.director.segments,plan.cuts,w,h,plan.color));
+    } else if (layout?.matte && s.usd && !s.lockProduct && s.aspect==="9:16") {
+      // Scale both layers identically before replacing just the confirmed matte.
+      const border=2*Math.floor(h*layout.matte/80);
+      graph.push(
+        `[0:v]scale=${w}:${h}:force_original_aspect_ratio=decrease,pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2,fps=30,setsar=1,crop=${w}:${h-2*border}:0:${border},split=2[original][fill]`,
+        `[fill]scale=144:-2,boxblur=9:2,scale=${w}:${h},setsar=1[back]`,
+        `[original]format=yuva420p,geq=lum='p(X,Y)':cb='p(X,Y)':cr='p(X,Y)':a='255*min(1,min(Y,H-1-Y)/${Math.max(2,Math.round(h*.015))})'[softedge]`,
+        `[back][softedge]overlay=0:${border}[v0]`,
+      );
     } else graph.push(
       `[0:v]scale=${w}:${h}:force_original_aspect_ratio=decrease,pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2,fps=30,setsar=1[v0]`,
     );
@@ -405,7 +424,14 @@ export async function studioEdit(
     .png()
     .toBuffer();
   const span = style === "luxury" ? 0.58 : style === "business" ? 0.38 : 0.3;
-  for (const t of plan ? plan.cuts.slice(1, -1) : [first, last]) {
+  // A change of title alone is not a cut in a continuous take.
+  const transitions=plan?.aiDirected ? plan.cuts.slice(1,-1).filter((_,index)=>{
+    const cut=index+1;
+    return (cut===3 && !!reference && !s.lockProduct) ||
+      (takes.length>0 && cut>=s.clipStart && cut<=s.clipStart+takes.length) ||
+      (s.separateOpening && cut===2);
+  }) : plan ? plan.cuts.slice(1,-1) : [first,last];
+  for (const t of transitions) {
     const start = t - span / 2;
     await overlay(
       sweep,
@@ -544,11 +570,89 @@ export async function studioEdit(
   if (plan) {
     // Avoid existing title strips on reused footage. Do not stack a second
     // title on a busy frame when both safe areas are occupied.
-    const bands = footage && !plan.director?.segments ? await busyBands(footage, plan.cuts) : [];
+    const bands = layout?.bands ?? [];
     for (const [i, text] of plan.titles.entries()) {
       if (!text) continue;
       const a = plan.cuts[i],
         b = plan.cuts[i + 1];
+      if (i === 0 && plan.briefDemo) {
+        // Animate whole words to preserve Arabic shaping. Only the local
+        // renderer draws the example, never the video provider.
+        const ar = s.language === "ar";
+        const panelW = Math.min(w - u(80), u(820)),
+          panelH = u(180);
+        const background = await sharp(
+          vector(
+            w,
+            h,
+            `<rect width="100%" height="100%" fill="${palette.base}" opacity=".66"/>`,
+          ),
+        )
+          .png()
+          .toBuffer();
+        await overlay(background, "0", "0", a, b);
+        if (name || logo) await copy(name.slice(0, 64), h / 2 - u(160), a, b, 42, "brand");
+        const words = text.split(" ");
+        const interval = ((b - a) * 0.45) / words.length;
+        const panel = vector(
+          panelW,
+          panelH,
+          `<rect x="1" y="1" width="${panelW - 2}" height="${panelH - 2}" rx="${u(28)}" fill="${palette.base}" fill-opacity=".94" stroke="${palette.accent}" stroke-opacity=".7" stroke-width="2"/>`,
+        );
+        const label = await renderText(
+          ar ? "اكتب فكرتك" : "Describe your idea",
+          panelW - u(80),
+          u(50),
+          u(27),
+          palette.accent,
+          true,
+          false,
+          "center",
+        );
+        for (let n = 1; n <= words.length; n++) {
+          const line = await renderText(
+            words.slice(0, n).join(" "),
+            panelW - u(72),
+            u(74),
+            u(44),
+            "#ffffff",
+            true,
+            false,
+            "center",
+          );
+          if (!line || !label) throw Error("Missing brief copy");
+          const card = await sharp(panel)
+            .composite([
+              { input: label.buffer, left: Math.floor((panelW - label.width) / 2), top: u(24) },
+              { input: line.buffer, left: Math.floor((panelW - line.width) / 2), top: u(80) },
+            ])
+            .png()
+            .toBuffer();
+          await overlay(
+            card,
+            "(W-w)/2",
+            `(H-h)/2+${u(22)}*${travel(a, 0.25)}`,
+            a + (n - 1) * interval,
+            n === words.length ? b : a + n * interval,
+          );
+        }
+        continue;
+      }
+      if (i === 3 && plan.briefDemo && (name || logo)) {
+        const end = await sharp(
+          vector(
+            w,
+            h,
+            `<rect width="100%" height="100%" fill="${palette.base}" opacity=".78"/>`,
+          ),
+        )
+          .png()
+          .toBuffer();
+        await overlay(end, "0", "0", a, b);
+        await copy(name.slice(0, 64), h / 2 - u(72), a, b, 82, "brand");
+        await copy(text, h / 2 + u(65), a + 0.16, b, 42, "action");
+        continue;
+      }
       const band =
         s.separateOpening && i === 1 && takes.length === 1
           ? (await busyBands(takes[0], [a, b]))[0]
@@ -561,7 +665,7 @@ export async function studioEdit(
         band &&
         band.top > 20 &&
         band.bottom > 40 &&
-        i < 2 &&
+        !plan.briefDemo && i < 2 &&
         text !== s.headline &&
         text !== s.offer
       )
@@ -611,7 +715,7 @@ export async function studioEdit(
     );
     await copy(s.cta || s.offer || s.headline, top, last, d, 34, "action");
   }
-  if (!artwork && (name || logo))
+  if (!artwork && !plan?.briefDemo && (name || logo))
     await copy(
       name.slice(0, 64),
       h - safe - u(46),

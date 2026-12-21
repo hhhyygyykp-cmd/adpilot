@@ -157,6 +157,9 @@ export type ShotPlan = {
   referenceColors: number[][];
   director?: import("./director-vision").DirectorPlan;
   sceneNotes?: string[];
+  briefDemo?: boolean;
+  aiDirected?: boolean;
+  craft?: {camera:string;lighting:string;transition:string;continuity:string;soundCue:string};
   identity?: number[];
   style: string;
 };
@@ -318,9 +321,9 @@ export async function planShots(
   };
 }
 
-export function directShots(s: VideoSpec, plan: ShotPlan, context: Context) {
+export function directShots(s: VideoSpec, plan: ShotPlan, context: Context, automatic = false) {
   if (s.tier === "basic") return undefined;
-  const base = commercialDirection(s, context);
+  const base = commercialDirection(s, { ...context, automatic });
   if (s.lockProduct) return base;
   const beats = plan.actions
     .map((a, i) => plan.cuts[i].toFixed(1) + "s " + a)
@@ -333,7 +336,7 @@ export function directShots(s: VideoSpec, plan: ShotPlan, context: Context) {
   const full = shotList + base.replace(/\d+–\d+s: hook\..*?s: payoff\./, "");
   if (full.length <= 2000) return full;
   // Keep the customer's exact words and the shot order ahead of optional history.
-  const core = commercialDirection(s, {previous: context.previous, subject: context.subject, distinct:context.distinct});
+  const core = commercialDirection(s, {previous: context.previous, subject: context.subject, distinct:context.distinct, automatic});
   const concise = shotList + core.replace(/\d+–\d+s: hook\..*?s: payoff\./, "");
   return concise.length <= 2000 ? concise : base;
 }

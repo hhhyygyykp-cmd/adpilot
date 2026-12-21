@@ -28,16 +28,16 @@ type Prior = {
   linked: boolean;
 };
 
-export async function prepareVideoDirection(customer: string, s: VideoSpec) {
+export async function prepareVideoDirection(customer: string, s: VideoSpec, automatic = false) {
   if(s.tier==="basic") return undefined;
-  return commercialDirection(s,await directionContext(customer,s));
+  return commercialDirection(s,{...await directionContext(customer,s),automatic});
 }
 export async function directionContext(customer:string,s:VideoSpec) {
   const params = [customer, s.businessId];
   const [profile] = await sql<{
-    category: string; brand_personality: string; target_customers: string;
+    name:string;marketing_goals:string;category: string; brand_personality: string; target_customers: string;
     brand_colors: Record<string,string>; previous: number; personal_workspace: boolean;
-  }>(`select b.category,b.brand_personality,b.target_customers,b.brand_colors,b.personal_workspace,
+  }>(`select b.name,b.marketing_goals,b.category,b.brand_personality,b.target_customers,b.brand_colors,b.personal_workspace,
     (select count(*)::int from video_studio_jobs v where v.customer_id=b.customer_id
      and v.business_id=b.id and v.status='ready' and v.generation_id is not null) as previous
     from businesses b join customers c on b.customer_id=c.id
@@ -45,6 +45,10 @@ export async function directionContext(customer:string,s:VideoSpec) {
   if (!profile) throw new SpendingError("Workspace unavailable", 404);
   if (profile.personal_workspace) return {previous:profile.previous,subject:""};
 
+  const [last] = s.smartDirector && s.usd && !s.references.length ? await sql<{idea:string}>(`
+    select spec #>> '{plan,director,idea}' as idea from video_studio_jobs
+    where customer_id=$1 and business_id=$2 and status='ready' and spec->>'prompt'=$3
+      and spec #>> '{plan,director,idea}' is not null order by created_at desc limit 1`, [...params,s.prompt]) : [];
   const catalog = await readCatalog(customer, s.businessId);
   const history = await sql<Prior>(`
     select c.product_name as product,c.product_photo_asset_id as photo,
@@ -94,13 +98,14 @@ export async function directionContext(customer:string,s:VideoSpec) {
     .filter(c => typeof c === "string" && /^#[a-f0-9]{6}$/i.test(c));
   return {
     previous: profile.previous,
+    brand:detail(profile.name,60),previousIdea:detail(last?.idea,140),
     brandFont: await approvedFont(customer,s.businessId),
     brandAccent: profile.brand_colors?.accent || profile.brand_colors?.primary,
     verifiedTitle: matches.length===1?detail(matches[0].name,45):"",
     subject: items.join(" / ") || detail(linked[0]?.product),
     style: [detail(profile.category, 32), detail(profile.brand_personality, 45) || pastMood, ...colors].filter(Boolean).join(", "),
     audience: detail(profile.target_customers, 46),
-    goal: relevant.map(h => detail(h.objective, 45)).find(Boolean),
+    goal: relevant.map(h => detail(h.objective, 45)).find(Boolean) || (s.smartDirector && s.usd ? detail(profile.marketing_goals,90) : undefined),
     avoid: relevant.map(h => detail(h.concept, 55)).find(Boolean),
     distinct: matches.length > 1,
   };

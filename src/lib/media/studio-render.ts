@@ -18,6 +18,7 @@ export async function renderStudio(
   precomposed: boolean,
   voice?: Buffer,
   plan?: ShotPlan, extras: Buffer[] = [], takes: Buffer[] = [],
+  reportBlend?: (seconds:number)=>void,
 ) {
   if (s.tier === "basic" && !s.baseTake && !reference)
     throw Error("Original product image unavailable");
@@ -164,7 +165,7 @@ export async function renderStudio(
           logo,
           reference,
           precomposed,
-          voice,plan,extras,takes,
+          voice,plan,extras,takes,reportBlend,
         )
       : await legacyEdit();
     await new Promise<void>((resolve, reject) => {

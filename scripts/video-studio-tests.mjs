@@ -894,3 +894,114 @@ test("saved take is measured and cut locally with no provider request",async()=>
   await inspectEdit(out,s,plan);
   assert.equal(calls,before);
 });
+
+test("automatic store descriptions keep complete short briefs and screen even the omitted tail", async () => {
+  const { storeDescription } = await import("../src/lib/media/prompt-review.ts");
+  const description =
+    "an AI advertising app that helps small businesses turn a short brief into image ads, short videos, and social posts.";
+  assert.equal(storeDescription(description), description);
+  assert.equal(storeDescription(description + " extra".repeat(90)), description.slice(0, -1));
+  assert.equal(
+    storeDescription(description + " extra".repeat(90) + " private@example.test"),
+    "",
+  );
+  assert.equal(storeDescription("اسم ".repeat(190)), "اسم ".repeat(90).trim());
+});
+
+test("AI direction uses grounded motion, not stock questions or a rotating product template",async()=>{
+  const {watchStory}=await import("./fixtures/video-director.mjs");
+  const {planShots}=await import("../src/lib/media/shot-plan.ts");
+  const {parseStory,applyStory,storyEvidence}=await import("../src/lib/media/video-story.ts");
+  const {directAd}=await import("../src/lib/media/smart-director.ts");
+  const {reviewedDirections,draftProof}=await import("../src/lib/media/prompt-review.ts");
+  const before=calls;
+  const spec=videoSpec({...premium,prompt:"An advertising app that makes video ads from a brief",references:[],
+    headline:"",offer:"",cta:"",smartDirector:true,directed:true,style:"business",language:"ar",audio:true,autoNarrate:true,dialect:"jordan"});
+  const context={previous:3,subject:"",brand:"Example",audience:"everyone"};
+  const input={spec,source:"store",context,artwork:false};
+  const plan=await planShots(spec,context,{labels:[],category:"",precomposed:false});
+  await directAd({...spec,autoNarrate:undefined},plan,context,{photos:[],artwork:false});
+  const response={...watchStory,soundCue:"A single tick.",voice:"حوّل فكرتك لإعلان فيديو."};
+  for(const bad of [{action:"Show the initial need in context"},{anchor:"nonexistent"},
+    {notes:["x","x","x","x"]},{action:"A seller is typing on a tablet."},{voice:""},
+    {subject:"Buy now for $12.99"},{lighting:"Contact private@example.test"},{titles:["عرض 80%","مزايا","عرض","الآن"]},
+    {titles:["a","b","c","d"]},{notes:[]},{proof:watchStory.idea},{soundCue:""},{soundCue:"An unrelated voiceover."},
+    {transition:"Crossfade to a duplicate product."},{continuity:""},{camera:watchStory.action},
+    {voice:"هذه جملة طويلة جدا لا يمكن نطقها بهدوء ووضوح خلال مدة الإعلان القصيرة مهما حاولنا ذلك"}])
+    assert.throws(()=>parseStory({...response,...bad},input,plan));
+  assert.equal(storyEvidence(input,plan).audience,"");
+  const {direction}=applyStory(input,plan,parseStory(response,input,plan));
+  assert.ok(plan.briefDemo);
+  assert.match(direction,/Jordanian Arabic/);
+  assert.match(direction,/steel wristwatch/);
+  assert.doesNotMatch(direction,/burger|perfume|If unspecified|Customer direction|everyone/i);
+  assert.ok(plan.director.narration && direction.includes(plan.director.narration));
+  const proof=draftProof({spec,plan,direction});
+  const approved=reviewedDirections({approvedPrompt:direction,approvePrompt:true,reviewKey:proof},proof,false,spec);
+  assert.equal(videoInput(spec,[],approved.direction).prompt,direction);
+  assert.equal(spec.usd,1.2);
+  assert.ok(direction.length<=2000);
+  const quiet=videoSpec({...spec,tier:"economy",duration:5,resolution:"720p",autoNarrate:false,voiceover:"",dialect:"auto",audio:false});
+  const localPlan=await planShots(quiet,context,{labels:[],category:"",precomposed:false});
+  await directAd(quiet,localPlan,context,{photos:[],artwork:false});
+  applyStory({...input,spec:quiet},localPlan,watchStory);
+  assert.ok((await renderStudio(quiet,clip,"Example Studio",null,null,false,undefined,localPlan)).length>1000);
+  assert.equal(calls,before);
+});
+
+test("images, protected product layers and user copy stay authoritative across all paid tiers",async()=>{
+  const {watchStory}=await import("./fixtures/video-director.mjs");
+  const {planShots}=await import("../src/lib/media/shot-plan.ts");
+  const {applyStory,parseStory}=await import("../src/lib/media/video-story.ts");
+  const {directAd}=await import("../src/lib/media/smart-director.ts");
+  const context={subject:"Steel wristwatch",previous:0};
+  for(const preset of [eco,pro,premium]) {
+    const spec=videoSpec({...preset,references:[ref],prompt:"Steel wristwatch",style:"luxury",hook:"Original",
+      detailTitle:"Steel",headline:"Watch",offer:"AED 100",cta:"Visit us",smartDirector:true,directed:true,
+      separateOpening:preset.tier==="professional",lockProduct:preset.tier==="premium"});
+    const plan=await planShots(spec,context,{labels:[],category:"",precomposed:false});
+    await directAd(spec,plan,context,{photos:[],artwork:false});
+    const input={spec,source:"catalog",context,artwork:false};
+    const result={...watchStory,anchor:"wristwatch",soundCue:spec.audio?"A soft tick.":"",...(spec.lockProduct?{action:"Light glides across the outer margins."}:{}),opening:spec.separateOpening?"A detail in raking light.":""};
+    const {direction,opening}=applyStory(input,plan,parseStory(result,input,plan));
+    assert.equal(!!opening,spec.separateOpening);
+    assert.equal(plan.briefDemo,false);
+    assert.deepEqual(plan.titles,["Original","Steel","AED 100","Visit us"]);
+    assert.doesNotMatch(direction,/AED 100|Visit us/);
+    if(spec.lockProduct)assert.doesNotMatch(direction,/wristwatch|second hand/i);
+    assert.match(direction,spec.lockProduct?/center empty/:/supplied frame/);
+  }
+});
+
+test("only matching persistent horizontal matte borders qualify for edge fill",async()=>{
+  const {matteRows}=await import("../src/lib/media/studio-quality.ts");
+  const frame=Buffer.alloc(4800);
+  frame.fill(115,360,4440);
+  const sample=Buffer.concat(Array(10).fill(frame));
+  assert.equal(matteRows(sample),3);
+  assert.equal(matteRows(Buffer.alloc(48000)),0);
+  assert.equal(matteRows(Buffer.alloc(48000,110)),0);
+  sample[0]=255;
+  assert.equal(matteRows(sample),0);
+});
+
+test("a missing planner never silently becomes a stock smart prompt",async()=>{
+  const {videoPlannerEnabled,loadStory}=await import("../src/lib/media/video-planner.ts");
+  assert.equal(videoPlannerEnabled(),false);
+  await assert.rejects(loadStory({input:{spec:premium}}),{status:503});
+});
+
+test("flag sustained blend risk without mistaking a hard cut, flash or single fade frame for a duplicate",async()=>{
+  const {blendTime}=await import("../src/lib/media/studio-quality.ts");
+  const clip=(levels)=>Buffer.concat(levels.map(l=>Buffer.alloc(40*40*3,l)));
+  for(const levels of [[15,15,15,180,180,180],[15,15,255,15,15,15],[15,15,95,180,180,180]])
+    assert.equal(blendTime(clip(levels)),undefined);
+  const fade=clip([15,15,75,120,180,180]);
+  assert.equal(blendTime(fade),undefined);
+  // One foreground edge moves independently of the background dissolve.
+  for(const i of [2,3]) for(let y=10;y<30;y++) {
+    const k=(i*1600+y*40+13)*3;
+    fade.fill(15,k,k+18);
+  }
+  assert.equal(blendTime(fade),.75);
+});

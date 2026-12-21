@@ -289,6 +289,7 @@ async function work(j: Claim) {
   const takes: Buffer[] = [];
   if (openingKey) takes.push(await readUpload(openingKey));
   for (const key of takeKeys) takes.push(await readUpload(key));
+  let transitionReview = "";
   const mp4 = await renderStudio(
     s,
     footage,
@@ -300,8 +301,9 @@ async function work(j: Claim) {
     plan,
     extras,
     takes,
+    seconds => { transitionReview = "blend-" + seconds.toFixed(2); },
   );
-  const review = await inspectEdit(mp4, s, plan);
+  const review = await inspectEdit(mp4, s, plan) || transitionReview;
   await save(j, s, mp4, review);
 }
 let busy = false;

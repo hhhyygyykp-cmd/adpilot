@@ -27,9 +27,10 @@ type Job = {
 };
 type ContextItem = { id: string; businessId: string; label: string };
 type Submission = Record<string, unknown> & { tier: Tier; separateOpening: boolean };
-type Draft = { idea?:string; narration?:string; sound?:string; thumbs?:string[]; maximumCost?:number; cuts?:number[]; scenes?:string[]; titles?:string[]; reviewKey: string; prompt: string; opening?: string; source: string };
+type Draft = { craft?:{camera:string; lighting:string; transition:string; continuity:string; soundCue:string}; proof?:string; idea?:string; narration?:string; sound?:string; thumbs?:string[]; maximumCost?:number; cuts?:number[]; scenes?:string[]; titles?:string[]; reviewKey: string; prompt: string; opening?: string; source: string };
 type State = {
   smartDirector?:boolean;
+  aiDirector?:boolean;
   promptReview?: boolean;
   products?: ContextItem[];
   conversations?: ContextItem[];
@@ -101,7 +102,8 @@ export function VideoStudio({
   const originals = (data?.takes ?? []).filter(take=>take.businessId===business && ["5","8","10"].includes(take.duration ?? ""));
   const maxPhotos =
     lockProduct || (tier === "basic" && !directed) ? 1 : opt.max;
-  const autoEdit=!!data?.smartDirector && directed && smart;
+  const canDirect=tier==="basic" || data?.aiDirector===true;
+  const autoEdit=!!data?.smartDirector && directed && smart && canDirect;
   const autoNarrate=autoEdit && suggestVoice && tier==="premium" && audio && !recording && !voiceover.trim();
   const scripted = !!recording || (audio && tier === "premium");
   function changeMode(images: boolean) {
@@ -184,7 +186,7 @@ export function VideoStudio({
         separateOpening &&
         !lockProduct &&
         (tier === "professional" || tier === "premium"),
-      directed, smartDirector:autoEdit, autoNarrate,
+      directed, smartDirector:autoEdit, autoNarrate, planWithAI:autoEdit && tier!=="basic",
       soundtrack: directed && soundtrack,
       language: ar ? "ar" : "en",
       clips: directed ? clips : [],
@@ -349,6 +351,22 @@ export function VideoStudio({
       {review ? (
         <fieldset disabled={busy} className="panel grid gap-4 rounded-3xl p-5">
           <h2 className="text-xl">{review.idea || t("Review video prompt", "مراجعة برومبت الفيديو")}</h2>
+          {review.proof && <div className="grid gap-1">
+            <h3 className={gold}>{t("What the viewer will see","كيف تظهر فائدة المنتج؟")}</h3>
+            <p dir="auto">{review.proof}</p>
+            <p className="text-sm">{t("One continuous shot. The timings below guide the edit. Review the offer, facts and voice before approval.","لقطة متصلة. التوقيت أدناه للمونتاج. راجع المعلومات والعرض والتعليق قبل الموافقة.")}</p>
+          </div>}
+          {review.craft && <details className="rounded-xl border border-[var(--line)] p-3 text-sm">
+            <summary className={gold}>{t("Camera, lighting and effects","التصوير والإضاءة والمؤثرات")}</summary>
+            <dl className="mt-3 grid gap-2">
+              {[[t("Camera","الكاميرا"),review.craft.camera],
+                [t("Lighting","الإضاءة"),review.craft.lighting],
+                [t("Transition","الانتقال"),review.craft.transition],
+                [t("Keep consistent","عناصر ثابتة"),review.craft.continuity],
+                [t("Sound cue","المؤثر الصوتي"),review.craft.soundCue]].map(([label,line])=>line &&
+                  <div key={label}><dt className={gold}>{label}</dt><dd dir="auto">{line}</dd></div>)}
+            </dl>
+          </details>}
           {review.sound && <p className="text-sm">{review.sound}</p>}
           {review.narration && <p dir="auto" className="border-s-2 border-current ps-3">{review.narration}</p>}
           {review.maximumCost!==undefined && <p className={gold}>{t("Maximum","الحد الأقصى")} · ${review.maximumCost.toFixed(3)}</p>}
@@ -481,14 +499,16 @@ export function VideoStudio({
                 setRefs((prev) => prev.slice(0, 1));
             }}
           />{" "}
-          {t("Automatic four-scene edit", "مونتاج تلقائي بأربعة مشاهد")}
+          {t("Automatic editing and titles", "مونتاج وعناوين تلقائية")}
         </label>
         {directed && data.smartDirector && <div className="grid gap-1 rounded-xl border border-[var(--line)] p-3">
           <label className="flex items-center gap-2 font-medium">
-            <input type="checkbox" checked={smart} onChange={e=>setSmart(e.target.checked)}/>
+            <input type="checkbox" disabled={!canDirect} checked={smart && canDirect} onChange={e=>setSmart(e.target.checked)}/>
             {t("Smart director","المخرج الإعلاني الذكي")}
           </label>
-          {smart && <small>{t("Select your media. Review the story, shots, sound and cost before creation.","اختر المواد وراجع الفكرة واللقطات والصوت والتكلفة قبل الإنشاء.")}</small>}
+          {!canDirect ? <small>{t("AI direction is unavailable. Choose a product or enter your idea for manual review.","المخرج غير متاح حاليًا. اختر منتجًا أو أدخل فكرتك للمراجعة اليدوية.")}</small>
+            : smart && <small>{tier==="basic" ? t("Edit your own media locally.","مونتاج من موادك الموجودة.")
+            : t("Prepare a concept with OpenAI using your brief, relevant business details and selected photos. Video generation needs separate price approval.","يستخدم OpenAI فكرتك ومعلومات النشاط ذات الصلة والصور التي تختارها لإعداد الخطة. توليد الفيديو يحتاج موافقة منفصلة على السعر.")}</small>}
         </div>}
         {directed && (
           <>
@@ -907,7 +927,7 @@ export function VideoStudio({
         >
           {busy
             ? "…"
-            : autoEdit ? t("Review director’s plan","مراجعة خطة المخرج") : tier === "basic"
+            : autoEdit && tier!=="basic" ? t("Plan with OpenAI", "إعداد الفكرة مع OpenAI") : autoEdit ? t("Review director’s plan","مراجعة خطة المخرج") : tier === "basic"
               ? t("Create video · Free", "إنشاء فيديو · مجانًا")
               : t("Prepare and review prompt", "إعداد البرومبت ومراجعته")}
         </button>
@@ -940,7 +960,8 @@ export function VideoStudio({
             </p>
             {j.review && (
               <p role="status" className={gold}>
-                {j.review.includes("-") ? t("Check scene","راجع المشهد")+" "+j.review.split("-")[1]+" · "+
+                {j.review.startsWith("blend-") ? t("Check for overlapping images near ","راجع احتمال تداخل صورتين عند الثانية ") + j.review.split("-")[1] + t("s.","") :
+                j.review.includes("-") ? t("Check scene","راجع المشهد")+" "+j.review.split("-")[1]+" · "+
                   (j.review.startsWith("identity") ? t("Compare shape, packaging and colors with the original.","قارن الشكل والتغليف والألوان بالأصل.") :
                   j.review.startsWith("empty") ? t("The subject may be missing.","قد يكون المنتج غائبًا.") : t("Check for still shots.","تحقق من الحركة.")) :
                   j.review === "motion"

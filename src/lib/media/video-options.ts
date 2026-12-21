@@ -201,6 +201,7 @@ type Direction = {
   goal?: string;
   avoid?: string;
   distinct?: boolean;
+  automatic?: boolean;
 };
 
 // Rotate the story after completed ads, never between quote and approval.
@@ -225,18 +226,22 @@ function actionFor(subject: string) {
   return "Show real use with physical contact or a software interaction from input to result.";
 }
 
+export function voiceDirection(s: VideoSpec, localMusic=false) {
+  const voiceStyle = [
+    s.speaker === "female" ? "adult female voice" : s.speaker === "male" ? "adult male voice" : "",
+    ({gulf:"Gulf Arabic",jordan:"Jordanian Arabic",egypt:"Egyptian Arabic",msa:"Modern Standard Arabic"} as Record<string,string>)[s.dialect] ?? "",
+  ].filter(Boolean).join(", ");
+  return s.voiceover && !s.recorded
+    ? (voiceStyle ? "Voice direction: " + voiceStyle + ". " : "") + 'Speak exactly once in the original language, no translation, clear natural voice' + (localMusic ? ' without backing music: ' + s.voiceover : ' over soft music: “' + s.voiceover + '”.')
+    : "";
+}
+
 export function commercialDirection(s: VideoSpec, context: Direction = { previous: 0 }) {
   const count = s.references.length;
   const start = s.duration === 5 ? 1 : 2;
   const end = s.duration - start;
   const style = s.style === "auto" ? chooseStyle(s.prompt + " " + s.headline) : s.style;
-  const voiceStyle = [
-    s.speaker === "female" ? "adult female voice" : s.speaker === "male" ? "adult male voice" : "",
-    ({gulf:"Gulf Arabic",jordan:"Jordanian Arabic",egypt:"Egyptian Arabic",msa:"Modern Standard Arabic"} as Record<string,string>)[s.dialect] ?? "",
-  ].filter(Boolean).join(", ");
-  const narration = s.voiceover && !s.recorded
-    ? (voiceStyle ? "Voice direction: " + voiceStyle + ". " : "") + 'Speak exactly once in the original language, no translation, clear natural voice over soft music: “' + s.voiceover + '”.'
-    : "";
+  const narration = voiceDirection(s);
   if (s.lockProduct) {
     // The identity layer never leaves our renderer. A clean plate avoids a second product.
     return [
@@ -252,7 +257,7 @@ export function commercialDirection(s: VideoSpec, context: Direction = { previou
     style && directions[style],
     narration,
     `Original ${s.aspect} commercial. Follow the customer's brief. Invent a new setting and action, never replay a still ad.`,
-    s.prompt && `Customer direction: ${s.prompt}`,
+    s.prompt && (context.automatic ? `Advertised subject: ${s.prompt}` : `Customer direction: ${s.prompt}`),
     count > 0 && (s.tier === "premium"
       ? `Use ${count === 1 ? "the photo" : `all ${count} images`} for identity and depth, not a slideshow.`
       : "Move out of the supplied opening frame immediately."),

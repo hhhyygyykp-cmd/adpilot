@@ -65,11 +65,34 @@ async function sample(bytes: Buffer, expected: number) {
     await rm(dir, { recursive: true, force: true });
   }
 }
+// Only fill symmetric, near-black bars present throughout the whole clip.
+// Never zoom through a product edge or crop to an estimated aspect ratio.
+export function matteRows(data:Buffer) {
+  const size=40*40*3;
+  if(data.length<size*8 || data.length%size)return 0;
+  function edge(bottom:boolean){
+    for(let y=0;y<7;y++) {
+      const line=(bottom ? 39-y:y)*40*3;
+      let brightest=0;
+      for(let i=line;i<data.length;i+=size)
+        for(let j=i;j<i+120;j++)brightest=Math.max(brightest,data[j]);
+      if(brightest>6)return brightest>32?y:0;
+    }
+    return 0;
+  }
+  const top=edge(false),bottom=edge(true);
+  return top===bottom && top>=2 ? top:0;
+}
+
 export async function busyBands(bytes: Buffer, cuts: number[]) {
+  return (await footageLayout(bytes,cuts)).bands;
+}
+
+export async function footageLayout(bytes: Buffer, cuts: number[]) {
   const data = await sample(bytes, Math.ceil(cuts[cuts.length - 1] * 4)).catch(
     () => Buffer.alloc(0),
   );
-  return cuts.slice(1).map((until, index) => {
+  const bands=cuts.slice(1).map((until, index) => {
     const start = cuts[index],
       size = 40 * 40 * 3;
     const offset =
@@ -95,7 +118,40 @@ export async function busyBands(bytes: Buffer, cuts: number[]) {
     }
     return { top: detail(3), bottom: detail(30) };
   });
+  return {bands,matte:matteRows(data),blend:blendTime(data)};
 }
+// A sustained whole-frame blend can show the product at two different positions.
+// Flag it for review, never infer object count or automatically buy a retake.
+// Same 4 Hz 40x40 RGB samples as the final motion check. Ignore outer titles.
+export function blendTime(pixels: Buffer) {
+  const size = 40*40*3;
+  let prior = false;
+  for (let frame=2;frame+2<pixels.length/size;frame++) {
+    let edges=0, center=0, edgeMix=0, centerMix=0;
+    for (let y=4;y<36;y++) for (let x=3;x<37;x++) {
+      const offset=frame*size+(y*40+x)*3;
+      const mean = (i:number)=>(pixels[i]+pixels[i+1]+pixels[i+2])/3;
+      const a=mean(offset-2*size), b=mean(offset+2*size);
+      if (Math.abs(b-a)<=30) continue;
+      const fraction=(mean(offset)-a)/(b-a);
+      const blended=Number(fraction>.12 && fraction<.88);
+      if (x>=12 && x<28 && y>=9 && y<31) {
+        center++;
+        centerMix+=blended;
+      } else {
+        edges++;
+        edgeMix+=blended;
+      }
+    }
+    // Uniform fades and flashes change both regions at the same rate.
+    const candidate=edges>=300 && center>=130 && edgeMix>edges*.72 && centerMix>center*.4 &&
+      edgeMix/edges-centerMix/center>.08;
+    if (candidate && prior) return frame/4;
+    prior=candidate;
+  }
+  return undefined;
+}
+
 export async function inspectEdit(bytes: Buffer, s: VideoSpec, approved?: ShotPlan) {
   const plan = approved ?? {
     cuts: [0, .25, .5, .75, 1].map(fraction => fraction * s.duration),
@@ -163,6 +219,10 @@ export async function inspectEdit(bytes: Buffer, s: VideoSpec, approved?: ShotPl
     if (beat.empty>=beat.frames*.75) return "empty-"+(i+1);
     if (beat.drift>=beat.frames*.8) return "identity-"+(i+1);
     if (s.tier!=="basic" && !s.lockProduct && i<3 && beat.still===beat.frames) return "motion-"+(i+1);
+  }
+  if (approved?.aiDirected && !s.lockProduct) {
+    const blend=blendTime(pixels);
+    if (blend!==undefined) return "blend-"+blend.toFixed(2);
   }
   if (still > expected * 0.52) return "motion";
   if (seen > 0 && match / seen < 0.015) return "color";

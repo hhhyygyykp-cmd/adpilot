@@ -6,6 +6,7 @@ import SwiftUI
 private struct VideoMenu: Decodable {
   struct ContextItem: Decodable, Identifiable { let id, businessId, label: String }
   let smartDirector: Bool?
+  let aiDirector: Bool?
   let promptReview: Bool?
   let products, conversations: [ContextItem]?
   struct Workspace: Decodable, Identifiable { let id, name: String }
@@ -122,12 +123,16 @@ private struct VideoStudio: View {
       return copy("Shorten the narration", "اختصر نص التعليق") + " · \(voiceover.utf16.count)/\(duration * 18)"
     }
   }
+  private struct Craft: Decodable {
+    let camera, lighting, transition, continuity, soundCue: String
+  }
   private struct Draft: Decodable {
+    let craft: Craft?
     let prompt, reviewKey: String
     let cuts: [Double]?
     let scenes, titles: [String]?
     let opening: String?
-    let idea, sound, narration: String?
+    let idea, sound, narration, proof: String?
     let thumbs: [String]?
     let maximumCost: Double?
   }
@@ -155,7 +160,8 @@ private struct VideoStudio: View {
   @State private var clipStart = 0
   @State private var smart = true
   @State private var suggestVoice = true
-  private var autoEdit: Bool { smart && directed && menu?.smartDirector == true }
+  private var canDirect: Bool { tier == "basic" || menu?.aiDirector == true }
+  private var autoEdit: Bool { smart && directed && canDirect && menu?.smartDirector == true }
   private var autoNarrate: Bool { autoEdit && suggestVoice && tier == "premium" && audio && recording == nil && voiceover.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty }
   @State private var directed = true
   @State private var soundtrack = true
@@ -443,7 +449,8 @@ private struct VideoStudio: View {
             .alert(copy("Scene plan", "تسلسل المشاهد"), isPresented: Binding(get: { !previewText.isEmpty }, set: { if !$0 { previewText = "" } })) { Button(copy("Done", "تم")) { previewText = "" } } message: { Text(previewText) }
         }
         AppButton(
-          autoEdit ? copy("Review director’s plan","مراجعة خطة المخرج") : tier == "basic"
+          autoEdit && tier != "basic" ? copy("Plan with OpenAI","إعداد الفكرة مع OpenAI") :
+            autoEdit ? copy("Review director’s plan","مراجعة خطة المخرج") : tier == "basic"
             ? copy("Create video · Free", "إنشاء فيديو · مجاناً")
             : copy("Prepare and review prompt", "إعداد البرومبت ومراجعته"), isLoading: busy,
           isEnabled: !busy && missing(state) == nil
@@ -605,7 +612,7 @@ private struct VideoStudio: View {
   }
   @ViewBuilder private func editControls(_ state: VideoMenu) -> some View {
     if let takes = state.takes {
-      Toggle(copy("Automatic four-scene edit", "مونتاج تلقائي بأربعة مشاهد"), isOn: $directed)
+      Toggle(copy("Automatic editing and titles", "مونتاج وعناوين تلقائية"), isOn: $directed)
         .onChange(of: directed) { _, enabled in
           clips = []
           separateOpening = false
@@ -614,9 +621,13 @@ private struct VideoStudio: View {
           if !enabled && tier == "basic" { references = Array(references.prefix(1)) }
         }
       if directed && state.smartDirector == true {
-        Toggle(copy("Smart director","المخرج الإعلاني الذكي"),isOn:$smart)
-        if smart {
-          Text(copy("Select your media. Review the story, shots, sound and cost before creation.","اختر المواد وراجع الفكرة واللقطات والصوت والتكلفة قبل الإنشاء.")).appFont(.caption)
+        if canDirect {
+          Toggle(copy("Smart director","المخرج الإعلاني الذكي"),isOn:$smart)
+          if smart && tier != "basic" {
+            Text(copy("Prepare a concept with OpenAI using your brief, relevant business details and selected photos. Video generation needs separate price approval.","يستخدم OpenAI فكرتك ومعلومات النشاط ذات الصلة والصور التي تختارها لإعداد الخطة. توليد الفيديو يحتاج موافقة منفصلة على السعر.")).appFont(.caption)
+          }
+        } else {
+          Text(copy("AI direction is unavailable. Choose a product or enter your idea for manual review.","المخرج غير متاح حاليًا. اختر منتجًا أو أدخل فكرتك للمراجعة اليدوية.")).appFont(.caption)
         }
       }
       if directed {
@@ -682,8 +693,31 @@ private struct VideoStudio: View {
       offer = ""
     }
   }
+  @ViewBuilder private func craftLine(_ label: String, _ value: String) -> some View {
+    if !value.isEmpty {
+      VStack(alignment: .leading, spacing: 4) {
+        Text(label).appFont(.caption).foregroundStyle(AppColor.primary)
+        Text(value).appFont(.secondary)
+      }
+    }
+  }
+
   @ViewBuilder private func reviewControls(_ proposal: Draft) -> some View {
     Section(proposal.idea ?? copy("Review video prompt", "مراجعة برومبت الفيديو")) {
+      if let proof = proposal.proof {
+        Text(copy("What the viewer will see","كيف تظهر فائدة المنتج؟")).bold()
+        Text(proof)
+        Text(copy("One continuous shot. The timings below guide the edit. Review the offer, facts and voice before approval.","لقطة متصلة. التوقيت أدناه للمونتاج. راجع المعلومات والعرض والتعليق قبل الموافقة.")).appFont(.caption)
+      }
+      if let craft = proposal.craft {
+        DisclosureGroup(copy("Camera, lighting and effects","التصوير والإضاءة والمؤثرات")) {
+          craftLine(copy("Camera","الكاميرا"), craft.camera)
+          craftLine(copy("Lighting","الإضاءة"), craft.lighting)
+          craftLine(copy("Transition","الانتقال"), craft.transition)
+          craftLine(copy("Keep consistent","عناصر ثابتة"), craft.continuity)
+          craftLine(copy("Sound cue","المؤثر الصوتي"), craft.soundCue)
+        }
+      }
       if let sound = proposal.sound { Text(sound).appFont(.secondary) }
       if let voice = proposal.narration, !voice.isEmpty { Text(voice).bold() }
       if let maximum = proposal.maximumCost {
@@ -772,6 +806,7 @@ private struct VideoStudio: View {
     if directed && menu?.takes != nil {
       body["directed"] = true
       body["smartDirector"] = autoEdit
+      body["planWithAI"] = autoEdit && tier != "basic"
       body["autoNarrate"] = autoNarrate
       body["separateOpening"] = separateOpening
       body["soundtrack"] = soundtrack
@@ -920,7 +955,9 @@ private struct StudioResult: View {
         )
       }
       if let review = job.review, !review.isEmpty {
-        if let n = review.split(separator:"-").last, review.contains("-") {
+        if review.hasPrefix("blend-") {
+          Text(copy("Check for overlapping images near ","راجع احتمال تداخل صورتين عند الثانية ") + String(review.dropFirst(6)) + copy("s.","")).appFont(.caption)
+        } else if let n = review.split(separator:"-").last, review.contains("-") {
           Text(copy("Check scene ","راجع المشهد ") + String(n) + " · " +
                (review.hasPrefix("identity") ? copy("Compare shape, packaging and colors with the original.","قارن الشكل والتغليف والألوان بالأصل.") :
                 review.hasPrefix("empty") ? copy("The subject may be missing.","قد يكون المنتج غائبًا.") : copy("Check for still shots.","تحقق من الحركة."))).appFont(.caption)

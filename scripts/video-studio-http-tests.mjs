@@ -8,8 +8,19 @@ test(
   "native video requests: upload, free render, leave/reopen, download and approval only",
   { timeout: 150000 },
   async (t) => {
+    const studio = randomUUID();
     const server = await startLocalHttpTestServer({
-      openAIOnly: true,
+      seed: async (query, owner) => {
+        await query(
+          "insert into businesses(id,customer_id,name,products_services,target_customers) values($1,$2,'Example Studio',$3,'everyone')",
+          [
+            studio,
+            owner,
+            "an AI advertising app that helps small businesses turn a short brief into image ads, short videos, and social posts.",
+          ],
+        );
+      },
+      openAIOnly: true, mockMedia:true, mockDirector:true,
       manualInstagram: true,
     });
     t.after(() => server.stop());
@@ -21,8 +32,7 @@ test(
             "x-csrf-token": session.csrf,
           }
         : {};
-      if (body && !(body instanceof FormData))
-        headers["content-type"] = "application/json";
+      if (body && !(body instanceof FormData)) headers["content-type"] = "application/json";
       const res = await fetch(server.origin + url, {
         method: body ? "POST" : "GET",
         headers,
@@ -32,6 +42,79 @@ test(
       assert.equal(res.status, expected, url + " " + raw.slice(0, 140));
       return JSON.parse(raw);
     }
+    await t.test(
+      "Premium, empty prompt: review a brief-to-ad demo without provider access",
+      async () => {
+        const user = await call("/api/auth/login", null, {
+          email: "demo@adpilot.local",
+          password: "DemoPass123",
+        });
+        const body = {
+          tier: "premium",
+          duration: 8,
+          resolution: "1080p",
+          aspect: "9:16",
+          directed: true,
+          smartDirector: true, planWithAI:true,
+          soundtrack: true,
+          style: "auto",
+          language: "ar",
+          inputMode: "text",
+          references: [],
+          requestKey: randomUUID(),
+          businessId: studio,
+          headline: "",
+          prompt: "",
+          offer: "",
+          audio: false,
+          adContact: { method: "none", value: "", remember: false },
+          draftOnly: true,
+        };
+        await call(path,user,{...body,planWithAI:undefined},409);
+        assert.deepEqual(await server.directedBriefs(),[]);
+        const draft = await call(path, user, body);
+        assert.equal(draft.source, "store");
+        assert.match(draft.prompt, /continuous commercial shot/);
+        assert.match(draft.prompt, /wristwatch/);
+        assert.match(draft.proof,/الساعة/);
+        assert.ok(draft.craft.transition && draft.craft.continuity);
+        for(const key of ["transition","continuity","camera","lighting"])
+          assert.ok(draft.prompt.includes(draft.craft[key]));
+        assert.equal(draft.craft.soundCue,"");
+        assert.doesNotMatch(
+          draft.prompt,
+          /Customer direction|If unspecified|Show a software interaction|everyone|short videos, a /,
+        );
+        assert.match(draft.titles[0], /ساعة يد/);
+        assert.match(draft.titles[2], /إعلانك/);
+        assert.equal(draft.narration, "");
+        assert.equal(draft.maximumCost, 0.8);
+        assert.ok(draft.reviewKey && !draft.quoteId);
+        assert.equal((await call(path, user, body)).reviewKey, draft.reviewKey);
+        const [evidence]=await server.directedBriefs();
+        assert.equal((await server.directedBriefs()).length,1);
+        assert.match(evidence.subject,/and social posts/);
+        assert.equal(evidence.brand,"Example Studio");
+        assert.equal(evidence.audience,"");
+        assert.doesNotMatch(JSON.stringify(evidence),/adpilot.local|DemoPass|token|customerId|businessId/);
+        await call(path,user,{...body,audio:true},409);
+        for (const prompt of ["broken","offline"]){
+          const invalid={...body,prompt,requestKey:randomUUID()};
+          await call(path,user,invalid,422);
+          await call(path,user,invalid,409);
+        }
+        assert.equal((await server.directedBriefs()).length,3);
+        const custom = await call(path, user, {
+          ...body,
+          smartDirector:false,planWithAI:false,requestKey:randomUUID(),
+          prompt: "A paper airplane crosses a blue sky",
+        });
+        assert.match(custom.prompt, /Customer direction: A paper airplane/);
+        assert.doesNotMatch(custom.prompt, /griddle|sample commercial/);
+        assert.notEqual(custom.reviewKey, draft.reviewKey);
+        assert.equal((await call(path, user)).jobs.length, 0);
+      },
+    );
     const register = (name) =>
       call(
         "/api/auth/register",
@@ -124,7 +207,7 @@ test(
     await call(path,owner,{...consent,headline:"Changed"},409);
     await call(path,other,{...consent},404);
     assert.equal((await call(path,owner)).jobs.length,0);
-    const voiceDraft=await call(path,owner,{...proposal,smartDirector:true,autoNarrate:true,dialect:"jordan",speaker:"female"});
+    const voiceDraft=await call(path,owner,{...proposal,smartDirector:true,planWithAI:true,autoNarrate:true,dialect:"jordan",speaker:"female"});
     assert.ok(voiceDraft.narration && voiceDraft.prompt.includes(voiceDraft.narration));
     assert.ok(!voiceDraft.opening.includes(voiceDraft.narration));
     assert.ok(voiceDraft.maximumCost>1.2);

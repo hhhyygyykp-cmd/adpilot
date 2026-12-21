@@ -46,7 +46,7 @@ async function releaseLock() {
 }
 
 /** Isolated local AdPilot for HTTP tests. No provider keys and no production database. */
-export async function startLocalHttpTestServer({mockTextImages = false, mockMedia = false, mockStudio = false, mockAssistant = false, openAIOnly = false, manualInstagram = false, seed} = {}) {
+export async function startLocalHttpTestServer({mockTextImages = false, mockMedia = false, mockStudio = false, mockDirector = false, mockAssistant = false, openAIOnly = false, manualInstagram = false, seed} = {}) {
   await acquireLock();
   const dir = await mkdtemp(path.join(tmpdir(), "adpilot-http-test."));
   let server;
@@ -76,14 +76,25 @@ export async function startLocalHttpTestServer({mockTextImages = false, mockMedi
         };
       `);
     }
+    if (mockDirector && !mockMedia) throw Error("Director tests need the offline network guard");
     if (mockMedia) {
+      await cp(path.join(repo,"scripts/fixtures/video-director.mjs"),path.join(dir,"video-director.mjs"));
       await writeFile(path.join(dir,"provider-credit.json"), "10");
       await writeFile(path.join(dir,"offline-media.mjs"),`
-        import { readFile } from "node:fs/promises";
+        import { appendFile, readFile } from "node:fs/promises";
+        import { fixtureStory } from "./video-director.mjs";
         const original = globalThis.fetch;
         globalThis.fetch = async (input,init) => {
           const url = new URL(input.url ?? input);
           if (url.hostname === "127.0.0.1" || url.hostname === "localhost") return original(input,init);
+          if (url.href === "https://api.openai.com/v1/chat/completions" && process.env.ADPILOT_VIDEO_DIRECTOR_ENABLED === "1") {
+            const request=JSON.parse(init.body);
+            if (!request.response_format?.json_schema?.strict || request.store!==false) throw Error("Invalid story request");
+            const data=JSON.parse(request.messages[1].content[0].text);
+            await appendFile("mock-director.log", JSON.stringify(data)+"\\n");
+            if (data.subject === "offline") return Response.json({},{status:503});
+            return Response.json({choices:[{finish_reason:"stop",message:{content:JSON.stringify(fixtureStory(data))}}]});
+          }
           if (url.href === "https://api.fal.ai/v1/account/billing?expand=credits" &&
               (init?.method ?? input.method ?? "GET") === "GET") {
             const balance = JSON.parse(await readFile("provider-credit.json", "utf8"));
@@ -132,6 +143,7 @@ export async function startLocalHttpTestServer({mockTextImages = false, mockMedi
         } : {}),
         ...(mockTextImages ? {NODE_OPTIONS:"--import=./mock-images.mjs",OPENAI_API_KEY:"offline-only",
           ADPILOT_SUNBURST_TEXT_IMAGES:"1",ADPILOT_OPENAI_ONLY:"1"} : {}),
+        ...(mockDirector ? {ADPILOT_VIDEO_DIRECTOR_ENABLED:"1",OPENAI_API_KEY:"offline-only"} : {}),
         ...(mockMedia && mockStudio ? {ADPILOT_VIDEO_ENABLED:"1",ADPILOT_VIDEO_FAL_KEY:"mock:offline"} : {}),
         ...(mockMedia ? {NODE_OPTIONS:"--import=./offline-media.mjs",FAL_KEY:"offline:fixture"} : {}),
         NODE_ENV: "development",
@@ -152,6 +164,10 @@ export async function startLocalHttpTestServer({mockTextImages = false, mockMedi
     }
     return {
       origin,
+      async directedBriefs() {
+        const content=await readFile(path.join(dir,"mock-director.log"),"utf8").catch(()=>"");
+        return content.split("\n").filter(Boolean).map(line=>JSON.parse(line));
+      },
       async mockImages() {
         if (!mockTextImages) throw Error("Mock images disabled");
         const log = await readFile(path.join(dir,"mock-images.log"),"utf8").catch(e => {
