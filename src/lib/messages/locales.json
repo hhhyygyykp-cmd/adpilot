@@ -1,5 +1,10 @@
 {
   "ar": {
+    "Smart director": "المخرج الإعلاني الذكي",
+    "Select your media. Review the story, shots, sound and cost before creation.": "اختر المواد وراجع الفكرة واللقطات والصوت والتكلفة قبل الإنشاء.",
+    "Review director’s plan": "مراجعة خطة المخرج",
+    "Approve edit · Free": "اعتماد المونتاج مجانًا",
+    "Suggest narration for approval": "اقتراح تعليق صوتي للموافقة",
     "Art direction": "الإخراج البصري",
     "Art direction and image quote": "الإخراج البصري وتكلفة الصورة",
     "Photography": "التصوير",
@@ -114,6 +119,11 @@
     "Too many accounts created from this network. Try again later.": "تجاوزت هذه الشبكة حد التسجيل. حاول لاحقًا."
   },
   "zh": {
+    "Smart director": "智能导演",
+    "Select your media. Review the story, shots, sound and cost before creation.": "选择素材，在制作前查看创意、镜头、声音和费用。",
+    "Review director’s plan": "预览导演方案",
+    "Approve edit · Free": "确认免费剪辑",
+    "Suggest narration for approval": "提供旁白供审核",
     "Art direction": "视觉指导",
     "Art direction and image quote": "视觉指导和图片报价",
     "Photography": "摄影风格",
@@ -1181,6 +1191,11 @@
     "— means no recorded quote or no settled charge yet.": "即未注册的提款或未收费的费用。"
   },
   "es": {
+    "Smart director": "Director inteligente",
+    "Select your media. Review the story, shots, sound and cost before creation.": "Elige el material y revisa la idea, las tomas, el sonido y el coste antes de crear.",
+    "Review director’s plan": "Revisar el plan de dirección",
+    "Approve edit · Free": "Aprobar montaje gratis",
+    "Suggest narration for approval": "Sugerir narración para revisar",
     "Art direction": "Dirección de arte",
     "Art direction and image quote": "Dirección de arte y presupuesto de imagen",
     "Photography": "Fotografía",
@@ -2248,6 +2263,11 @@
     "— means no recorded quote or no settled charge yet.": "- significa que no hay cuota registrada ni cargas fijadas aún."
   },
   "fr": {
+    "Smart director": "Réalisation intelligente",
+    "Select your media. Review the story, shots, sound and cost before creation.": "Sélectionnez vos médias et vérifiez le scénario, les plans, le son et le coût avant la création.",
+    "Review director’s plan": "Vérifier le scénario",
+    "Approve edit · Free": "Valider le montage gratuit",
+    "Suggest narration for approval": "Proposer une narration à valider",
     "Art direction": "Direction artistique",
     "Art direction and image quote": "Direction artistique et devis image",
     "Photography": "Photographie",
@@ -3315,6 +3335,11 @@
     "— means no recorded quote or no settled charge yet.": "- signifie qu'il n'y a pas de quota enregistrée ou de frais non réglés encore."
   },
   "ur": {
+    "Smart director": "ذہین ہدایت کار",
+    "Select your media. Review the story, shots, sound and cost before creation.": "مواد منتخب کریں۔ بنانے سے پہلے خیال، مناظر، آواز اور قیمت دیکھیں۔",
+    "Review director’s plan": "منصوبہ دیکھیں",
+    "Approve edit · Free": "مفت تدوین منظور کریں",
+    "Suggest narration for approval": "منظوری کے لیے بیانیہ تجویز کریں",
     "Art direction": "بصری انداز",
     "Art direction and image quote": "بصری انداز اور تصویر کی قیمت",
     "Photography": "فوٹو گرافی",

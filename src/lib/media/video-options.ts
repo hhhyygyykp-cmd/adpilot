@@ -120,10 +120,15 @@ export function videoSpec(b: Record<string, unknown>, drafting = false) {
       (recorded && audio) || (!style && (recorded || lockProduct || voiceover)) ||
       (voiceover && !recorded && (!audio || tier !== "premium")))
     throw Error("Invalid voice or product mode");
+  const smartDirector = b.smartDirector ?? false;
+  const autoNarrate = b.autoNarrate ?? false;
+  if (typeof smartDirector !== "boolean" || typeof autoNarrate !== "boolean" ||
+      (smartDirector && !directed) || (autoNarrate && (!smartDirector || tier!=="premium" || !audio || recorded)))
+    throw Error("Invalid director settings");
   const dialect = b.dialect ?? "auto", speaker = b.speaker ?? "auto";
   if (typeof dialect !== "string" || !["auto","gulf","jordan","egypt","msa"].includes(dialect) ||
       typeof speaker !== "string" || !["auto","female","male"].includes(speaker) ||
-      ((dialect !== "auto" || speaker !== "auto") && (!voiceover || recorded || tier !== "premium" || !audio)))
+      ((dialect !== "auto" || speaker !== "auto") && ((!voiceover && !autoNarrate) || recorded || tier !== "premium" || !audio)))
     throw Error("Invalid voice direction");
   const clipStart = b.clipStart ?? 0;
   if (typeof clipStart !== "number" || !Number.isInteger(clipStart) || clipStart < 0 ||
@@ -162,6 +167,7 @@ export function videoSpec(b: Record<string, unknown>, drafting = false) {
             : 100;
   return {
     tier,
+    smartDirector: smartDirector || undefined, autoNarrate: autoNarrate || undefined,
     baseTake: baseTake?.toLowerCase(),
     style, lockProduct, recorded, voiceover, dialect, speaker, clipStart, hook, detailTitle, separateOpening, directed, soundtrack, language, clips: clips.map(id=>id.toLowerCase()),
     businessId: businessId.toLowerCase(),

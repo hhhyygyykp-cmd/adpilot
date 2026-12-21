@@ -59,7 +59,7 @@ export async function studioState(customer: string, personal: boolean) {
   );
   return {
     businesses,
-    promptReview: true,
+    promptReview: true, smartDirector: true,
     products, conversations,
     sources,
     takes,
@@ -99,15 +99,17 @@ export async function sourceKeys(customer: string, s: VideoSpec) {
   );
   // Resolve the original under the current owner again when the worker resumes.
   // Only an already saved provider take can be edited locally, at its original length.
-  let baseKey: string | undefined;
+  let baseKey: string | undefined, baseAspect:string|undefined, baseLabel:string|undefined;
   if (s.baseTake) {
-    const [source] = await sql<{raw_key:string}>(
-      `select raw_key from video_studio_jobs where customer_id=$1 and business_id=$2 and id=$3
+    const [source] = await sql<{raw_key:string;aspect:string;headline:string}>(
+      `select raw_key, spec->>'aspect' as aspect,spec->>'headline' as headline from video_studio_jobs where customer_id=$1 and business_id=$2 and id=$3
         and status='ready' and raw_key is not null and coalesce(spec->>'lockProduct','false')<>'true'
         and spec->>'duration'=$4`,
       [customer,s.businessId,s.baseTake,String(s.duration)]);
     if (!source) throw new SpendingError("Clip unavailable.",404);
     baseKey = source.raw_key;
+    baseAspect=source.aspect;
+    baseLabel=source.headline;
   }
   const takeKeys = await Promise.all(
     s.clips.map(async (id) => {
@@ -120,8 +122,8 @@ export async function sourceKeys(customer: string, s: VideoSpec) {
     }),
   );
   return {
-    takeKeys, baseKey,
-    labels: files.map((f) => f.label || ""),
+    takeKeys, baseKey, baseAspect,
+    labels: baseLabel ? [baseLabel] : files.map((f) => f.label || ""),
     keys: files.map((file) => file.storage_key),
     name: business.name,
     category: business.category,

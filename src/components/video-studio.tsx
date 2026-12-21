@@ -27,8 +27,9 @@ type Job = {
 };
 type ContextItem = { id: string; businessId: string; label: string };
 type Submission = Record<string, unknown> & { tier: Tier; separateOpening: boolean };
-type Draft = { cuts?:number[]; scenes?:string[]; titles?:string[]; reviewKey: string; prompt: string; opening?: string; source: string };
+type Draft = { idea?:string; narration?:string; sound?:string; thumbs?:string[]; maximumCost?:number; cuts?:number[]; scenes?:string[]; titles?:string[]; reviewKey: string; prompt: string; opening?: string; source: string };
 type State = {
+  smartDirector?:boolean;
   promptReview?: boolean;
   products?: ContextItem[];
   conversations?: ContextItem[];
@@ -65,6 +66,8 @@ export function VideoStudio({
   const [refs, setRefs] = useState<string[]>([]);
   const [usePhotos, setUsePhotos] = useState(false);
   const [separateOpening, setOpening] = useState(false);
+  const [smart,setSmart]=useState(true);
+  const [suggestVoice,setSuggestVoice]=useState(true);
   const [directed, setDirected] = useState(true),
     [soundtrack, setSoundtrack] = useState(true),
     [clips, setClips] = useState<string[]>([]);
@@ -98,6 +101,8 @@ export function VideoStudio({
   const originals = (data?.takes ?? []).filter(take=>take.businessId===business && ["5","8","10"].includes(take.duration ?? ""));
   const maxPhotos =
     lockProduct || (tier === "basic" && !directed) ? 1 : opt.max;
+  const autoEdit=!!data?.smartDirector && directed && smart;
+  const autoNarrate=autoEdit && suggestVoice && tier==="premium" && audio && !recording && !voiceover.trim();
   const scripted = !!recording || (audio && tier === "premium");
   function changeMode(images: boolean) {
     setBaseTake("");
@@ -179,14 +184,14 @@ export function VideoStudio({
         separateOpening &&
         !lockProduct &&
         (tier === "professional" || tier === "premium"),
-      directed,
+      directed, smartDirector:autoEdit, autoNarrate,
       soundtrack: directed && soundtrack,
       language: ar ? "ar" : "en",
       clips: directed ? clips : [],
       clipStart: directed && clips.length && !separateOpening ? Math.min(clipStart,3-clips.length) : 0,
       hook: directed ? hook : "",
       detailTitle: directed ? detailTitle : "",
-      ...(scripted && !recording && voiceover.trim() ? {speaker,dialect}:{}),
+      ...(scripted && !recording && (voiceover.trim() || autoNarrate) ? {speaker,dialect}:{}),
       businessId: business,
       requestKey: crypto.randomUUID(),
       baseTake: baseTake || undefined,
@@ -206,6 +211,13 @@ export function VideoStudio({
       offer,
       adContact: choice,
     };
+    if(autoEdit && tier==="basic") {
+      const plan=await api<Draft>(path,{method:"POST",body:JSON.stringify({...body,previewOnly:true})});
+      if(!plan.reviewKey || plan.maximumCost!==0) throw Error(t("Refresh Studio first.","حدّث الاستوديو أولاً."));
+      setReview({...plan,prompt:"",body});
+      document.getElementById("studio-start")?.scrollIntoView();
+      return;
+    }
     if (preview) {
       const plan = await api<{
         titles: string[];
@@ -336,14 +348,24 @@ export function VideoStudio({
       </div>}
       {review ? (
         <fieldset disabled={busy} className="panel grid gap-4 rounded-3xl p-5">
-          <h2 className="text-xl">{t("Review video prompt", "مراجعة برومبت الفيديو")}</h2>
-          <p className="text-sm">{t("Edit the exact instructions below. Only a separate price approval starts generation.", "عدّل النص الذي سيصل إلى مولّد الفيديو. لن يبدأ التوليد إلا بعد موافقة منفصلة على السعر.")}</p>
+          <h2 className="text-xl">{review.idea || t("Review video prompt", "مراجعة برومبت الفيديو")}</h2>
+          {review.sound && <p className="text-sm">{review.sound}</p>}
+          {review.narration && <p dir="auto" className="border-s-2 border-current ps-3">{review.narration}</p>}
+          {review.maximumCost!==undefined && <p className={gold}>{t("Maximum","الحد الأقصى")} · ${review.maximumCost.toFixed(3)}</p>}
+          {review.body.tier!=="basic" && <>
+          <p className="text-sm">{t("Edit the exact instructions below. Only a separate price approval starts generation.", "عدّل النص الذي سيصل إلى مولّد الفيديو. لن يبدأ التوليد إلا بعد موافقة منفصلة على السعر.")}</p></>}
           {review.scenes && <ol className="grid gap-2 sm:grid-cols-2">
             {review.scenes.map((scene,i)=><li key={i} className="rounded-xl border border-[var(--line)] p-3 text-sm">
+              {review.thumbs?.[i] && <div aria-hidden className="mb-2 h-24 w-24 rounded-lg bg-contain bg-center bg-no-repeat" style={{backgroundImage:"url(data:image/jpeg;base64,"+review.thumbs[i]+")"}}/>}
               <span dir="ltr" className={gold}>{review.cuts?.[i]?.toFixed(1)}–{review.cuts?.[i+1]?.toFixed(1)}s</span>
               <p>{scene}</p>{review.titles?.[i] && <p dir="auto" className="mt-1 font-medium">{review.titles[i]}</p>}
             </li>)}
           </ol>}
+          {review.body.tier==="basic" ?
+            <button type="button" className="rounded-full bg-[var(--gold)] p-3 text-black" disabled={busy}
+              onClick={()=>perform(()=>send({...review.body,approvePlan:true,reviewKey:review.reviewKey}))}>
+              {t("Approve edit · Free","اعتماد المونتاج مجانًا")}
+            </button> : <>
           {review.opening !== undefined && <label>{t("Independent opening","الافتتاحية المستقلة")}
             <textarea dir="auto" className={field} rows={5} maxLength={2000} value={review.opening} onChange={e=>setReview({...review,opening:e.target.value})} />
           </label>}
@@ -355,6 +377,7 @@ export function VideoStudio({
             onClick={()=>perform(()=>send({...review.body, reviewKey:review.reviewKey,approvePrompt:true,approvedPrompt:review.prompt,approvedOpening:review.opening}))}>
             {t("Approve prompt and review price","أوافق على النص وأراجع السعر")}
           </button>
+          </>}
           <button type="button" className={gold} onClick={()=>{setReview(undefined);setError("");}}>{t("Back to settings","العودة للإعدادات")}</button>
         </fieldset>
       ) : !library && <fieldset disabled={busy} className="panel grid gap-4 rounded-3xl p-5">
@@ -460,6 +483,13 @@ export function VideoStudio({
           />{" "}
           {t("Automatic four-scene edit", "مونتاج تلقائي بأربعة مشاهد")}
         </label>
+        {directed && data.smartDirector && <div className="grid gap-1 rounded-xl border border-[var(--line)] p-3">
+          <label className="flex items-center gap-2 font-medium">
+            <input type="checkbox" checked={smart} onChange={e=>setSmart(e.target.checked)}/>
+            {t("Smart director","المخرج الإعلاني الذكي")}
+          </label>
+          {smart && <small>{t("Select your media. Review the story, shots, sound and cost before creation.","اختر المواد وراجع الفكرة واللقطات والصوت والتكلفة قبل الإنشاء.")}</small>}
+        </div>}
         {directed && (
           <>
             {tier==="basic" && originals.length>0 && <label className="grid gap-2 text-sm">
@@ -812,6 +842,10 @@ export function VideoStudio({
             )}
           </p>
         )}
+        {autoEdit && scripted && !recording && !voiceover.trim() && <label>
+          <input type="checkbox" checked={suggestVoice} onChange={e=>setSuggestVoice(e.target.checked)}/>{" "}
+          {t("Suggest narration for approval","اقتراح تعليق صوتي للموافقة")}
+        </label>}
         {scripted && !recording && <div className="grid gap-3 sm:grid-cols-2">
           <label className="grid gap-2 text-sm">{t("Arabic voice direction","لهجة التعليق العربي")}
             <select className={field} value={dialect} onChange={e=>setDialect(e.target.value)}>
@@ -855,7 +889,7 @@ export function VideoStudio({
         {imageMode && !refs.length && (
           <p className="text-sm text-[var(--muted)]">{t("Choose or upload a product photo to continue.", "اختر صورة للمنتج أو ارفعها للمتابعة.")}</p>
         )}
-        {directed && (
+        {directed && !autoEdit && (
           <button
             type="button"
             className={gold}
@@ -873,7 +907,7 @@ export function VideoStudio({
         >
           {busy
             ? "…"
-            : tier === "basic"
+            : autoEdit ? t("Review director’s plan","مراجعة خطة المخرج") : tier === "basic"
               ? t("Create video · Free", "إنشاء فيديو · مجانًا")
               : t("Prepare and review prompt", "إعداد البرومبت ومراجعته")}
         </button>

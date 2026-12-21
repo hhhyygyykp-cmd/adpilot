@@ -4,6 +4,7 @@ import path from "node:path";
 import { renderText } from "./compose-still";
 import { chooseStyle, dimensions, type VideoSpec } from "./video-options";
 import type { ShotPlan } from "./shot-plan";
+import { montageFilter } from "./director-vision";
 import { busyBands } from "./studio-quality";
 import { score } from "./studio-score";
 import { captionCues, pcm } from "./studio-voice";
@@ -186,7 +187,9 @@ export async function studioEdit(
   } else {
     if (!footage) throw Error("Missing footage");
     await file(footage, "mp4");
-    graph.push(
+    if (s.baseTake && plan?.director?.segments) {
+      graph.push(...montageFilter(plan.director.segments,plan.cuts,w,h,plan.color));
+    } else graph.push(
       `[0:v]scale=${w}:${h}:force_original_aspect_ratio=decrease,pad=${w}:${h}:(ow-iw)/2:(oh-ih)/2,fps=30,setsar=1[v0]`,
     );
   }
@@ -239,7 +242,7 @@ export async function studioEdit(
         if (i >= offset && i < offset + takes.length) continue;
         const a = times[i],
           b = times[i + 1],
-          source = photos[i === 3 ? 0 : photoIndex++ % photos.length];
+          source = photos[plan.director?.photos?.[i] ?? (i === 3 ? 0 : photoIndex++ % photos.length)];
         const progress = `min(1,max(0,(t-${a})/${b - a}))`;
         const intro = travel(a, 0.32);
         // The final hero is always made with the customer's own pixels.
@@ -541,7 +544,7 @@ export async function studioEdit(
   if (plan) {
     // Avoid existing title strips on reused footage. Do not stack a second
     // title on a busy frame when both safe areas are occupied.
-    const bands = footage ? await busyBands(footage, plan.cuts) : [];
+    const bands = footage && !plan.director?.segments ? await busyBands(footage, plan.cuts) : [];
     for (const [i, text] of plan.titles.entries()) {
       if (!text) continue;
       const a = plan.cuts[i],
@@ -563,7 +566,8 @@ export async function studioEdit(
         text !== s.offer
       )
         continue;
-      const low =
+      const low = plan.director?.segments && !s.clips.length
+        ? plan.director.segments[i].lower && !s.voiceover && (i!==3 || (!name && !logo)) :
         !s.voiceover &&
         (i !== 3 || (!name && !logo)) &&
         !!band &&

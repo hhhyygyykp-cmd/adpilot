@@ -5,6 +5,7 @@ import SwiftUI
 
 private struct VideoMenu: Decodable {
   struct ContextItem: Decodable, Identifiable { let id, businessId, label: String }
+  let smartDirector: Bool?
   let promptReview: Bool?
   let products, conversations: [ContextItem]?
   struct Workspace: Decodable, Identifiable { let id, name: String }
@@ -126,6 +127,9 @@ private struct VideoStudio: View {
     let cuts: [Double]?
     let scenes, titles: [String]?
     let opening: String?
+    let idea, sound, narration: String?
+    let thumbs: [String]?
+    let maximumCost: Double?
   }
   @State private var prompt = ""
   @State private var context: String
@@ -149,6 +153,10 @@ private struct VideoStudio: View {
   @State private var hook = ""
   @State private var detailTitle = ""
   @State private var clipStart = 0
+  @State private var smart = true
+  @State private var suggestVoice = true
+  private var autoEdit: Bool { smart && directed && menu?.smartDirector == true }
+  private var autoNarrate: Bool { autoEdit && suggestVoice && tier == "premium" && audio && recording == nil && voiceover.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty }
   @State private var directed = true
   @State private var soundtrack = true
   @State private var clips: [String] = []
@@ -429,13 +437,13 @@ private struct VideoStudio: View {
               .multilineTextAlignment(.leading).frame(minHeight: 44)
           }.buttonStyle(.borderless)
         }
-        if directed && state.takes != nil {
+        if directed && !autoEdit && state.takes != nil {
           Button(copy("Preview scene plan · free", "معاينة تسلسل المشاهد مجانًا")) { Task { await prepare(preview: true) } }
             .disabled(busy || missing(state) != nil)
             .alert(copy("Scene plan", "تسلسل المشاهد"), isPresented: Binding(get: { !previewText.isEmpty }, set: { if !$0 { previewText = "" } })) { Button(copy("Done", "تم")) { previewText = "" } } message: { Text(previewText) }
         }
         AppButton(
-          tier == "basic"
+          autoEdit ? copy("Review director’s plan","مراجعة خطة المخرج") : tier == "basic"
             ? copy("Create video · Free", "إنشاء فيديو · مجاناً")
             : copy("Prepare and review prompt", "إعداد البرومبت ومراجعته"), isLoading: busy,
           isEnabled: !busy && missing(state) == nil
@@ -480,6 +488,9 @@ private struct VideoStudio: View {
         recording = nil
         voiceover = ""
       }.buttonStyle(.borderless)
+    }
+    if autoEdit && scripted && recording == nil && voiceover.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty {
+      Toggle(copy("Suggest narration for approval","اقتراح تعليق صوتي للموافقة"),isOn:$suggestVoice)
     }
     if scripted {
       if recording == nil {
@@ -602,6 +613,12 @@ private struct VideoStudio: View {
           if !enabled && duration > 10 { duration = 10 }
           if !enabled && tier == "basic" { references = Array(references.prefix(1)) }
         }
+      if directed && state.smartDirector == true {
+        Toggle(copy("Smart director","المخرج الإعلاني الذكي"),isOn:$smart)
+        if smart {
+          Text(copy("Select your media. Review the story, shots, sound and cost before creation.","اختر المواد وراجع الفكرة واللقطات والصوت والتكلفة قبل الإنشاء.")).appFont(.caption)
+        }
+      }
       if directed {
         DisclosureGroup(copy("Edit scene titles","تعديل عناوين المشاهد")) {
           TextField(copy("Opening · automatic","الافتتاحية · تلقائي"),text:$hook)
@@ -666,19 +683,39 @@ private struct VideoStudio: View {
     }
   }
   @ViewBuilder private func reviewControls(_ proposal: Draft) -> some View {
-    Section(copy("Review video prompt", "مراجعة برومبت الفيديو")) {
+    Section(proposal.idea ?? copy("Review video prompt", "مراجعة برومبت الفيديو")) {
+      if let sound = proposal.sound { Text(sound).appFont(.secondary) }
+      if let voice = proposal.narration, !voice.isEmpty { Text(voice).bold() }
+      if let maximum = proposal.maximumCost {
+        Text(copy("Maximum","الحد الأقصى") + String(format:" $%.3f", maximum)).appFont(.secondary)
+      }
+      if tier != "basic" {
       Text(copy("Edit the exact instructions below. Only a separate price approval starts generation.",
         "عدّل النص الذي سيصل إلى مولّد الفيديو. لن يبدأ التوليد إلا بعد موافقة منفصلة على السعر.")).appFont(.caption)
+      }
       if let scenes = proposal.scenes, let cuts = proposal.cuts, let titles = proposal.titles,
          cuts.count == scenes.count + 1, titles.count == scenes.count {
         ForEach(scenes.indices,id: \.self) { i in
           VStack(alignment:.leading,spacing:4) {
+            if let thumbs = proposal.thumbs, thumbs.indices.contains(i),
+               let bytes = Data(base64Encoded:thumbs[i]), let image = UIImage(data:bytes) {
+              Image(uiImage:image).resizable().scaledToFit().frame(width:76,height:76).clipShape(RoundedRectangle(cornerRadius:9))
+            }
             Text(String(format:"%.1f–%.1fs",cuts[i],cuts[i+1])).appFont(.caption).foregroundStyle(AppColor.primary)
             Text(scenes[i]).appFont(.secondary)
             if !titles[i].isEmpty { Text(titles[i]).bold() }
           }
         }
       }
+      if tier == "basic" {
+        if !error.isEmpty { Text(error).foregroundStyle(.red) }
+        AppButton(copy("Approve edit · Free","اعتماد المونتاج مجانًا"),isLoading:busy,isEnabled:!busy) {
+          var body = pendingBody
+          body["reviewKey"] = proposal.reviewKey
+          body["approvePlan"] = true
+          Task { await submit(body) }
+        }
+      } else {
       if proposal.opening != nil {
         Text(copy("Independent opening", "الافتتاحية المستقلة")).bold()
         TextEditor(text: $approvedOpening).frame(minHeight: 130)
@@ -697,6 +734,7 @@ private struct VideoStudio: View {
         body["approvedPrompt"] = approvedText
         if proposal.opening != nil { body["approvedOpening"] = approvedOpening }
         Task { await price(body) }
+      }
       }
       Button(copy("Back to settings", "العودة للإعدادات")) { clearDraft() }
     }.disabled(busy)
@@ -733,6 +771,8 @@ private struct VideoStudio: View {
     if !baseTake.isEmpty { body["baseTake"] = baseTake }
     if directed && menu?.takes != nil {
       body["directed"] = true
+      body["smartDirector"] = autoEdit
+      body["autoNarrate"] = autoNarrate
       body["separateOpening"] = separateOpening
       body["soundtrack"] = soundtrack
       body["clips"] = clips
@@ -740,7 +780,7 @@ private struct VideoStudio: View {
       body["hook"] = hook
       body["detailTitle"] = detailTitle
     }
-    if scripted && recording == nil && !voiceover.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+    if scripted && recording == nil && (autoNarrate || !voiceover.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) {
       body["speaker"] = speaker
       body["dialect"] = dialect
     }
@@ -765,7 +805,7 @@ private struct VideoStudio: View {
       } catch { self.error = error.localizedDescription }
       return
     }
-    if tier == "basic" {
+    if tier == "basic" && !autoEdit {
       await submit(body)
       return
     }
@@ -774,9 +814,9 @@ private struct VideoStudio: View {
     defer { busy = false }
     do {
       var request = body
-      request["draftOnly"] = true
+      request[tier == "basic" ? "previewOnly" : "draftOnly"] = true
       let result: Draft = try await model.api.send("POST", path, body: request)
-      guard !result.reviewKey.isEmpty, !result.prompt.isEmpty,
+      guard !result.reviewKey.isEmpty, (tier == "basic" ? (result.maximumCost == 0) : !result.prompt.isEmpty),
         (result.opening != nil) == (body["separateOpening"] as? Bool == true) else {
         throw APIError.message(copy("Incomplete prompt", "نص الفيديو غير مكتمل"))
       }

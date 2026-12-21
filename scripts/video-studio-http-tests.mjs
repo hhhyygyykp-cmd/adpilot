@@ -112,7 +112,24 @@ test(
     assert.equal(preview.titles.length,4);
     assert.equal((await call(path,owner)).jobs.length,0);
     await call(path,other,{...edit,previewOnly:true},404);
-    const job = await call(path, owner, edit, 202);
+    const smart={...edit,smartDirector:true};
+    assert.equal((await call(path,owner)).smartDirector,true);
+    const plan=await call(path,owner,{...smart,previewOnly:true});
+    assert.ok(plan.reviewKey && plan.idea && plan.sound);
+    assert.equal(plan.maximumCost,0);
+    assert.equal(plan.thumbs.length,4);
+    assert.ok(plan.thumbs.every(t=>t.startsWith("/9j/")));
+    await call(path,owner,smart,409);
+    const consent={...smart,reviewKey:plan.reviewKey,approvePlan:true};
+    await call(path,owner,{...consent,headline:"Changed"},409);
+    await call(path,other,{...consent},404);
+    assert.equal((await call(path,owner)).jobs.length,0);
+    const voiceDraft=await call(path,owner,{...proposal,smartDirector:true,autoNarrate:true,dialect:"jordan",speaker:"female"});
+    assert.ok(voiceDraft.narration && voiceDraft.prompt.includes(voiceDraft.narration));
+    assert.ok(!voiceDraft.opening.includes(voiceDraft.narration));
+    assert.ok(voiceDraft.maximumCost>1.2);
+    assert.ok(!voiceDraft.narration.includes(request.adContact.value));
+    const job = await call(path, owner, consent, 202);
     assert.deepEqual((await call(optionsPath, owner)).saved, request.adContact);
     let video;
     for (let i = 0; i < 40; i++) {

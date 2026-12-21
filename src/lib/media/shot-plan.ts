@@ -90,7 +90,7 @@ const subjects = [
     "Show a natural turn revealing the cut and stitching",
   ],
   [
-    /car\b|vehicle|\b(?:bmw|audi|mercedes|lexus|toyota|sedan|suv|motorcycle)\b|سيارة|سيارات|مركبة|سياره|سيارتي|دراجة/i,
+    /\bcar\b|vehicle|\b(?:bmw|audi|mercedes|lexus|toyota|sedan|suv|motorcycle)\b|سيارة|سيارات|مركبة|سياره|سيارتي|دراجة/i,
     "step",
     "على الطريق",
     "من زاوية ثانية",
@@ -118,7 +118,7 @@ const subjects = [
     "Pull focus to the full design in use without changing its material or proportions",
   ],
   [
-    /software|app\b|service|تطبيق|برنامج|خدم[ةا]|منصة/i,
+    /software|\bapp\b|service|تطبيق|برنامج|خدم[ةا]|منصة/i,
     "tick",
     "من وين تبدأ؟",
     "شوف النتيجة",
@@ -126,6 +126,12 @@ const subjects = [
     "See the result",
     "Show the initial need in context",
     "Follow one interaction through to its visible result, no invented interface",
+  ],
+  [
+    /phone|laptop|device|electronics|هاتف|سماعة|جوال|لابتوب/i,
+    "tick", "من كل زاوية", "التفاصيل عن قرب", "Every angle", "In detail",
+    "Track the real edges and finish in soft light",
+    "Show a natural interaction without inventing screen text or features",
   ],
   [
     /./,
@@ -149,6 +155,7 @@ export type ShotPlan = {
   actions: string[];
   focus: number;
   referenceColors: number[][];
+  director?: import("./director-vision").DirectorPlan;
   sceneNotes?: string[];
   identity?: number[];
   style: string;
@@ -335,7 +342,7 @@ export function openingShot(s: VideoSpec, plan: ShotPlan) {
   if (!s.separateOpening) return undefined;
   const spec = videoSpec({
     ...s,
-    separateOpening: false,
+    separateOpening: false, autoNarrate: false,
     clips: [],
     duration: s.tier === "premium" ? 8 : 5,
     recorded: false,

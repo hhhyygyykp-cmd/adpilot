@@ -21,6 +21,7 @@ import {
   requestedVideoSpec,
   chooseStyle,
 } from "@/lib/media/video-options";
+import { directAd } from "@/lib/media/smart-director";
 import { readUpload } from "@/lib/storage";
 import { openingShot, directShots, planShots } from "@/lib/media/shot-plan";
 import {
@@ -133,14 +134,32 @@ export async function POST(request: Request) {
     const context = s.directed
       ? await directionContext(customer, s)
       : undefined;
+    if (s.smartDirector && sources.baseKey &&
+        !(await rateLimit("video:scan:"+customer,18,3600000)).ok)
+      return errorJson("Too many footage reviews.",429);
+    const original = context && sources.keys[0] ? await readUpload(sources.keys[0]) : undefined;
+    if (s.smartDirector && s.style && b.style==="auto")
+      s.style = chooseStyle([s.headline,s.prompt,context?.verifiedTitle,context?.subject,...sources.labels,sources.category].join(" "));
     const plan = context
       ? await planShots(
           s,
           context,
           sources,
-          sources.keys[0] ? await readUpload(sources.keys[0]) : undefined,
+          original,
         )
       : undefined;
+    let thumbs: string[] | undefined;
+    if (s.smartDirector && plan && context) {
+      const photos=original ? [original] : [];
+      for (const key of sources.keys.slice(1)) photos.push(await readUpload(key));
+      thumbs=await directAd(s,plan,context,{
+        photos, artwork:sources.precomposed, aspect:sources.baseAspect, labels:sources.labels,
+        take:sources.baseKey ? await readUpload(sources.baseKey) : undefined,
+      });
+    }
+    const summary = plan?.director ? {
+      idea:plan.director.idea, sound:plan.director.sound, narration:plan.director.narration, thumbs
+    } : undefined;
     let direction =
       plan && context
         ? directShots(s, plan, context)
@@ -151,8 +170,11 @@ export async function POST(request: Request) {
       (b.previewOnly !== true || !plan || b.authorizePaid || b.quoteOnly)
     )
       return errorJson("Invalid preview", 400);
+    const localReview = s.smartDirector && !s.usd
+      ? draftProof({customer,requestKey,s,plan,sources,voiceHash,contact}) : undefined;
     if (b.previewOnly === true && plan)
       return json({
+        ...summary, reviewKey:localReview, prompt:localReview ? "" : undefined,
         titles: plan.titles,
         scenes: plan.sceneNotes,
         cuts: plan.cuts,
@@ -175,6 +197,7 @@ export async function POST(request: Request) {
       });
       if (b.draftOnly === true)
         return json({
+          ...summary, maximumCost:Number((s.usd+(opening?.spec.usd??0)).toFixed(6)),
           prompt: direction,
           scenes: plan?.sceneNotes,
           cuts: plan?.cuts,
@@ -221,6 +244,8 @@ export async function POST(request: Request) {
       return json({ id }, 202);
     };
     if (!s.usd) {
+      if (localReview && (b.reviewKey!==localReview || b.approvePlan!==true))
+        return errorJson(s.language==="ar" ? "راجع خطة المونتاج واعتمدها من جديد." : "Review and approve this edit first.",409);
       if (b.quoteOnly || b.authorizePaid || b.quoteId)
         return errorJson("Basic is free. No payment required.");
       return await enqueue();

@@ -835,3 +835,62 @@ test("Basic can recut owned raw footage without a photo, new generation, or spen
   assert.equal((await studioState(cid,false)).jobs.find(j=>j.id===job).status,"ready");
   assert.equal(calls,start);
 });
+
+test("smart direction chooses distinct owned angles, keeps original end card, rejects blank sources",async()=>{
+  const {planShots}=await import("../src/lib/media/shot-plan.ts");
+  const {directAd}=await import("../src/lib/media/smart-director.ts");
+  const sharp=(await import("sharp")).default;
+  const a=await readFile(path.join(root,"benchmarks/creative/operator/perfume-bottle.png"));
+  const b=await readFile(path.join(root,"benchmarks/creative/operator/second-product.png"));
+  const context={subject:"",previous:0};
+  const inputs={labels:[],category:"",precomposed:false};
+  const opts={...base,style:"luxury",directed:true,smartDirector:true,language:"ar",references:[ref,randomUUID(),randomUUID()]};
+  const s=videoSpec(opts);
+  const plan=await planShots(s,context,inputs,a);
+  const thumbs=await directAd(s,plan,context,{photos:[a,a,b],artwork:false});
+  assert.equal(thumbs.length,4);
+  assert.equal(plan.director.photos.at(-1),0);
+  assert.ok(!plan.director.photos.includes(1));
+  assert.ok(plan.director.photos.includes(2));
+  assert.ok(!JSON.stringify(plan).includes(thumbs[0]));
+  const blank=await sharp({create:{width:200,height:300,channels:3,background:"black"}}).png().toBuffer();
+  await assert.rejects(directAd(s,plan,context,{photos:[blank],artwork:false}),{status:422});
+  for(const change of [{smartDirector:1},{autoNarrate:true},{directed:false},{tier:"economy",references:[],autoNarrate:true}])
+    assert.throws(()=>videoSpec({...opts,...change}));
+});
+
+test("smart plan handles products, properties and services without inventing a price or triggering an order",async()=>{
+  const {planShots,directShots}=await import("../src/lib/media/shot-plan.ts");
+  const {directAd}=await import("../src/lib/media/smart-director.ts");
+  const start=calls;
+  const ctx={previous:0,subject:""};
+  for (const headline of ["سماش برغر","عطر","كرة قدم","شقة","خدمة تنظيف","هاتف","BMW 318i","شاي","قهوة","قميص","حذاء","منتج جديد"]){
+    const spec=videoSpec({...premium,references:[],headline,offer:"",prompt:headline,style:"lifestyle",
+      smartDirector:true,directed:true,autoNarrate:true,audio:true,language:"ar",soundtrack:true});
+    const plan=await planShots(spec,ctx,{labels:[],category:"",precomposed:false});
+    await directAd(spec,plan,ctx,{photos:[],artwork:false});
+    assert.ok(plan.director.idea && plan.director.sound && plan.director.narration);
+    assert.ok(directShots(spec,plan,ctx).includes(spec.voiceover));
+    assert.equal(plan.cuts.length,5);
+    assert.equal(plan.titles[2],headline);
+    assert.doesNotMatch(plan.titles.join(" "),/AED|خصم|درهم/);
+    assert.equal(spec.usd,1.2);
+  }
+  assert.equal(calls,start);
+});
+
+test("saved take is measured and cut locally with no provider request",async()=>{
+  const {planShots}=await import("../src/lib/media/shot-plan.ts");
+  const {directAd}=await import("../src/lib/media/smart-director.ts");
+  const {inspectEdit}=await import("../src/lib/media/studio-quality.ts");
+  const before=calls;
+  const s=videoSpec({...base,style:"lifestyle",baseTake:randomUUID(),references:[],directed:true,smartDirector:true,soundtrack:true});
+  const ctx={previous:0,subject:""};
+  const plan=await planShots(s,ctx,{labels:[],category:"",precomposed:false});
+  const thumbs=await directAd(s,plan,ctx,{photos:[],take:clip,artwork:false});
+  assert.equal(thumbs.length,4);
+  assert.ok(plan.director.segments.every(p=>p.first>=0 && p.end>p.first && p.end<=150));
+  const out=await renderStudio(s,clip,"",null,null,false,undefined,plan);
+  await inspectEdit(out,s,plan);
+  assert.equal(calls,before);
+});
