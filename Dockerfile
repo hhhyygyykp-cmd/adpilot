@@ -1,23 +1,35 @@
-FROM node:24-bookworm-slim AS base
-ENV NEXT_TELEMETRY_DISABLED=1
+# Private director staging branch only. Keep the default build and the explicit override identical.
+FROM node:24-trixie-slim AS build
 WORKDIR /app
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates fontconfig openssl && rm -rf /var/lib/apt/lists/*
-
-FROM base AS build
+RUN apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev linux-libc-dev \
+    && rm -rf /var/lib/apt/lists/*
 COPY package.json package-lock.json ./
-RUN npm ci --no-audit --no-fund
-COPY . .
-RUN npm run build:railway && npm prune --omit=dev --ignore-scripts --no-audit --no-fund && node_modules/ffmpeg-static/ffmpeg -version
+# Ajv is in the application's devDependencies and Sharp uses optional platform
+# packages. Skip install scripts. FFmpeg comes from the runtime distribution.
+RUN npm ci --include=dev --include=optional --ignore-scripts --no-audit --no-fund \
+    && ln -sf /usr/bin/ffmpeg node_modules/ffmpeg-static/ffmpeg
+COPY scripts/director-prepare.mjs scripts/director-isolate.c ./scripts/
+RUN node scripts/director-prepare.mjs
 
-FROM base
-ENV NODE_ENV=production ADPILOT_RAILWAY=1
+FROM node:24-trixie-slim
+WORKDIR /app
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates ffmpeg fontconfig \
+    && rm -rf /var/lib/apt/lists/*
+ENV NODE_ENV=production VIPS_CONCURRENCY=2
 COPY --from=build /app/node_modules ./node_modules
-COPY --from=build --chown=node:node /app/.next ./.next
-COPY package.json next.config.ts ./
-COPY scripts/ ./scripts/
-COPY migrations/ ./migrations/
-COPY public/ ./public/
+COPY package.json ./
 COPY assets/fonts/ ./assets/fonts/
-COPY src/lib/db-connection.mjs ./src/lib/
+COPY src/lib/ ./src/lib/
+COPY scripts/director-boot.mjs scripts/director-engine.mjs scripts/director-framing.mjs scripts/director-grant.mjs scripts/director-model.mjs \
+    scripts/director-preflight.mjs scripts/director-prepare.mjs scripts/director-production.mjs \
+    scripts/director-quote.mjs scripts/director-render.mjs scripts/director-smoke.mjs scripts/director-staging.mjs \
+    scripts/director-tools.mjs scripts/film-loader.mjs scripts/film-offline.mjs ./scripts/
+RUN ln -s /app/assets/fonts /usr/local/share/fonts/adpilot && fc-cache -f \
+    && install -d -m 700 -o node -g node /data/director
 USER node
-CMD ["sh", "scripts/railway.sh", "serve"]
+RUN node --check scripts/director-boot.mjs \
+    && node_modules/ffmpeg-static/ffmpeg -version \
+    && node --experimental-strip-types scripts/director-staging.mjs \
+    && node --experimental-strip-types --input-type=module -e 'import "./scripts/film-loader.mjs"; await import("./scripts/director-engine.mjs"); await import("./src/lib/creative/reference-image.ts"); await import("./src/lib/media/studio-render.ts");'
+# Offline diagnostics only. No web server, migrations, billing or job retries.
+CMD ["node", "--experimental-strip-types", "scripts/director-boot.mjs"]

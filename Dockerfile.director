@@ -1,4 +1,4 @@
-# A separate private service. The production Dockerfile and railway.json are unchanged.
+# Private director staging branch only. Keep the default build and the explicit override identical.
 FROM node:24-trixie-slim AS build
 WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends gcc libc6-dev linux-libc-dev \
@@ -7,7 +7,7 @@ COPY package.json package-lock.json ./
 # Ajv is in the application's devDependencies and Sharp uses optional platform
 # packages. Skip install scripts. FFmpeg comes from the runtime distribution.
 RUN npm ci --include=dev --include=optional --ignore-scripts --no-audit --no-fund \
-    && ln -s /usr/bin/ffmpeg node_modules/ffmpeg-static/ffmpeg
+    && ln -sf /usr/bin/ffmpeg node_modules/ffmpeg-static/ffmpeg
 COPY scripts/director-prepare.mjs scripts/director-isolate.c ./scripts/
 RUN node scripts/director-prepare.mjs
 
@@ -20,15 +20,16 @@ COPY --from=build /app/node_modules ./node_modules
 COPY package.json ./
 COPY assets/fonts/ ./assets/fonts/
 COPY src/lib/ ./src/lib/
-COPY scripts/director-engine.mjs scripts/director-framing.mjs scripts/director-grant.mjs scripts/director-model.mjs \
+COPY scripts/director-boot.mjs scripts/director-engine.mjs scripts/director-framing.mjs scripts/director-grant.mjs scripts/director-model.mjs \
     scripts/director-preflight.mjs scripts/director-prepare.mjs scripts/director-production.mjs \
     scripts/director-quote.mjs scripts/director-render.mjs scripts/director-smoke.mjs scripts/director-staging.mjs \
     scripts/director-tools.mjs scripts/film-loader.mjs scripts/film-offline.mjs ./scripts/
 RUN ln -s /app/assets/fonts /usr/local/share/fonts/adpilot && fc-cache -f \
     && install -d -m 700 -o node -g node /data/director
 USER node
-RUN node_modules/ffmpeg-static/ffmpeg -version \
+RUN node --check scripts/director-boot.mjs \
+    && node_modules/ffmpeg-static/ffmpeg -version \
     && node --experimental-strip-types scripts/director-staging.mjs \
     && node --experimental-strip-types --input-type=module -e 'import "./scripts/film-loader.mjs"; await import("./scripts/director-engine.mjs"); await import("./src/lib/creative/reference-image.ts"); await import("./src/lib/media/studio-render.ts");'
-# Railway SSH is the only intended control path. No ports, polling, jobs or retries.
-CMD ["sleep", "infinity"]
+# Offline diagnostics only. No web server, migrations, billing or job retries.
+CMD ["node", "--experimental-strip-types", "scripts/director-boot.mjs"]

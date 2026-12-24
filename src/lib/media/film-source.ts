@@ -47,7 +47,8 @@ function decode(a: Asset, filter: string, gray = false) {
       ],
       {
         cwd: dir, timeout: 30000, maxBuffer: 32 * 1024 * 1024,
-        env: { PATH: "/usr/bin:/bin", HOME: dir, TMPDIR: dir },
+        // Supply Next's required environment marker without inheriting provider credentials.
+        env: { NODE_ENV: "production", PATH: "/usr/bin:/bin", HOME: dir, TMPDIR: dir },
       },
     );
     if (res.status !== 0 || !res.stdout.length)
