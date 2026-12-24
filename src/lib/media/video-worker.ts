@@ -1,4 +1,5 @@
 import "server-only";
+import { runDirector } from "./director-jobs";
 import { randomUUID } from "node:crypto";
 import { createFalClient } from "@fal-ai/client";
 import sharp from "sharp";
@@ -140,6 +141,9 @@ async function save(j: Claim, s: VideoSpec, mp4: Buffer, review = "") {
 }
 
 async function work(j: Claim) {
+  if ((j.spec as {format?:string}).format==="director-v1"){
+    return runDirector(j as unknown as Parameters<typeof runDirector>[0])
+  }
   if (j.previous === "submitting") return fail(j, true);
   const s = videoSpec(j.spec);
   if (s.model !== j.spec.model || s.usd !== j.spec.usd)

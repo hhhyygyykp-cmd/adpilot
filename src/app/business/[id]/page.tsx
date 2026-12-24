@@ -170,6 +170,7 @@ export default function BusinessDetailPage() {
         ) : null}
         </div>
         <div className="mt-6">
+          {process.env.NEXT_PUBLIC_ADPILOT_LOCAL_DIRECTOR==="1"&&process.env.NODE_ENV==="development"&&<Link className="mb-3 block text-[var(--gold)]" href={`/create?studio=video&workspace=${id}#director`}>{localize(language,"Ad director","المخرج الإعلاني")}</Link>}
           {business.onboardingState.marketingDraftId && <Link className="mb-3 block text-sm text-[var(--gold)]" href={`/create?studio=video&id=${business.onboardingState.marketingDraftId}`}>{localize(language, "Create video from brief", "إنشاء فيديو من الموجز")}</Link>}
           {business.onboardingState.marketingDraftId ? (
             <Link href={`/create?id=${business.onboardingState.marketingDraftId}`} className="mb-3 inline-block text-sm text-[var(--gold)]">

@@ -4,6 +4,13 @@ import UniformTypeIdentifiers
 import SwiftUI
 
 private struct VideoMenu: Decodable {
+  struct Version: Decodable, Identifiable {
+    let id, businessId, state, prompt: String
+    let idea, message: String?
+    let preview: Bool?
+    var active: Bool { !["preview","review","failed","material"].contains(state) }
+  }
+  let director: [Version]?
   struct ContextItem: Decodable, Identifiable { let id, businessId, label: String }
   let smartDirector: Bool?
   let aiDirector: Bool?
@@ -94,6 +101,10 @@ private struct VideoStudio: View {
   @Environment(\.dismiss) private var dismiss
   @State private var showLibrary: Bool
   @State private var menu: VideoMenu?
+  @State private var note = ""
+  @State private var directorPicker: PhotosPickerItem?
+  @State private var editID: String?
+  @State private var directorBusy = false
   @State private var workspace: String
   private let suggestedSource: String?
   @State private var references: [String] = []
@@ -311,6 +322,9 @@ private struct VideoStudio: View {
       if let draft {
         reviewControls(draft)
       } else if let menu {
+        if let versions = menu.director {
+          directorPanel(versions.filter { $0.businessId == workspace })
+        }
         if showLibrary {
           if !error.isEmpty { Text(error).foregroundStyle(AppColor.destructive) }
           if menu.jobs.isEmpty {
@@ -561,6 +575,67 @@ private struct VideoStudio: View {
         }.padding(3)
       }
     }
+  }
+  @ViewBuilder private func directorPanel(_ versions: [VideoMenu.Version]) -> some View {
+    Section(copy("Ad director · local preview", "المخرج الإعلاني · معاينة محلية")) {
+      TextField(editID == nil ? copy("What are you advertising?", "شو حابب تعلن عنه؟") : copy("What should change?", "شو حابب تغيّر؟"), text: $note, axis: .vertical)
+      if editID == nil {
+        PhotosPicker(selection: $directorPicker, matching: .any(of: [.images, .videos])) {
+          Label(directorPicker == nil ? copy("Optional photo or clip", "صورة أو فيديو اختياري") : copy("Change attachment","تغيير المرفق"), systemImage: "photo")
+        }
+        Button(copy("Optional voice track","تعليق صوتي اختياري")) { importVoice = true }
+      } else {
+        Button(copy("Cancel edit","إلغاء التعديل")) { note = ""; editID = nil }
+      }
+      Button(editID == nil ? copy("Create a preview","أنشئ المعاينة") : copy("Save new version","حفظ نسخة جديدة")) {
+        Task { await direct(editID, editing: editID != nil) }
+      }.disabled(note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || directorBusy)
+      ForEach(versions) { version in
+        VStack(alignment: .leading, spacing: 10) {
+          Text(version.prompt).font(.caption)
+          if version.active { ProgressView(copy("Preparing your film…","جارٍ إخراج الإعلان…")) }
+          if let idea = version.idea { Text(idea) }
+          if version.state == "review" { Text(copy("Review required","تحتاج مراجعة")).bold() }
+          if let message = version.message { Text(message).font(.caption) }
+          if version.preview == true {
+            CreativeVideo(directorPreview: true, id: version.id, name: version.prompt)
+            Button(copy("Edit","تعديل")) { editID = version.id; note = "" }
+            Button(copy("Re-export","إعادة التصدير")) { Task { await direct(version.id, replay: true) } }
+          }
+          if version.state == "material", directorPicker != nil {
+            Button(copy("Attach selection","إرفاق الملف المحدّد")) { Task { await direct(version.id, attach: true) } }
+          }
+          if !version.active && version.state != "failed" {
+            Button(copy("Another idea","فكرة ثانية")) { Task { await direct(version.id) } }
+          }
+        }.buttonStyle(.borderless).disabled(directorBusy)
+      }
+    }.onChange(of: workspace) { _, _ in note = ""; editID = nil; directorPicker = nil }
+      .task(id: versions.first(where: { $0.active })?.id) {
+        while menu?.director?.contains(where: { $0.active }) == true && !Task.isCancelled {
+          try? await Task.sleep(for: .seconds(4))
+          if !Task.isCancelled { await refresh() }
+        }
+      }
+  }
+  private func direct(_ parent: String?, editing: Bool = false, attach: Bool = false, replay: Bool = false) async {
+    guard !directorBusy, menu?.director != nil else { return }
+    directorBusy = true
+    defer { directorBusy = false }
+    do {
+      var body: [String: Any] = ["localOnly":true,"requestKey":UUID().uuidString.lowercased(),"businessId":workspace,"replay":replay]
+      if let parent { body["parent"] = parent } else { body["prompt"] = note }
+      if editing { body["edit"] = note }
+      if parent == nil, let recording { body["voice"] = recording.base64EncodedString() }
+      if (parent == nil || attach), let item = directorPicker {
+        guard let data = try await item.loadTransferable(type: Data.self), data.count <= 12 * 1024 * 1024 else { throw APIError.message("12 MB max") }
+        let original = UIImage(data: data)?.pngData() ?? data
+        body["media"] = original.base64EncodedString()
+      }
+      _ = try await model.api.data("POST", path, body: body, query: [URLQueryItem(name:"mode",value:"director")])
+      note = ""; directorPicker = nil; editID = nil
+      await refresh()
+    } catch { self.error = error.localizedDescription }
   }
   private func refresh() async {
     do {

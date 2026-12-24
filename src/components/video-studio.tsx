@@ -1,5 +1,6 @@
 "use client";
 
+import { DirectorChat,type DirectorVersion } from "./director-chat";
 import { ContactPicker, type ContactState } from "./ad-contact";
 import { parseContact } from "@/lib/ad-contact";
 
@@ -29,6 +30,7 @@ type ContextItem = { id: string; businessId: string; label: string };
 type Submission = Record<string, unknown> & { tier: Tier; separateOpening: boolean };
 type Draft = { craft?:{camera:string; lighting:string; transition:string; continuity:string; soundCue:string}; proof?:string; idea?:string; narration?:string; sound?:string; thumbs?:string[]; maximumCost?:number; cuts?:number[]; scenes?:string[]; titles?:string[]; reviewKey: string; prompt: string; opening?: string; source: string };
 type State = {
+  director?:DirectorVersion[];
   smartDirector?:boolean;
   aiDirector?:boolean;
   promptReview?: boolean;
@@ -126,7 +128,10 @@ export function VideoStudio({
           "",
     );
   }, [source]);
-  const pending = !!data?.jobs.some((j) =>
+  const directorPhotos = data?.director && customer?.accountType !== "individual"
+    ? data.sources.filter((item) => item.businessId === business && item.kind === "asset")
+    : [];
+  const pending = !!data?.director?.some(j=>!["preview","review","failed","material"].includes(j.state))||!!data?.jobs.some((j) =>
     ["queued", "submitting", "polling", "rendering"].includes(j.status),
   );
   useEffect(() => {
@@ -330,6 +335,30 @@ export function VideoStudio({
     setError("");
     void refresh().catch((err: Error) => setError(err.message));
   }} />;
+  const workspacePicker = !!data.businesses.length && (
+    <label className="grid gap-2">
+      {t("Workspace", "مساحة العمل")}
+      <select
+        className={field}
+        disabled={busy}
+        value={business}
+        onChange={(e) => {
+          if(baseTake) setDuration(5);
+          setBusiness(e.target.value);
+          setContext(""); setPrompt(""); setHeadline(""); setOffer(""); setChoice(undefined);
+          setRecording(undefined);
+          setVoiceover("");
+          changeMode(false);
+        }}
+      >
+        {data.businesses.map((b) => (
+          <option key={b.id} value={b.id}>
+            {b.name || t("Personal", "شخصي")}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
   const status: Record<string, string> = {
     queued: "في الانتظار",
     submitting: "جارٍ الإرسال",
@@ -342,6 +371,18 @@ export function VideoStudio({
   return (
     <section className="mx-auto max-w-3xl space-y-6">
       <h1 id="studio-start" tabIndex={-1} className="serif text-4xl">{t("Video Studio", "استوديو الفيديو")}</h1>
+      {data.director && !review && !library && workspacePicker}
+      {data.director && !review && !library && business && (
+        <DirectorChat
+          key={business}
+          businessName={customer?.accountType === "individual" ? undefined : data.businesses.find((b) => b.id === business)?.name}
+          companyPhoto={directorPhotos.length === 1 ? directorPhotos[0] : undefined}
+          ar={language === "ar"}
+          business={business}
+          jobs={data.director}
+          refresh={refresh}
+        />
+      )}
       {!review && <div className="view-switch" role="group" aria-label={t("Video Studio", "استوديو الفيديو")}>
         <button disabled={busy} aria-pressed={!library} onClick={() => setLibrary(false)}>{t("Create", "إنشاء")}</button>
         <button disabled={busy} aria-pressed={library} onClick={() => setLibrary(true)}>
@@ -404,29 +445,7 @@ export function VideoStudio({
             {t("Open your workspace", "افتح مساحة العمل")}
           </Link>
         )}
-        {!!data?.businesses.length && (
-          <label className="grid gap-2">
-            {t("Workspace", "مساحة العمل")}
-            <select
-              className={field}
-              value={business}
-              onChange={(e) => {
-                if(baseTake) setDuration(5);
-                setBusiness(e.target.value);
-                setContext(""); setPrompt(""); setHeadline(""); setOffer(""); setChoice(undefined);
-                setRecording(undefined);
-                setVoiceover("");
-                changeMode(false);
-              }}
-            >
-              {data.businesses.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.name || t("Personal", "شخصي")}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
+        {!data.director && workspacePicker}
         <label className="grid gap-2">
           {t("Video model", "نموذج الفيديو")}
           <select

@@ -9,7 +9,19 @@ import type { ShotPlan } from "./shot-plan";
 import { studioEdit } from "./studio-edit";
 import { dimensions, type VideoSpec } from "./video-options";
 
-export async function renderStudio(
+import {exportFilm} from "./film-export";
+import type {FilmJob} from "./film-plan";
+
+export function renderStudio(job:FilmJob):ReturnType<typeof exportFilm>;
+export function renderStudio(...args:Parameters<typeof renderExistingStudio>):Promise<Buffer>;
+export function renderStudio(...args:[FilmJob]|Parameters<typeof renderExistingStudio>):Promise<Buffer>|ReturnType<typeof exportFilm>{
+ if(args.length===1){
+   if(args[0].format!=="film-v1")throw Error("Unknown film version");
+   return exportFilm(args[0]);
+ }
+ return renderExistingStudio(...args);
+}
+async function renderExistingStudio(
   s: VideoSpec,
   footage: Buffer | null,
   name: string,

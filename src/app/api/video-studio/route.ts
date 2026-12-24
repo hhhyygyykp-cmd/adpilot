@@ -32,12 +32,15 @@ import {
 } from "@/lib/media/video-direction";
 import { videoAvailabilityError } from "@/lib/media/video-availability";
 import { runVideoWorker } from "@/lib/media/video-worker";
+import {directorJobs,directorEnabled} from "@/lib/media/director-jobs";
 import { after } from "next/server";
 
 export const dynamic = "force-dynamic";
 export async function GET(request: Request) {
   const auth = await requireCustomer(request);
   if ("error" in auth && auth.error) return auth.error;
+  const director=directorEnabled()?await directorJobs(auth.customer.id):undefined;
+  if(director?.some(j=>!["material","preview","review","failed"].includes(String(j.state)))) after(runVideoWorker);
   const state = await studioState(
     auth.customer.id,
     auth.customer.accountType === "individual",
@@ -50,7 +53,7 @@ export async function GET(request: Request) {
     )
   )
     after(runVideoWorker);
-  return json({...state,aiDirector:videoPlannerEnabled()});
+  return json({...state,director,aiDirector:videoPlannerEnabled()});
 }
 
 type Body = Record<string, unknown> & {
@@ -64,6 +67,20 @@ export async function POST(request: Request) {
   const auth = await requireCustomer(request);
   if ("error" in auth && auth.error) return auth.error;
   const customer = auth.customer.id;
+  if(new URL(request.url).searchParams.get("mode")==="director"){
+    if(!directorEnabled())return errorJson("Unavailable",404)
+    const size=Number(request.headers.get("content-length"))
+    if(!size||size>20000000)return errorJson("Attachment too large",413)
+    const body=await readJson<Body>(request)
+    if(!body||!uuid(body.requestKey))return errorJson("Invalid request")
+    try{
+      const id=await enqueueVideo(customer,{directorRequest:body},body.requestKey)
+      after(runVideoWorker)
+      return json({id},202)
+    }catch(e){
+      return errorJson(e instanceof Error && e.message==="Rate limit"?"بلغت حد المعاينات المحلية لهذا الحساب.":"تعذّر حفظ الطلب. تحقّق من الملف ومعلومات النشاط.",400)
+    }
+  }
   if (Number(request.headers.get("content-length")) > 3000000)
     return errorJson("Recording too large.", 413);
   const b = await readJson<Body>(request);

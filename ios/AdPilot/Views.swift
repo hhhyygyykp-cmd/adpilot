@@ -488,6 +488,7 @@ struct CreativeImage: View {
 }
 
 struct CreativeVideo: View {
+    var directorPreview = false
     @EnvironmentObject private var model: AppModel
     let id: String
     var name: String = ""
@@ -523,7 +524,12 @@ struct CreativeVideo: View {
         }
         .task(id: id) {
             do {
-                let data = try await model.creativeData(id)
+                let data: Data
+                if directorPreview {
+                    data = try await model.api.data("GET", "/api/video-studio/director/" + id)
+                } else {
+                    data = try await model.creativeData(id)
+                }
                 let url = FileManager.default.temporaryDirectory.appendingPathComponent("adpilot-\(id).mp4")
                 try data.write(to: url, options: .atomic)
                 shareFile = url

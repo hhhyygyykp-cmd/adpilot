@@ -1,3 +1,4 @@
+import { enqueueDirector } from "./director-jobs";
 import { rememberContact } from "../queries/ad-contact";
 import type { AdContact } from "../ad-contact";
 import "server-only";
@@ -54,7 +55,7 @@ export async function studioState(customer: string, personal: boolean) {
     p.publish_status as "publication", j.creative_id as "creativeId",a.campaign_id as "campaignId",j.spec->>'aspect' aspect
     from video_studio_jobs j left join campaign_creatives a on a.id=j.creative_id and a.customer_id=j.customer_id
     left join instagram_publications p on p.creative_id=a.id and p.customer_id=j.customer_id
-    where j.customer_id=$1 and j.spec->>'role' is distinct from 'opening' order by j.created_at desc limit 40`,
+    where j.customer_id=$1 and j.spec->>'format' is distinct from 'director-v1' and j.spec->>'role' is distinct from 'opening' order by j.created_at desc limit 40`,
     [customer],
   );
   return {
@@ -133,7 +134,7 @@ export async function sourceKeys(customer: string, s: VideoSpec) {
 
 export async function enqueueVideo(
   customer: string,
-  s: VideoSpec,
+  input: VideoSpec | {directorRequest:Record<string,unknown>},
   requestKey: string,
   direction?: string,
   voice?: Buffer,
@@ -141,6 +142,8 @@ export async function enqueueVideo(
   opening?: { spec: VideoSpec; direction: string },
   preference?: { contact: AdContact; remember: boolean },
 ) {
+  if ("directorRequest" in input) return enqueueDirector(customer,input.directorRequest,requestKey);
+  const s=input;
   if (s.usd && !videoKey())
     throw new SpendingError("Paid video is disabled.", 503);
   const id = randomUUID();
