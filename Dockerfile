@@ -19,6 +19,7 @@ ENV NODE_ENV=production VIPS_CONCURRENCY=2
 COPY --from=build /app/node_modules ./node_modules
 COPY package.json ./
 COPY assets/fonts/ ./assets/fonts/
+COPY benchmarks/creative/operator/second-product.png benchmarks/creative/operator/perfume-bottle.png ./benchmarks/creative/operator/
 COPY src/lib/ ./src/lib/
 COPY scripts/director-boot.mjs scripts/director-engine.mjs scripts/director-framing.mjs scripts/director-grant.mjs scripts/director-model.mjs \
     scripts/director-preflight.mjs scripts/director-prepare.mjs scripts/director-production.mjs \
@@ -31,5 +32,11 @@ RUN node --check scripts/director-boot.mjs \
     && node_modules/ffmpeg-static/ffmpeg -version \
     && node --experimental-strip-types scripts/director-staging.mjs \
     && node --experimental-strip-types --input-type=module -e 'import "./scripts/film-loader.mjs"; await import("./scripts/director-engine.mjs"); await import("./src/lib/creative/reference-image.ts"); await import("./src/lib/media/studio-render.ts");'
+# Check the real input path in a disposable directory without network, jobs or credentials.
+RUN --network=none trial="$(mktemp -d)" \
+    && env -i PATH="$PATH" NODE_ENV=production DIRECTOR_STAGE_ROOT="$trial" \
+       node --experimental-strip-types scripts/director-staging.mjs --draft smoke VELORA 'بدي إعلان لشركتي' second-product.png >/dev/null \
+    && test -s "$trial/inbox/smoke/product.png" && test ! -e "$trial/results" \
+    && rm -rf -- "$trial"
 # Offline diagnostics only. No web server, migrations, billing or job retries.
 CMD ["node", "--experimental-strip-types", "scripts/director-boot.mjs"]

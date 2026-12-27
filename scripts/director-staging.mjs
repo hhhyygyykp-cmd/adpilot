@@ -3,7 +3,7 @@ import "./film-loader.mjs";
 import { checkRenderer } from "./director-smoke.mjs";
 import sharp from "sharp";
 import { constants } from "node:fs";
-import { lstat, mkdir, open, realpath, unlink, writeFile } from "node:fs/promises";
+import { lstat, mkdir, open, readFile, realpath, unlink, writeFile } from "node:fs/promises";
 import { isAbsolute, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { serialize } from "node:v8";
@@ -56,8 +56,33 @@ export function reservations(budget = {}) {
   return { calls, images, imageReservationMicros, ceilingMicros: totalMicros };
 }
 
-export async function readStageJob(root, id) {
+function checkJobId(id) {
   check(typeof id === "string" && /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/.test(id), "Invalid job ID");
+}
+
+// Operator convenience for a blind trial. The two checked-in photos are
+// inputs only. No creative choices, arbitrary file paths or grant fields.
+const trialPhotos = new Set(["second-product.png", "perfume-bottle.png"]);
+async function draftJob(root, id, brand, prompt, photo) {
+  checkJobId(id);
+  check(photo === undefined || trialPhotos.has(photo), "Unknown sample photo");
+  const { filmDirection } = await import("../src/lib/media/film-plan.ts");
+  check(typeof brand === "string" && brand.length <= 120 && filmDirection(brand) &&
+    typeof prompt === "string" && prompt.length <= 600 && filmDirection(prompt), "Invalid brief");
+  await directory(root);
+  const inbox = await directory(join(root, "inbox"), true);
+  const folder = join(inbox, id);
+  const bytes = photo && await readFile(new URL("../benchmarks/creative/operator/" + photo, import.meta.url));
+  // Only a fresh private directory. Publish the job descriptor last.
+  await mkdir(folder, { mode: 0o700 });
+  const create = { flag: "wx", mode: 0o600 };
+  if (bytes) await writeFile(join(folder, "product.png"), bytes, create);
+  const spec = { brand, prompt, media: bytes ? ["product.png"] : [] };
+  await writeFile(join(folder, "job.json"), JSON.stringify(spec), create);
+}
+
+export async function readStageJob(root, id) {
+  checkJobId(id);
   await directory(root);
   const inbox = await directory(join(root, "inbox"));
   const folder = await directory(join(inbox, id));
@@ -130,13 +155,19 @@ export function quoteFor(job) {
 export async function runStage(args) {
   if (!args.length) return { state: "offline", canSpend: false };
   const [mode, id] = args;
-  check(args.length === 2 && ["--prepare", "--run"].includes(mode), "Invalid mode");
+  check(mode === "--draft" ? [4, 5].includes(args.length) :
+    args.length === 2 && ["--prepare", "--run"].includes(mode), "Invalid mode");
   const root = process.env.DIRECTOR_STAGE_ROOT;
   check(root && isAbsolute(root) && resolve(root) === root, "Invalid stage root");
   // An offline estimate can be prepared on a workstation. Only a new estimate
   // from this exact staging service is eligible to be approved there.
-  if (mode === "--run" || process.env.RAILWAY_PROJECT_ID || process.env.RAILWAY_SERVICE_ID)
+  if (mode === "--run" || process.env.RAILWAY_PROJECT_ID || process.env.RAILWAY_SERVICE_ID ||
+      process.env.RAILWAY_ENVIRONMENT_NAME)
     requireStageEnvironment();
+  if (mode === "--draft") {
+    await draftJob(root, id, args[2], args[3], args[4]);
+    return runStage(["--prepare", id]);
+  }
   const job = await readStageJob(root, id);
   const quote = quoteFor(job);
   const path = quote.fingerprint + ".json";

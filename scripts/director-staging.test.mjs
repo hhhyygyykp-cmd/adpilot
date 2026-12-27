@@ -91,6 +91,45 @@ test("staging can quote a company-only creative brief offline without implicit m
   assert.deepEqual(await readdir(join(root, "results")), []);
 });
 
+test("draft uses the original sample and only the operator's brief, with no approval or network", async t => {
+  const { root, approvals } = await fixture(t);
+  const prompt = "بدي إعلان لشركتي";
+  const name = "second-product.png";
+  const args = ["--draft", "trial-1", "VELORA", prompt, name];
+  const estimate = await runStage(args);
+  assert.equal(estimate.state, "estimate");
+  assert.equal(estimate.canSpend, false);
+  assert.equal(estimate.approved, false);
+  assert.equal(estimate.allowVisuals, false);
+  assert.doesNotMatch(JSON.stringify(estimate), /VELORA|test-key-never/);
+  const folder = join(root, "inbox", "trial-1");
+  assert.deepEqual(JSON.parse(await readFile(join(folder, "job.json"), "utf8")),
+    { brand: "VELORA", prompt, media: ["product.png"] });
+  assert.deepEqual(await readFile(join(folder, "product.png")),
+    await readFile(new URL("../benchmarks/creative/operator/" + name, import.meta.url)));
+  await assert.rejects(runStage(args), {code:"EEXIST"});
+  assert.deepEqual(await runStage(["--prepare", "trial-1"]), estimate);
+  assert.deepEqual(await readdir(approvals), []);
+});
+
+test("draft supports services without photos and rejects outside paths, production and overrides", async t => {
+  const { root } = await fixture(t);
+  const args = ["--draft", "repair", "Piano Studio", "بدي إعلان عن خدمة دوزان البيانو"];
+  for (const invalid of [
+    [...args, "../package.json"], [...args, "/etc/passwd"], [...args, "second-product.png", "--run"],
+    [...args, "https://example.test/image.png"], ["--draft", "../test", "name", "request"],
+    ["--draft", "repair", "test", " "],
+  ]) await assert.rejects(runStage(invalid));
+  process.env.RAILWAY_ENVIRONMENT_NAME = "production";
+  await assert.rejects(runStage(args), /isolated/i);
+  assert.deepEqual(await readdir(join(root, "inbox")), [id]);
+  process.env.RAILWAY_ENVIRONMENT_NAME = "staging";
+  assert.equal((await runStage(args)).canSpend, false);
+  const job = await readStageJob(root, "repair");
+  assert.equal(job.assets.length, 0);
+  assert.equal(job.brief.direction, args[3]);
+});
+
 test("staging binds visual bytes and refuses files outside the job", async (t) => {
   const { root, inbox, file } = await fixture(t);
   const picture = join(inbox, "photo.png");

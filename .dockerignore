@@ -5,6 +5,11 @@
 !assets/fonts/
 !assets/fonts/*.ttf
 !assets/fonts/*.txt
+!benchmarks/
+!benchmarks/creative/
+!benchmarks/creative/operator/
+!benchmarks/creative/operator/second-product.png
+!benchmarks/creative/operator/perfume-bottle.png
 !src/
 !src/lib/
 !src/lib/**/*.ts

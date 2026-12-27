@@ -18,6 +18,11 @@ test("every staging entry builds the same private worker without Next, migration
   assert.match(docker,/^CMD .*director-boot\.mjs/m);
   assert.doesNotMatch(docker, /build:railway|railway\.sh|next build|migrate/);
   const entries = new Set(ignore.split("\n"));
+  for (const name of ["second-product.png", "perfume-bottle.png"]) {
+    const file = "benchmarks/creative/operator/" + name;
+    assert.ok(entries.has("!" + file) && docker.includes(file));
+    assert.ok((await stat(file)).isFile());
+  }
   for (const [file] of docker.matchAll(/scripts\/[a-z-]+\.(?:c|mjs)/g)) {
     assert.ok(entries.has("!" + file), file);
     assert.ok((await stat(file)).isFile(), file);
