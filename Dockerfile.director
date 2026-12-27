@@ -32,10 +32,10 @@ RUN node --check scripts/director-boot.mjs \
     && node_modules/ffmpeg-static/ffmpeg -version \
     && node --experimental-strip-types scripts/director-staging.mjs \
     && node --experimental-strip-types --input-type=module -e 'import "./scripts/film-loader.mjs"; await import("./scripts/director-engine.mjs"); await import("./src/lib/creative/reference-image.ts"); await import("./src/lib/media/studio-render.ts");'
-# Check the real input path in a disposable directory without network, jobs or credentials.
-RUN --network=none trial="$(mktemp -d)" \
+# Smoke-test the real input path without any credentials or provider fetches.
+RUN trial="$(mktemp -d)" \
     && env -i PATH="$PATH" NODE_ENV=production DIRECTOR_STAGE_ROOT="$trial" \
-       node --experimental-strip-types scripts/director-staging.mjs --draft smoke VELORA 'بدي إعلان لشركتي' second-product.png >/dev/null \
+       node --experimental-strip-types --input-type=module -e 'globalThis.fetch = () => { throw Error("Offline test"); }; const { runStage } = await import("./scripts/director-staging.mjs"); const q = await runStage(["--draft","smoke","VELORA","بدي إعلان لشركتي","second-product.png"]); if (q.state !== "estimate" || q.canSpend !== false) throw Error("Unexpected trial status");' \
     && test -s "$trial/inbox/smoke/product.png" && test ! -e "$trial/results" \
     && rm -rf -- "$trial"
 # Offline diagnostics only. No web server, migrations, billing or job retries.
