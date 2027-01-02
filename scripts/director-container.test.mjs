@@ -15,6 +15,8 @@ test("every staging entry builds the same private worker without Next, migration
   assert.equal(docker, await read("Dockerfile.director"));
   assert.equal(ignore, await read("Dockerfile.director.dockerignore"));
   assert.match(docker,/^USER node$/m);
+  assert.ok(docker.indexOf("node --experimental-strip-types scripts/director-smoke.mjs")
+    > docker.indexOf("USER node"));
   assert.match(docker,/^CMD .*director-boot\.mjs/m);
   assert.doesNotMatch(docker, /build:railway|railway\.sh|next build|migrate/);
   const entries = new Set(ignore.split("\n"));
@@ -49,6 +51,8 @@ test("storage bootstrap never follows links or changes existing unsafe directori
   const env = {ADPILOT_DIRECTOR_STAGING:"1", RAILWAY_ENVIRONMENT_NAME:"staging"};
   assert.equal(await storageStatus({}),"staging-required");
   assert.equal(await storageStatus(env),"mount-required");
+  assert.equal(await storageStatus({...env,RAILWAY_VOLUME_MOUNT_PATH:"/data/director"}),"check-mount-path");
+  assert.equal(await storageStatus({...env,RAILWAY_VOLUME_MOUNT_PATH:"/data"}),"check-stage-root");
   assert.equal(await storageStatus({...env, RAILWAY_VOLUME_MOUNT_PATH:"/data",
     DIRECTOR_STAGE_ROOT:"/data/director", DATABASE_URL:"blocked"}),"isolation-settings-required");
 });

@@ -99,6 +99,13 @@ static void filesystem(const char *node, char **paths) {
   if (rules < 0) fail("landlock creation failed");
   allow_fs(rules, ".", scratch, 0);
   allow_fs(rules, node, EXEC_FS, 0);
+  /* Linux checks EXECUTE on the ELF interpreter too. Only the specific
+   * Debian loader gets execute permission, never its enclosing directory. */
+#if defined(__x86_64__)
+  allow_fs(rules, "/lib64/ld-linux-x86-64.so.2", EXEC_FS, 1);
+#elif defined(__aarch64__)
+  allow_fs(rules, "/lib/ld-linux-aarch64.so.1", EXEC_FS, 1);
+#endif
   for (int i=0;paths[i];i++) allow_fs(rules, paths[i], i==0 ? EXEC_FS : READ_FS, 0);
   const char *const libs[]={"/lib", "/lib64", "/usr/lib", "/usr/share", "/etc/ld.so.cache",
     "/etc/fonts", "/var/cache/fontconfig", "/etc/localtime", "/dev/urandom",
@@ -158,5 +165,6 @@ int main(int argc, char **argv) {
   filesystem(node,paths);
   no_network();
   execv(node,args);
+  if (errno == EACCES) fail("node execution denied");
   fail("renderer launch failed");
 }

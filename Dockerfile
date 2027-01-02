@@ -30,6 +30,8 @@ RUN ln -s /app/assets/fonts /usr/local/share/fonts/adpilot && fc-cache -f \
 USER node
 RUN node --check scripts/director-boot.mjs \
     && node_modules/ffmpeg-static/ffmpeg -version \
+    && test -x node_modules/.cache/director/isolate \
+    && env -i PATH="$PATH" node --experimental-strip-types scripts/director-smoke.mjs \
     && node --experimental-strip-types scripts/director-staging.mjs \
     && node --experimental-strip-types --input-type=module -e 'import "./scripts/film-loader.mjs"; await import("./scripts/director-engine.mjs"); await import("./src/lib/creative/reference-image.ts"); await import("./src/lib/media/studio-render.ts");'
 # Smoke-test the real input path without any credentials or provider fetches.

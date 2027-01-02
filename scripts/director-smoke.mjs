@@ -8,6 +8,43 @@ import { pathToFileURL } from "node:url";
 
 export const sentinel = "ADPILOT-PRIVATE-ENCODER-CHECK-V1";
 
+// Only return fixed labels. Never forward the child's error text, file
+// locations, command line or environment to the service logs.
+class RenderCheckError extends Error {
+  constructor(reason) {
+    super("Isolated renderer check failed (" + reason + ")");
+    this.reason = reason;
+  }
+}
+
+export function rendererFailure(error) {
+  return error instanceof RenderCheckError ? error.reason : "check-render-workdir";
+}
+
+function childFailure({ error, signal, stderr = "" }) {
+  if (error?.code === "ENOENT") return "helper-missing";
+  if (["EACCES", "EPERM"].includes(error?.code)) return "helper-execute-denied";
+  if (error?.code === "ETIMEDOUT") return "renderer-timeout";
+  if (error || typeof stderr !== "string") return "renderer-spawn";
+  if (signal === "SIGSYS") return "system-call-denied";
+  if (signal) return "renderer-interrupted";
+  if (stderr.includes("director-isolate: landlock probe")) return "landlock-probe";
+  if (stderr.includes("director-isolate: landlock")) return "landlock-rules";
+  if (stderr.includes("director-isolate: required path")) return "sandbox-path";
+  if (stderr.includes("director-isolate: kernel network")) return "network-isolation";
+  if (stderr.includes("director-isolate: node execution denied")) return "node-execute-denied";
+  if (stderr.includes("director-isolate:")) return "sandbox-init";
+  if (stderr.includes("ERR_ACCESS_DENIED")) return "node-permission";
+  if (stderr.includes("Expected an isolated child")) return "child-environment";
+  if (stderr.includes("FFmpeg execution denied")) return "ffmpeg-execute-denied";
+  if (stderr.includes("FFmpeg unavailable")) return "ffmpeg-missing";
+  if (stderr.includes("FFmpeg timed out")) return "ffmpeg-timeout";
+  if (stderr.includes("Required codecs unavailable")) return "ffmpeg-encode";
+  if (stderr.includes("sharp")) return "sharp-load";
+  if (stderr.includes("MODULE_NOT_FOUND")) return "renderer-dependency";
+  return "renderer-start";
+}
+
 // Only called by the fixed renderer entry point inside director-isolate.
 export async function checkCodecs(ffmpeg) {
   if (!process.permission || process.permission.has("fs.read", "/etc/passwd") ||
@@ -18,11 +55,15 @@ export async function checkCodecs(ffmpeg) {
   const frame = await sharp({
     create: { width: 36, height: 64, channels: 3, background: "#61502d" },
   }).png().toBuffer();
+  if (!ffmpeg) throw Error("FFmpeg unavailable");
   const result = spawnSync(ffmpeg, [
-    "-v", "error", "-nostdin", "-f", "image2pipe", "-i", "pipe:0",
+    "-v", "error", "-nostdin", "-filter_threads", "1", "-f", "image2pipe", "-i", "pipe:0",
     "-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo", "-t", "0.04",
-    "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-n", "check.mp4",
+    "-c:v", "libx264", "-threads", "1", "-pix_fmt", "yuv420p", "-c:a", "aac", "-n", "check.mp4",
   ], { timeout: 8000, input: frame });
+  if (result.error?.code === "EACCES") throw Error("FFmpeg execution denied");
+  if (result.error?.code === "ENOENT") throw Error("FFmpeg unavailable");
+  if (result.error?.code === "ETIMEDOUT") throw Error("FFmpeg timed out");
   if (result.status !== 0) throw Error("Required codecs unavailable");
 }
 
@@ -34,12 +75,15 @@ export async function checkRenderer() {
     await symlink(resolve("assets"), join(cwd, "assets"), "dir");
     const child = spawnSync(resolve("node_modules/.cache/director/isolate"),
       [process.execPath, resolve("scripts/director-render.mjs")], {
-        cwd, timeout: 20000, env: { PATH: "/usr/bin:/bin" }, stdio: "ignore",
+        cwd, timeout: 20000, env: { PATH: "/usr/bin:/bin" },
+        stdio: ["ignore", "ignore", "pipe"], encoding: "utf8", maxBuffer: 32768,
       });
-    if (child.status !== 0) throw Error("Isolated renderer check failed");
-    const file = await readFile(join(cwd, "check.mp4"));
+    if (child.error || child.status !== 0) throw new RenderCheckError(childFailure(child));
+    const file = await readFile(join(cwd, "check.mp4")).catch(() => {
+      throw new RenderCheckError("mp4-missing");
+    });
     if (file.toString("ascii", 4, 8) !== "ftyp" || !file.includes("avc1") || !file.includes("mp4a"))
-      throw Error("Expected H.264 and AAC in the isolated export");
+      throw new RenderCheckError("mp4-invalid");
     return { isolated: true, codecs: ["h264", "aac"] };
   } finally {
     await rm(cwd, { recursive: true, force: true });

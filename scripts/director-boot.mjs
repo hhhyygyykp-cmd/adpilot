@@ -2,7 +2,7 @@
 import { lstat, mkdir, realpath } from "node:fs/promises";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { checkRenderer } from "./director-smoke.mjs";
+import { checkRenderer, rendererFailure } from "./director-smoke.mjs";
 
 export async function preparePrivateFolders(root) {
   for (const path of [root, join(root, "inbox")]) {
@@ -18,8 +18,9 @@ export async function preparePrivateFolders(root) {
 export async function storageStatus(env = process.env) {
   if (env.ADPILOT_DIRECTOR_STAGING !== "1" || env.RAILWAY_ENVIRONMENT_NAME !== "staging")
     return "staging-required";
-  if (env.RAILWAY_VOLUME_MOUNT_PATH !== "/data" || env.DIRECTOR_STAGE_ROOT !== "/data/director")
-    return "mount-required";
+  if (!env.RAILWAY_VOLUME_MOUNT_PATH) return "mount-required";
+  if (env.RAILWAY_VOLUME_MOUNT_PATH !== "/data") return "check-mount-path";
+  if (env.DIRECTOR_STAGE_ROOT !== "/data/director") return "check-stage-root";
   const { requireStageEnvironment } = await import("./director-grant.mjs");
   try { requireStageEnvironment(env); }
   catch { return "isolation-settings-required"; }
@@ -33,7 +34,7 @@ export async function storageStatus(env = process.env) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   process.umask(0o077);
   const storage = await storageStatus();
-  const renderer = await checkRenderer().then(() => "ready", () => "check-isolation-or-codecs");
+  const renderer = await checkRenderer().then(() => "ready", rendererFailure);
   console.log(JSON.stringify({service:"director", state:"standby", storage, renderer, canSpend:false}));
   // Stand by even when a newly attached volume is still a pending Railway change.
   const idle = setInterval(() => {}, 3600000);

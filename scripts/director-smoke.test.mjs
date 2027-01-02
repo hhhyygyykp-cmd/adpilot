@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { checkCodecs, checkRenderer } from "./director-smoke.mjs";
+import { checkCodecs, checkRenderer, rendererFailure } from "./director-smoke.mjs";
 
 test("codec sentinel refuses a normal process before starting FFmpeg", async () => {
   await assert.rejects(checkCodecs(null), /isolated child/);
@@ -19,8 +19,28 @@ test("staging preflight checks the real private renderer and cleans temporary da
     assert.deepEqual(await checkRenderer(), { isolated: true, codecs: ["h264", "aac"] });
     assert.deepEqual(await readdir(base), []);
     process.chdir(base); // Missing helper must stop the operation without a fallback.
-    await assert.rejects(checkRenderer(), /renderer check failed/);
+    await assert.rejects(checkRenderer(), e => rendererFailure(e) === "helper-missing");
     assert.deepEqual(await readdir(base), []);
+    const bin = join(base, "node_modules/.cache/director");
+    await mkdir(bin, { recursive: true });
+    for (const [diagnostic, code] of [
+      ["director-isolate: node execution denied", "node-execute-denied"],
+      ["director-isolate: landlock rule rejected", "landlock-rules"],
+      ["director-isolate: kernel network isolation unavailable", "network-isolation"],
+      ["Error: FFmpeg execution denied", "ffmpeg-execute-denied"],
+      ["Error: Required codecs unavailable", "ffmpeg-encode"],
+      ["Error: ERR_ACCESS_DENIED", "node-permission"],
+      ["unexpected failure", "renderer-start"],
+    ]) {
+      await writeFile(join(bin, "isolate"), `#!/bin/sh\necho '${diagnostic} private-data' >&2\nexit 125\n`,
+        { mode: 0o700 });
+      await assert.rejects(checkRenderer(), error => {
+        assert.equal(rendererFailure(error), code);
+        assert.doesNotMatch(String(error), /private-data/);
+        return true;
+      });
+    }
+    assert.equal(rendererFailure(new Error("private-data")), "check-render-workdir");
   } finally {
     process.chdir(root);
     process.env = env;
