@@ -1,17 +1,26 @@
 // Fixed entry point. No model-authored programs, file names, URLs or ffmpeg options.
 import "./film-offline.mjs";
+import { writeSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { deserialize } from "node:v8";
 import { spawnSync } from "node:child_process";
-import ffmpeg from "ffmpeg-static";
 import { checkCodecs, sentinel } from "./director-smoke.mjs";
+
+const input = await readFile("work.bin");
+// Serialized jobs cannot match this private control value. Record only the
+// current stage in the temporary probe, never the contents of a real job.
+const probing = input.equals(Buffer.from(sentinel));
+const mark = name => { if (probing) writeSync(2, "probe-" + name + "\n"); };
+mark("ffmpeg-module");
+const { default: ffmpeg } = await import("ffmpeg-static");
+mark("studio");
 const { renderStudio } = await import("../src/lib/media/studio-render.ts");
+mark("plan");
 const { compileTreatment } = await import("../src/lib/media/director-plan.ts");
 const { reviewFilm } = await import("../src/lib/media/film-plan.ts");
 
-const input = await readFile("work.bin");
-// Serialized jobs cannot match this private control value.
-if (input.equals(Buffer.from(sentinel))) {
+if (probing) {
+  mark("encode");
   await checkCodecs(ffmpeg);
   process.exit(0);
 }

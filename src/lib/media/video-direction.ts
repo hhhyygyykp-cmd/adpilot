@@ -4,16 +4,9 @@ import { approvedFont } from "../creative/brand-type";
 import { readCatalog } from "../queries/catalog";
 import { SpendingError } from "./spending";
 import { commercialDirection, type VideoSpec } from "./video-options";
+import { detail } from "./video-detail";
 
-// Only these short descriptive fields may leave the workspace. Never include
-// chats, raw briefs, contact fields, historical prices or business identifiers.
-export function detail(value: unknown, max = 64) {
-  if (typeof value !== "string") return "";
-  const clean = value.normalize("NFKC").replace(/\s+/g, " ").trim();
-  if (/@|https?:|www\.|\p{Sc}|%|٪|\b(?:AED|USD|SAR|sale|discount|offer|price)\b|درهم|ريال|خصم|سعر|عرض|د\.إ|ignore.*instruction|system prompt|تجاهل.*تعليمات/iu.test(clean)
-    || (clean.match(/\p{Nd}/gu)?.length ?? 0) >= 7) return "";
-  return Array.from(clean).slice(0, max).join("");
-}
+export { detail };
 
 const normalized = (v: string) => v.normalize("NFKC").toLowerCase()
   .replace(/[\u064b-\u065f\u0640]/g, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim();

@@ -112,6 +112,9 @@ static void filesystem(const char *node, char **paths) {
     "/dev/random", "/proc/self/stat", "/proc/self/status", "/proc/cpuinfo", "/proc/meminfo",
     "/sys/devices/system/cpu", "/sys/fs/cgroup", NULL};
   for (int i=0;libs[i];i++) allow_fs(rules,libs[i],READ_FS,1);
+  /* Node initializes OpenSSL before the script starts. Debian's default
+   * config must be readable, without exposing the SSL directory or keys. */
+  allow_fs(rules,"/etc/ssl/openssl.cnf",LANDLOCK_ACCESS_FS_READ_FILE,1);
   allow_fs(rules,"/usr/bin/ffmpeg",EXEC_FS,1);
   allow_fs(rules,"/dev/null",LANDLOCK_ACCESS_FS_READ_FILE | LANDLOCK_ACCESS_FS_WRITE_FILE,0);
   if (syscall(__NR_landlock_restrict_self,rules,0)) fail("landlock activation failed");

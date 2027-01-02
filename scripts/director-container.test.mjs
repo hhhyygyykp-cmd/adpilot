@@ -15,8 +15,11 @@ test("every staging entry builds the same private worker without Next, migration
   assert.equal(docker, await read("Dockerfile.director"));
   assert.equal(ignore, await read("Dockerfile.director.dockerignore"));
   assert.match(docker,/^USER node$/m);
+  assert.ok(docker.indexOf("ffmpeg -nostdin") > docker.indexOf("USER node"));
+  assert.match(docker,/ffprobe .* -select_streams v:0 .* = h264/);
+  assert.match(docker,/ffprobe .* -select_streams a:0 .* = aac/);
   assert.ok(docker.indexOf("node --experimental-strip-types scripts/director-smoke.mjs")
-    > docker.indexOf("USER node"));
+    > docker.lastIndexOf("ffprobe"));
   assert.match(docker,/^CMD .*director-boot\.mjs/m);
   assert.doesNotMatch(docker, /build:railway|railway\.sh|next build|migrate/);
   const entries = new Set(ignore.split("\n"));

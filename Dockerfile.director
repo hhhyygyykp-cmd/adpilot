@@ -31,9 +31,19 @@ USER node
 RUN node --check scripts/director-boot.mjs \
     && node_modules/ffmpeg-static/ffmpeg -version \
     && test -x node_modules/.cache/director/isolate \
-    && env -i PATH="$PATH" node --experimental-strip-types scripts/director-smoke.mjs \
     && node --experimental-strip-types scripts/director-staging.mjs \
     && node --experimental-strip-types --input-type=module -e 'import "./scripts/film-loader.mjs"; await import("./scripts/director-engine.mjs"); await import("./src/lib/creative/reference-image.ts"); await import("./src/lib/media/studio-render.ts");'
+# First verify the packaged codecs independently from the sandbox.
+RUN trial="$(mktemp -d)" \
+    && env -i PATH="$PATH" ffmpeg -nostdin -v error -f lavfi -i color=s=36x64:r=25 \
+       -f lavfi -i anullsrc=r=48000:cl=stereo -t 0.08 -c:v libx264 -threads 1 \
+       -pix_fmt yuv420p -c:a aac "$trial/check.mp4" \
+    && test "$(ffprobe -v error -select_streams v:0 -show_entries stream=codec_name -of csv=p=0 "$trial/check.mp4")" = h264 \
+    && test "$(ffprobe -v error -select_streams a:0 -show_entries stream=codec_name -of csv=p=0 "$trial/check.mp4")" = aac \
+    && rm -rf -- "$trial"
+# Then verify the packaged entry point under isolation. The actual runtime
+# repeats this at startup and before any authorized request.
+RUN env -i PATH="$PATH" node --experimental-strip-types scripts/director-smoke.mjs
 # Smoke-test the real input path without any credentials or provider fetches.
 RUN trial="$(mktemp -d)" \
     && env -i PATH="$PATH" NODE_ENV=production DIRECTOR_STAGE_ROOT="$trial" \

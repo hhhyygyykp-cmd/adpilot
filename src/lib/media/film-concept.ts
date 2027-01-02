@@ -12,7 +12,7 @@ import {
   type Brief,
 } from "./film-plan";
 import { readCompletion } from "./video-story";
-import { detail } from "./video-direction";
+import { detail } from "./video-detail";
 
 export class ConceptIssue extends Error {
   status: "rejected" | "review";

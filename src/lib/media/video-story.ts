@@ -1,7 +1,8 @@
 import { canDemonstrateBrief } from "./brief-demo";
 import type { ShotPlan } from "./shot-plan";
 import { voiceDirection, type VideoSpec } from "./video-options";
-import { detail, type directionContext } from "./video-direction";
+import { detail } from "./video-detail";
+import type { directionContext } from "./video-direction";
 
 type Context = Awaited<ReturnType<typeof directionContext>>;
 export type StoryInput = {

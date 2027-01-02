@@ -34,6 +34,7 @@ function childFailure({ error, signal, stderr = "" }) {
   if (stderr.includes("director-isolate: kernel network")) return "network-isolation";
   if (stderr.includes("director-isolate: node execution denied")) return "node-execute-denied";
   if (stderr.includes("director-isolate:")) return "sandbox-init";
+  if (/OpenSSL configuration error|BIO_new_file/i.test(stderr)) return "openssl-config";
   if (stderr.includes("ERR_ACCESS_DENIED")) return "node-permission";
   if (stderr.includes("Expected an isolated child")) return "child-environment";
   if (stderr.includes("FFmpeg execution denied")) return "ffmpeg-execute-denied";
@@ -42,7 +43,10 @@ function childFailure({ error, signal, stderr = "" }) {
   if (stderr.includes("Required codecs unavailable")) return "ffmpeg-encode";
   if (stderr.includes("sharp")) return "sharp-load";
   if (stderr.includes("MODULE_NOT_FOUND")) return "renderer-dependency";
-  return "renderer-start";
+  const phase = [...stderr.matchAll(/^probe-(ffmpeg-module|studio|plan|encode)$/gm)].at(-1)?.[1] ?? "start";
+  const reason = /\b(EACCES|EPERM|EAGAIN|ENOMEM|ENOENT|EISDIR|ERR_DLOPEN_FAILED|ERR_UNKNOWN_FILE_EXTENSION|ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX|ERR_PACKAGE_PATH_NOT_EXPORTED|ERR_INVALID_ARG_TYPE|SyntaxError|TypeError|ReferenceError)\b/.exec(stderr)?.[1];
+  if (stderr.includes("error while loading shared libraries")) return "node-shared-library";
+  return "renderer-" + phase + (reason ? "-" + reason : "");
 }
 
 // Only called by the fixed renderer entry point inside director-isolate.

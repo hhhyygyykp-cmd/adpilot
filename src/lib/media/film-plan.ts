@@ -12,7 +12,7 @@ import {
 } from "../creative/model-request";
 import { readCompletion, storyEvidence, type StoryInput } from "./video-story";
 import type { ShotPlan } from "./shot-plan";
-import { detail } from "./video-direction";
+import { detail } from "./video-detail";
 
 export const digest = (b: Buffer | string) =>
   createHash("sha256").update(b).digest("hex");
