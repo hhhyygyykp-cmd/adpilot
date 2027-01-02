@@ -16,6 +16,7 @@
 !src/lib/**/*.mjs
 !scripts/
 !scripts/director-boot.mjs
+!scripts/director-volume.sh
 !scripts/director-engine.mjs
 !scripts/director-framing.mjs
 !scripts/director-grant.mjs

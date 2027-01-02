@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, symlink, stat, mkdir, realpath, chmod } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, rm, symlink, stat, mkdir, realpath, chmod, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { spawn } from "node:child_process";
@@ -20,7 +20,13 @@ test("every staging entry builds the same private worker without Next, migration
   assert.match(docker,/ffprobe .* -select_streams a:0 .* = aac/);
   assert.ok(docker.indexOf("node --experimental-strip-types scripts/director-smoke.mjs")
     > docker.lastIndexOf("ffprobe"));
-  assert.match(docker,/^CMD .*director-boot\.mjs/m);
+  assert.match(docker,/^ENTRYPOINT .*director-volume\.sh/m);
+  const init = await read("scripts/director-volume.sh");
+  assert.match(init,/mountpoint -q \/data/);
+  assert.match(init,/mkdir -m 0700 -- \/data\/director/);
+  assert.match(init,/exec \/usr\/bin\/setpriv --reuid=node --regid=node --clear-groups --no-new-privs/);
+  assert.doesNotMatch(init,/chown -R|chmod |\$@/);
+  assert.ok(init.indexOf("setpriv") < init.indexOf("director-boot.mjs"));
   assert.doesNotMatch(docker, /build:railway|railway\.sh|next build|migrate/);
   const entries = new Set(ignore.split("\n"));
   for (const name of ["second-product.png", "perfume-bottle.png"]) {
@@ -46,6 +52,14 @@ test("storage bootstrap never follows links or changes existing unsafe directori
   await preparePrivateFolders(root);
   await preparePrivateFolders(root);
   assert.equal((await stat(join(root, "inbox"))).mode & 0o777,0o700);
+  await writeFile(join(root,"inbox","existing"), "unchanged");
+  await preparePrivateFolders(root);
+  assert.deepEqual(await readdir(root), ["inbox"]);
+  assert.deepEqual(await readdir(join(root,"inbox")), ["existing"]);
+  assert.equal(await read(join(root,"inbox","existing")), "unchanged");
+  await chmod(join(root,"inbox"),0o500);
+  await assert.rejects(preparePrivateFolders(root), /Unsafe/);
+  await chmod(join(root,"inbox"),0o700);
   await symlink(root, join(base, "alias"));
   await assert.rejects(preparePrivateFolders(join(base, "alias")), /Unsafe/);
   await mkdir(join(base,"wrong"));

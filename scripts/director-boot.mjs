@@ -1,5 +1,6 @@
 // Private staging image. Startup never reads jobs or keys, submits work or opens a port.
-import { lstat, mkdir, realpath } from "node:fs/promises";
+import { lstat, mkdir, open, realpath, unlink } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { checkRenderer, rendererFailure } from "./director-smoke.mjs";
@@ -10,8 +11,17 @@ export async function preparePrivateFolders(root) {
     catch (e) { if (e.code !== "EEXIST") throw e; }
     const stat = await lstat(path);
     if (!stat.isDirectory() || stat.uid !== process.getuid() ||
-        (stat.mode & 0o077) || await realpath(path) !== path)
+        (stat.mode & 0o777) !== 0o700 || await realpath(path) !== path)
       throw Error("Unsafe staging path");
+    // Verify actual writes even on a pre-existing mount. Only unlink our own probe.
+    const probe = join(path, ".director-check-" + randomUUID());
+    const file = await open(probe, "wx", 0o600);
+    try {
+      await file.writeFile("ok");
+      await file.sync();
+    } finally {
+      try { await file.close(); } finally { await unlink(probe); }
+    }
   }
 }
 
@@ -24,11 +34,17 @@ export async function storageStatus(env = process.env) {
   const { requireStageEnvironment } = await import("./director-grant.mjs");
   try { requireStageEnvironment(env); }
   catch { return "isolation-settings-required"; }
+  if (process.getuid() === 0) return "unprivileged-worker-required";
   try {
     if ((await realpath("/data")) !== "/data") return "invalid-mount";
     await preparePrivateFolders("/data/director");
     return "ready";
-  } catch { return "check-volume-permissions"; }
+  } catch (error) {
+    if (error.code === "EROFS") return "volume-read-only";
+    if (error.code === "ENOSPC" || error.code === "EDQUOT") return "volume-full";
+    if (error.message === "Unsafe staging path") return "check-folder-owner-or-mode";
+    return "check-volume-permissions";
+  }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
