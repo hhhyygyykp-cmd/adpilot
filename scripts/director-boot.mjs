@@ -1,4 +1,4 @@
-// Private staging image. Startup never reads jobs or keys, submits work or opens a port.
+// Private staging image. Default startup stays offline. No listener or job execution.
 import { lstat, mkdir, open, realpath, unlink } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
@@ -47,11 +47,47 @@ export async function storageStatus(env = process.env) {
   }
 }
 
+// Only the scoped staging command can create an unsigned draft and check model IDs.
+// The draft's exclusive mkdir claims this attempt before any network request.
+export async function preflightOnce(args, storage, renderer, request = fetch) {
+  const report = { service: "director-preflight", canSpend: false, draft: "skipped",
+    textModel: "skipped", imageModel: "skipped" };
+  if (args.length !== 6 || args[0] !== "--preflight-once" ||
+      storage !== "ready" || renderer !== "ready") return report;
+  const [, scope, id, brand, prompt, photo] = args;
+  const { requireStageEnvironment, stageScope } = await import("./director-grant.mjs");
+  requireStageEnvironment();
+  if (stageScope() !== scope) return { ...report, reason: "wrong-scope" };
+  const key = process.env.DIRECTOR_OPENAI_KEY?.trim();
+  if (!key) return { ...report, reason: "key-missing" };
+  const { runStage } = await import("./director-staging.mjs");
+  const { checkDirectorAccess } = await import("./director-preflight.mjs");
+  try {
+    const draft = await runStage(["--draft", id, brand, prompt, photo]);
+    if (draft.state !== "estimate" || draft.canSpend !== false ||
+        draft.approved !== false || draft.allowVisuals !== false)
+      return { ...report, draft: "invalid" };
+  } catch (error) {
+    return { ...report, draft: error.code === "EEXIST" ? "already-exists" : "failed" };
+  }
+  report.draft = "prepared";
+  const result = await checkDirectorAccess(key, true, request);
+  const failure = result.http >= 400 ? "http-" + result.http : "unconfirmed";
+  report.textModel = result.available.length ? "visible" : failure;
+  if (result.available.length) report.imageModel = result.available.length === 2 ? "visible" : failure;
+  return report;
+}
+
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   process.umask(0o077);
   const storage = await storageStatus();
   const renderer = await checkRenderer().then(() => "ready", rendererFailure);
   console.log(JSON.stringify({service:"director", state:"standby", storage, renderer, canSpend:false}));
+  if (process.argv[2] === "--preflight-once") {
+    const report = await preflightOnce(process.argv.slice(2), storage, renderer)
+      .catch(() => ({ service: "director-preflight", reason: "unconfirmed", canSpend: false }));
+    console.log(JSON.stringify(report));
+  }
   // Stand by even when a newly attached volume is still a pending Railway change.
   const idle = setInterval(() => {}, 3600000);
   const stop = () => clearInterval(idle);

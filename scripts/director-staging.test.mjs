@@ -5,7 +5,8 @@ import { join } from "node:path";
 import { chmod, mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import sharp from "sharp";
 import { quoteFor, readStageJob, reservations, runStage } from "./director-staging.mjs";
-import { authorizedTools, identity, requireStageEnvironment } from "./director-grant.mjs";
+import { authorizedTools, identity, requireStageEnvironment, stageScope } from "./director-grant.mjs";
+import { preflightOnce } from "./director-boot.mjs";
 
 const id = "demo";
 const example = {
@@ -42,6 +43,55 @@ async function fixture(t) {
   await save(file, example);
   return { root, inbox, approvals, file };
 }
+
+test("only the scoped service can prepare the unmodified draft and retrieve model metadata once", async (t) => {
+  const { root, approvals } = await fixture(t);
+  const args = ["--preflight-once", stageScope(), "sample", "VELORA", "بدي إعلان لشركتي", "second-product.png"];
+  const logs = [];
+  const request = async (url, options) => {
+    logs.push([url, options.method, options.redirect, options.body, options.headers.authorization]);
+    return { ok: true, json: async () => ({ id: url.split("/").at(-1) }) };
+  };
+  const run = () => preflightOnce(args, "ready", "ready", request);
+  assert.equal((await run()).reason, "key-missing"); // No fallback to the fixture's legacy key.
+  process.env.DIRECTOR_OPENAI_KEY = "test-dedicated";
+  assert.equal((await preflightOnce(args, "mount-required", "ready", request)).draft, "skipped");
+  assert.equal((await preflightOnce(args, "ready", "failed", request)).draft, "skipped");
+  assert.equal((await preflightOnce([...args, "--run"], "ready", "ready", request)).draft, "skipped");
+  process.env.RAILWAY_SERVICE_ID = "other";
+  assert.equal((await run()).reason, "wrong-scope");
+  process.env.RAILWAY_SERVICE_ID = "director-test";
+  assert.deepEqual(logs, []);
+  const results = await Promise.all([run(), run()]);
+  assert.deepEqual(results.map(r => r.draft).sort(), ["already-exists", "prepared"]);
+  assert.deepEqual(results.find(r => r.draft === "prepared"), {
+    service: "director-preflight", draft: "prepared", canSpend: false, textModel: "visible", imageModel: "visible",
+  });
+  assert.equal((await run()).draft, "already-exists");
+  assert.deepEqual(logs, ["gpt-5.4", "gpt-image-2.6-sunburst"].map(model =>
+    ["https://api.openai.com/v1/models/" + model, "GET", "error", undefined, "Bearer test-dedicated"]));
+  const folder = join(root, "inbox", "sample");
+  assert.deepEqual(JSON.parse(await readFile(join(folder, "job.json"), "utf8")),
+    { brand: args[3], prompt: args[4], media: ["product.png"] });
+  assert.deepEqual(await readFile(join(folder, "product.png")), await readFile("benchmarks/creative/operator/second-product.png"));
+  assert.deepEqual(await readdir(approvals), []);
+  assert.ok(!(await readdir(root)).includes("results"));
+});
+
+test("metadata failure stops immediately, hides credentials and response details, and never retries", async (t) => {
+  await fixture(t);
+  process.env.DIRECTOR_OPENAI_KEY = "test-only-key";
+  const args = ["--preflight-once", stageScope(), "denied", "test", "بدي إعلان", "second-product.png"];
+  let attempts = 0;
+  const run = () => preflightOnce(args, "ready", "ready", async () => {
+    attempts++;
+    return { ok: false, status: 403, detail: "sensitive error" };
+  });
+  assert.deepEqual(await run(), { service: "director-preflight", canSpend: false, draft: "prepared",
+    textModel: "http-403", imageModel: "skipped" });
+  assert.equal((await run()).draft, "already-exists");
+  assert.equal(attempts, 1);
+});
 
 test("staging reserves inspections, correction and audit, caps art and denies extra fields", () => {
   assert.deepEqual(reservations(), reserve);

@@ -50,5 +50,5 @@ RUN trial="$(mktemp -d)" \
        node --experimental-strip-types --input-type=module -e 'globalThis.fetch = () => { throw Error("Offline test"); }; const { runStage } = await import("./scripts/director-staging.mjs"); const q = await runStage(["--draft","smoke","VELORA","بدي إعلان لشركتي","second-product.png"]); if (q.state !== "estimate" || q.canSpend !== false) throw Error("Unexpected trial status");' \
     && test -s "$trial/inbox/smoke/product.png" && test ! -e "$trial/results" \
     && rm -rf -- "$trial"
-# Offline diagnostics only. No web server, migrations, billing or job retries.
-CMD ["node", "--experimental-strip-types", "scripts/director-boot.mjs"]
+# One unsigned trial and model metadata only, bound to the designated staging service.
+CMD ["node", "--experimental-strip-types", "scripts/director-boot.mjs", "--preflight-once", "31d471df8228c76198ad43db6a81d86b4c8e1f8b67f6c16a59f2f0342e384160", "velora-01", "VELORA", "بدي إعلان لشركتي", "second-product.png"]
