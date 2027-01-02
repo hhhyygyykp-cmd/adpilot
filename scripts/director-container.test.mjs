@@ -20,13 +20,9 @@ test("every staging entry builds the same private worker without Next, migration
   assert.match(docker,/ffprobe .* -select_streams a:0 .* = aac/);
   assert.ok(docker.indexOf("node --experimental-strip-types scripts/director-smoke.mjs")
     > docker.lastIndexOf("ffprobe"));
-  assert.match(docker,/^ENTRYPOINT .*director-volume\.sh/m);
-  const init = await read("scripts/director-volume.sh");
-  assert.match(init,/mountpoint -q \/data/);
-  assert.match(init,/mkdir -m 0700 -- \/data\/director/);
-  assert.match(init,/exec \/usr\/bin\/setpriv --reuid=node --regid=node --clear-groups --no-new-privs/);
-  assert.doesNotMatch(init,/chown -R|chmod |\$@/);
-  assert.ok(init.indexOf("setpriv") < init.indexOf("director-boot.mjs"));
+  assert.match(docker,/^CMD .*director-boot\.mjs/m);
+  assert.deepEqual(docker.match(/^USER .+$/gm), ["USER node"]);
+  assert.doesNotMatch(docker, /director-volume\.sh|^ENTRYPOINT/m);
   assert.doesNotMatch(docker, /build:railway|railway\.sh|next build|migrate/);
   const entries = new Set(ignore.split("\n"));
   for (const name of ["second-product.png", "perfume-bottle.png"]) {

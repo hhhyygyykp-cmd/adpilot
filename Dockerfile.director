@@ -50,9 +50,5 @@ RUN trial="$(mktemp -d)" \
        node --experimental-strip-types --input-type=module -e 'globalThis.fetch = () => { throw Error("Offline test"); }; const { runStage } = await import("./scripts/director-staging.mjs"); const q = await runStage(["--draft","smoke","VELORA","بدي إعلان لشركتي","second-product.png"]); if (q.state !== "estimate" || q.canSpend !== false) throw Error("Unexpected trial status");' \
     && test -s "$trial/inbox/smoke/product.png" && test ! -e "$trial/results" \
     && rm -rf -- "$trial"
-# One-time preparation of the new staging mount. No app process runs as root.
-COPY scripts/director-volume.sh ./scripts/
-USER 0
-RUN /bin/sh -n scripts/director-volume.sh && test -x /usr/bin/mountpoint \
-    && /usr/bin/setpriv --reuid=node --regid=node --clear-groups --no-new-privs /usr/bin/test -w /data/director
-ENTRYPOINT ["/bin/sh", "/app/scripts/director-volume.sh"]
+# Offline diagnostics only. No web server, migrations, billing or job retries.
+CMD ["node", "--experimental-strip-types", "scripts/director-boot.mjs"]
